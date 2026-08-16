@@ -68,6 +68,24 @@ class ScanConfig(BaseModel):
     p-value *proxy* over an ECDF, not a calibrated p-value — the rarity floor and
     BH together form a two-layer noise gate, not a significance test.
     """
+    investing_mode: Literal["off", "advisory", "strict"] = "advisory"
+    """How the season-long alpha-investing budget acts on emitted claims.
+
+    ``fdr_mode`` above corrects *one run*. This corrects the exploration
+    programme — the same detectors re-run daily, plus every hypothesis and deep
+    dive — which is the family that actually produces posts. BH cannot be
+    stretched over it: it needs the whole hypothesis set up front, and its
+    verdicts flip when tests are added, which would mean retracting a posted
+    card because the engine kept scanning.
+
+    ``advisory`` logs what the budget would have refused; ``strict`` refuses it.
+    Starts advisory on purpose — the wealth burn rate against a real season is
+    unmeasured, and a budget tuned on guesses is a kill switch.
+    """
+    investing_alpha: float = 0.05
+    """Target marginal FDR, and the wealth a discovery earns back."""
+    investing_gamma: float = 200.0
+    """Tests one discovery funds. Sets the per-test cost at W(0)/gamma."""
     min_observation_n: int = 30
     min_rarity: float = 0.85
     """Rarity floor for surfacing a hit. The daily battery is ranked effect sizes,

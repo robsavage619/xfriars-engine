@@ -14,7 +14,7 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-SCHEMA_VERSION = 16
+SCHEMA_VERSION = 17
 
 DDL_STATEMENTS: tuple[str, ...] = (
     """
@@ -534,6 +534,32 @@ DDL_STATEMENTS: tuple[str, ...] = (
     # Studio job runs — sync, discovery, ingest. In-memory job state dies with
     # the server, which loses the answer to "what did last night's run find".
     # One row per run, steps_json holding the per-step outcome the UI replays.
+    # Alpha-investing ledger — the season-long false-discovery budget. One row per
+    # test charged, in charge order, so season wealth is a replay of this table
+    # rather than a stored scalar that can drift from its own history. BH inside
+    # scanner corrects a single run; this is the correction across the whole
+    # exploration programme, which is the family that actually produces posts.
+    # battery_size records the comparisons the run made *behind* each charged
+    # claim: the multiplicity the budget knowingly does not pay for.
+    """
+    CREATE TABLE IF NOT EXISTS discovery_ledger (
+        charge_id    VARCHAR PRIMARY KEY,
+        season       INTEGER NOT NULL,
+        as_of        DATE NOT NULL,
+        source       VARCHAR NOT NULL,
+        claim_key    VARCHAR NOT NULL,
+        family       VARCHAR,
+        p_value      DOUBLE NOT NULL,
+        alpha_j      DOUBLE NOT NULL,
+        cost         DOUBLE NOT NULL,
+        payout       DOUBLE NOT NULL,
+        rejected     BOOLEAN NOT NULL,
+        wealth_after DOUBLE NOT NULL,
+        battery_size INTEGER,
+        rule         VARCHAR,
+        created_at   TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    )
+    """,
     """
     CREATE TABLE IF NOT EXISTS studio_jobs (
         run_id      VARCHAR PRIMARY KEY,

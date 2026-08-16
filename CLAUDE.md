@@ -23,14 +23,14 @@ Engine behind @xFriars. Deterministic SQL-first stat detection → narrative inf
 
 - **Core loop**: ingest → detect/scan → scout → story → render (Playwright PNG) → digit audit + scope guard → post. Candidates and drafts land in The Board (`board.py`, FastAPI).
 - **Detectors register at import** via `detect/base.py` registry. The generic scan engine is driven by a TOML metric registry — public example at `examples/metrics.example.toml`, private tuned values in `private/metrics.toml`. New stats are registry rows, not new Python, unless the shape is genuinely new.
-- **Statistical guards are load-bearing**: ECDF extremeness + empirical-Bayes shrinkage (small samples shrink toward population mean) + Benjamini–Hochberg FDR across daily detectors. Naive "highest rate" rankings bypass both and produce noise — don't.
+- **Statistical guards are load-bearing**: ECDF extremeness + empirical-Bayes shrinkage (small samples shrink toward population mean) + Benjamini–Hochberg FDR *within metric families* for one run + an alpha-investing wealth budget across the whole season's exploration (`detect/investing.py`, ADR-015). Naive "highest rate" rankings bypass all of it and produce noise — don't.
 - **Coverage preflight**: `storage` exposes `can_support()` gates; check before promising a stat exists for a date range.
 
 ## Stack & commands
 
-- Python 3.12, DuckDB (schema v15), Typer CLI, Playwright render, React 19 + Vite studio.
+- Python 3.12, DuckDB (schema v17), Typer CLI, Playwright render, React 19 + Vite studio.
 - CLI: `uv run pad <verb>` — `init`, `ingest`, `detect run|list`, `scan`, `scout`, `story`, `queue`, `render`, `draft`, `review`, `learn`, `study`, `hypothesize`, `post`, spatial cards (`spray|hotcold|rolling|swingtake|batspeed`), `live now|watch|ask|card`.
-- Tests: `uv run pytest tests/` (449 tests).
+- Tests: `uv run pytest tests/` (594 tests).
 - Studio: `cd studio && npm run dev`.
 
 ## Where to read first

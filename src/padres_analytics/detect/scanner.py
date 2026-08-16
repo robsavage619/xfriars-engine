@@ -56,6 +56,8 @@ from padres_analytics.detect.sql import (
 if TYPE_CHECKING:
     import duckdb
 
+    from padres_analytics.detect.investing import Charge
+
 logger = logging.getLogger(__name__)
 
 
@@ -1149,7 +1151,131 @@ class GenericScanner:
             except Exception as exc:
                 logger.warning("scan: candidate build failed metric=%s: %s", metric_id, exc)
 
+        candidates = self._charge_budget(conn, candidates, scan_cfg, as_of, battery_size)
         return self._rank_with_priors(conn, candidates, scan_cfg)
+
+    @staticmethod
+    def _charge_budget(
+        conn: duckdb.DuckDBPyConnection,
+        candidates: list[StatCandidate],
+        scan_cfg: ScanConfig,
+        as_of: date,
+        battery_size: int,
+    ) -> list[StatCandidate]:
+        """Spend the season's alpha-wealth on the claims this run wants to publish.
+
+        BH above corrects today against today. This charges today against the
+        season: the engine has been asking questions since March, and a claim
+        that clears one morning's family has not thereby earned the right to be
+        called a discovery. Wealth is replayed from the ledger, spent in rank
+        order so the strongest claims are funded first, and written back.
+
+        Charges the built candidates rather than the raw battery — see the
+        module docstring of :mod:`~padres_analytics.detect.investing` for why,
+        and for what that scope deliberately leaves uncovered. The undercharge
+        is logged beside the wealth so the two are never read apart.
+
+        Args:
+            conn: Open DuckDB connection.
+            candidates: Candidates this run built.
+            scan_cfg: Scan configuration (investing mode, alpha, gamma).
+            as_of: Run date; its year is the budget's season.
+            battery_size: Comparisons the run performed.
+
+        Returns:
+            Survivors under ``strict``; the input unchanged otherwise.
+        """
+        from padres_analytics.detect.interest import claim_key, score_candidate
+        from padres_analytics.detect.investing import (
+            load_account,
+            record_charges,
+            undercharge_ratio,
+        )
+
+        if scan_cfg.investing_mode == "off" or not candidates:
+            return candidates
+
+        season = as_of.year
+        try:
+            account = load_account(
+                conn,
+                season,
+                alpha=scan_cfg.investing_alpha,
+                gamma=scan_cfg.investing_gamma,
+            )
+        except Exception as exc:
+            # A missing ledger must not take the scan down with it. Say so loudly:
+            # a silently skipped budget is indistinguishable from a solvent one.
+            logger.warning("scan: alpha-investing ledger unavailable, budget not charged: %s", exc)
+            return candidates
+
+        opening = account.wealth
+        # Strongest first, so a nearly-spent account funds the best claims rather
+        # than whichever candidate happened to be built first.
+        ordered = sorted(
+            candidates,
+            key=lambda c: (
+                score_candidate(c.detector, c.facts_json, evidence=c.rarity_evidence).score
+            ),
+            reverse=True,
+        )
+
+        rows: list[tuple[str, str, Charge, float]] = []
+        survivors: list[StatCandidate] = []
+        for cand in ordered:
+            ev = cand.rarity_evidence
+            tail = ev.tail() if ev is not None else None
+            # No measurable tail means nothing to test. Charging it would spend
+            # wealth on a claim the budget cannot rule on, and dropping it in
+            # strict mode would silently kill every stakes-only card — the
+            # milestone countdowns that carry no rarity at all.
+            if tail is None:
+                survivors.append(cand)
+                continue
+            charge = account.charge(float(tail))
+            key = "|".join(str(part) for part in claim_key(cand.detector, cand.facts_json))
+            rows.append((key, cand.detector, charge, float(tail)))
+            if charge.rejected:
+                survivors.append(cand)
+
+        try:
+            record_charges(
+                conn,
+                rows,
+                season=season,
+                as_of=as_of,
+                source="scan",
+                battery_size=battery_size,
+                rule=account.rule,
+            )
+        except Exception as exc:
+            logger.warning("scan: alpha-investing ledger write failed: %s", exc)
+
+        refused = len(rows) - sum(1 for _, _, c, _ in rows if c.rejected)
+        logger.info(
+            "scan: alpha-investing mode=%s rule=%s season=%d wealth %.5f -> %.5f | "
+            "charged=%d funded=%d refused=%d | battery=%d uncharged %.0fx per charged claim",
+            scan_cfg.investing_mode,
+            account.rule,
+            season,
+            opening,
+            account.wealth,
+            len(rows),
+            len(rows) - refused,
+            refused,
+            battery_size,
+            undercharge_ratio(len(rows), battery_size),
+        )
+        if not account.solvent:
+            logger.warning(
+                "scan: season %d alpha-wealth is exhausted — the exploration programme has "
+                "spent its false-discovery budget. Further claims are unfunded.",
+                season,
+            )
+
+        if scan_cfg.investing_mode == "advisory":
+            return candidates
+        return survivors
 
     @staticmethod
     def _rank_with_priors(
