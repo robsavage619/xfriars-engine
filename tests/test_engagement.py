@@ -62,3 +62,77 @@ def test_latest_snapshot_wins(padres_db: duckdb.DuckDBPyConnection) -> None:
     for i in range(3):
         record_metrics(padres_db, f"q{i}", angle_key="player_luck", subject="x", likes=200)
     assert engagement_prior(padres_db, _angle("player_luck")) > 1.0
+
+
+# ── the two loops ────────────────────────────────────────────────────────────
+
+
+def test_ranking_runs_on_reach_not_on_likes(padres_db: duckdb.DuckDBPyConnection) -> None:
+    """The whole point of the split: the crowd-pleaser must not outrank the recruiter.
+
+    'pleaser' wins on likes and brings nobody; 'recruiter' is quieter and brings
+    followers. Under the old pooled score the pleaser won on volume alone.
+    """
+    from padres_analytics.engagement import engagement_priors
+
+    for i in range(4):
+        record_metrics(padres_db, f"a{i}", angle_key="pleaser", subject="x", likes=400, follows=0)
+        record_metrics(padres_db, f"b{i}", angle_key="recruiter", subject="x", likes=5, follows=12)
+
+    pleaser = engagement_priors(padres_db, _angle("pleaser"))
+    recruiter = engagement_priors(padres_db, _angle("recruiter"))
+
+    assert pleaser.activation > recruiter.activation  # loved by the existing audience
+    assert recruiter.reach > pleaser.reach  # but it is the one growing us
+    assert recruiter.ranking > pleaser.ranking
+    assert recruiter.basis == "reach"
+
+
+def test_divergence_is_detectable(padres_db: duckdb.DuckDBPyConnection) -> None:
+    """When the loops disagree, that is the trade being made — it must be readable."""
+    from padres_analytics.engagement import engagement_priors
+
+    for i in range(4):
+        record_metrics(padres_db, f"a{i}", angle_key="pleaser", subject="x", likes=400, follows=0)
+        record_metrics(padres_db, f"b{i}", angle_key="recruiter", subject="x", likes=5, follows=12)
+
+    assert engagement_priors(padres_db, _angle("pleaser")).diverging
+
+
+def test_falls_back_to_activation_when_no_reach_is_measured(
+    padres_db: duckdb.DuckDBPyConnection,
+) -> None:
+    """A small account with flat follows must not silently switch learning off."""
+    from padres_analytics.engagement import engagement_priors
+
+    for i in range(4):
+        record_metrics(padres_db, f"a{i}", angle_key="hot", subject="x", likes=90, follows=0)
+        record_metrics(padres_db, f"b{i}", angle_key="cold", subject="x", likes=1, follows=0)
+
+    hot = engagement_priors(padres_db, _angle("hot"))
+    assert hot.basis == "activation"
+    assert hot.ranking > 1.0
+
+
+def test_cold_start_reports_neutral_basis(padres_db: duckdb.DuckDBPyConnection) -> None:
+    from padres_analytics.engagement import engagement_priors
+
+    priors = engagement_priors(padres_db, _angle("pitcher_luck"))
+    assert priors.basis == "neutral"
+    assert priors.ranking == 1.0
+
+
+def test_impressions_count_toward_reach(padres_db: duckdb.DuckDBPyConnection) -> None:
+    """Penetration is the Sharp-side proxy — a post seen widely reached widely."""
+    from padres_analytics.engagement import engagement_priors
+
+    for i in range(4):
+        record_metrics(
+            padres_db, f"a{i}", angle_key="wide", subject="x", likes=5, impressions=50000
+        )
+        record_metrics(
+            padres_db, f"b{i}", angle_key="narrow", subject="x", likes=5, impressions=100
+        )
+
+    assert engagement_priors(padres_db, _angle("wide")).ranking > 1.0
+    assert engagement_priors(padres_db, _angle("narrow")).ranking < 1.0
