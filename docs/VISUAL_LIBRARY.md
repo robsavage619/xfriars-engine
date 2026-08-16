@@ -53,6 +53,31 @@ Universal: `N`, coverage window, handedness split. Plus per family: zones/moveme
 movement → induced-movement reference; spray/HR → park + shift-era note (post-2023 limits);
 outcomes → show xwOBA alongside wOBA. Single-game = event description, never "trend".
 
+## Benchmark selection (the unaudited surface)
+The digit audit and scope guard both check the claim against `facts_json` — and the
+benchmark *is* in `facts_json`. So a card can pass every gate the engine has and still
+mislead by which comparison it puts first. This is not a hypothetical: the anchoring
+index runs around 50%, meaning the reader's judgment moves roughly half the distance to
+whatever number they see first, and **awareness of the effect barely reduces it**. Ariely's
+decoy result is the same mechanism pointed at choice — an added, dominated third option
+flipped MIT MBAs from 16% to 32% on two unchanged real options.
+
+Nothing in the pipeline audits this. Until something does, the rule is:
+
+- **Default to the widest honest comparison**, not the most flattering one. League
+  percentile before division rank; division rank before roster rank. "3rd on the Padres"
+  as the lead anchor makes a 40th-percentile hitter sound elite.
+- **One benchmark per card.** A second comparison is a decoy whether or not it was meant
+  as one — it exists to make the first look a particular way.
+- **The comparison population is the caveat.** If the anchor is roster-relative, the card
+  face says so in the same visual weight as the number. A benchmark named in small print
+  is not a benchmark, it is a disclaimer.
+- **Never anchor on a number the claim isn't about.** Career highs beside a season rate,
+  or a league max beside a personal trend, borrow authority from an unrelated scale
+  (arbitrary coherence: the anchor doesn't even have to be relevant to move the estimate).
+- **If reversing the benchmark reverses the impression, the card is an argument, not a
+  finding.** Say the finding plainly or don't post it.
+
 ## Design house-style (ESPN panel)
 Cream paper, espresso ink, brown geometry chrome in thin hairlines, one loud element per
 card (red data-max OR gold "now", never both). One marker language: dot=event, line=
