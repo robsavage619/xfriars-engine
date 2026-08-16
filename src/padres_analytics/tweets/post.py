@@ -23,6 +23,38 @@ class DuplicatePostError(PostError):
     """Raised when attempting to post an already-posted candidate."""
 
 
+def _alt_text_for(facts_json: str | dict | None) -> str | None:
+    """Build audited alt text for the card, or None when there's no payload.
+
+    The alt text goes through the same digit audit as the caption. It is
+    generated from ``facts_json`` so it should pass by construction; if it ever
+    doesn't, that is a real defect in the generator and the post must stop
+    rather than ship an image description the facts don't support.
+
+    Raises:
+        PostError: If the generated alt text cites a number absent from facts.
+    """
+    import json
+
+    from padres_analytics.tweets.alt_text import build_alt_text
+    from padres_analytics.tweets.verify import digit_audit
+
+    if not facts_json:
+        return None
+    payload = json.loads(facts_json) if isinstance(facts_json, str) else facts_json
+    if not isinstance(payload, dict):
+        return None
+
+    alt = build_alt_text(payload)
+    offenders = digit_audit(alt, payload)
+    if offenders:
+        raise PostError(
+            f"Alt text cites numbers absent from facts_json: {', '.join(offenders)}. "
+            "This is a generator bug — the alt text is built from those same facts."
+        )
+    return alt
+
+
 def post(
     conn: duckdb.DuckDBPyConnection,
     draft_id: str,
@@ -49,7 +81,7 @@ def post(
     row = conn.execute(
         """
         SELECT td.status, td.text, td.media_path, td.candidate_id,
-               sc.candidate_id as sc_cid
+               sc.candidate_id as sc_cid, sc.facts_json
         FROM tweet_drafts td
         LEFT JOIN stat_candidates sc ON sc.candidate_id = td.candidate_id
         WHERE td.draft_id = ?
@@ -60,7 +92,7 @@ def post(
     if row is None:
         raise PostError(f"Draft {draft_id!r} not found.")
 
-    status, text, media_path, candidate_id, _sc_cid = row
+    status, text, media_path, candidate_id, _sc_cid, facts_json = row
 
     if status != "approved":
         raise PostError(f"Draft {draft_id!r} is in status {status!r}; must be 'approved' to post.")
@@ -96,6 +128,17 @@ def post(
         dest = post_dir / "card.png"
         shutil.copy2(media_path, dest)
         logger.info("[DRY RUN] Would post card: %s", dest)
+        # A card without alt text is a post whose numbers exist only as pixels.
+        # Generated from facts_json and audited against it, so it can never
+        # become a second, unchecked channel for a claim.
+        alt = _alt_text_for(facts_json)
+        if alt:
+            (post_dir / "alt.txt").write_text(alt, encoding="utf-8")
+            logger.info("[DRY RUN] Alt text:\n%s", alt)
+        else:
+            logger.warning(
+                "No facts_json for draft %s — card will post without alt text.", draft_id
+            )
     else:
         logger.warning("No card PNG found at %s", media_path)
 
