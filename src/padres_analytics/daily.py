@@ -21,7 +21,7 @@ from typing import TYPE_CHECKING, Any
 from padres_analytics.board import add_card
 from padres_analytics.caption import build_caption, caption_audit, first_reply
 from padres_analytics.detect.angles import StoryAngle, discover
-from padres_analytics.detect.reconcile import ReconcileError, verify_angle
+from padres_analytics.detect.reconcile import ReconcileError, check_coherence, verify_angle
 from padres_analytics.predict import grade_predictions, log_predictions, scorecard
 from padres_analytics.render.story_infographic import card_stem, render_angle
 
@@ -254,6 +254,14 @@ def run_briefing(
     except ReconcileError as exc:
         notes.append(f"Top story ({chosen.key}) failed source verification: {exc}")
         return Briefing(None, None, None, None, 0, graded, card, [], notes)
+
+    # verify_angle proves each claim against source one at a time; it cannot see
+    # two individually-correct claims that contradict each other across
+    # aggregation levels. Surfaced rather than blocking: an incoherent pair is a
+    # reason for the human to look, and killing the whole briefing over it would
+    # trade a visible warning for a silent empty day.
+    for complaint in check_coherence(conn, angles, season):
+        notes.append(f"Coherence: {complaint}")
 
     image = render_fn(chosen, out_dir, card_stem("daily", chosen, season))
     caption = build_caption(chosen)

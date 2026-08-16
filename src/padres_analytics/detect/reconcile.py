@@ -385,3 +385,125 @@ def verify_angle(conn: duckdb.DuckDBPyConnection, angle: StoryAngle) -> None:
     problems = reconcile(conn, angle)
     if problems:
         raise ReconcileError("source reconciliation failed:\n  " + "\n  ".join(problems))
+
+
+# --------------------------------------------------------------------------- #
+# cross-level coherence
+# --------------------------------------------------------------------------- #
+
+# Metrics the engine claims at both the team and the player level, with the
+# per-player source they decompose into. A team rate is a PA-weighted mean of its
+# parts, so it is bounded by them — an arithmetic fact, not a heuristic.
+_DECOMPOSABLE: dict[str, tuple[str, str, str, str, float]] = {
+    # stat key -> (table, value column, id column, season column, tolerance)
+    "team_woba": ("statcast_batting_expected", "woba", "player_id", "year", _TOL_WOBA),
+    "team_xwoba": ("statcast_batting_expected", "est_woba", "player_id", "year", _TOL_WOBA),
+}
+
+
+def _stat_map(angle: StoryAngle) -> dict[str, float]:
+    return {s.key: float(s.value) for s in angle.stats}
+
+
+def _parts(
+    conn: duckdb.DuckDBPyConnection,
+    table: str,
+    column: str,
+    id_col: str,
+    season_col: str,
+    season: int,
+    ids: list[int],
+) -> list[tuple[int, float]]:
+    if not ids:
+        return []
+    ph = ",".join("?" * len(ids))
+    rows = conn.execute(
+        f"SELECT {id_col}, {column} FROM {table} "
+        f"WHERE {id_col} IN ({ph}) AND {season_col} = ? AND {column} IS NOT NULL",
+        [*ids, season],
+    ).fetchall()
+    return [(int(r[0]), float(r[1])) for r in rows]
+
+
+def check_coherence(
+    conn: duckdb.DuckDBPyConnection, angles: list[StoryAngle], season: int
+) -> list[str]:
+    """Check that team-level and player-level claims on one board can both be true.
+
+    ``verify_angle`` proves each angle right against source, one at a time. It
+    cannot see the failure where two individually-correct-looking claims
+    contradict each other: a team rate beside player rates that could not
+    produce it. Hierarchical forecasting calls this coherence — when data
+    disaggregate, the parts and the whole have to reconcile, and producing each
+    level independently breaks that by construction
+    (``hierarchical-forecast-reconciliation``).
+
+    Two properties are checked, both arithmetic rather than heuristic:
+
+    * **Bounds.** A team rate is a weighted mean of its players' rates, so it
+      must lie within their observed range. A team number outside its own parts
+      means the aggregate and the parts were computed over different
+      populations — a stale roster filter, a wrong season, a team id that leaked.
+    * **Ordering.** A player cited on the same board must sit on the side of the
+      team value his own claim implies. A "carrying the offense" read on a
+      player below the team mean is not a rounding error, it is backwards.
+
+    Silent about anything it cannot decompose. This is a contradiction detector,
+    not a coverage gate — a board with no team claim has nothing to be incoherent
+    with, and saying so would be noise.
+
+    Args:
+        conn: Open DuckDB connection.
+        angles: Every angle destined for the same board.
+        season: Season the claims are made about.
+
+    Returns:
+        One complaint per incoherence, empty when the board hangs together.
+    """
+    ids = available_roster_ids(conn)
+    if not ids:
+        return []
+
+    team_claims = [(a, _stat_map(a)) for a in angles]
+    complaints: list[str] = []
+
+    for stat_key, (table, column, id_col, season_col, tol) in _DECOMPOSABLE.items():
+        asserted = next(
+            ((a, sm[stat_key]) for a, sm in team_claims if stat_key in sm),
+            None,
+        )
+        if asserted is None:
+            continue
+        angle, team_value = asserted
+        parts = _parts(conn, table, column, id_col, season_col, season, ids)
+        if len(parts) < 2:
+            continue
+
+        values = [v for _, v in parts]
+        lo, hi = min(values), max(values)
+        if not (lo - tol <= team_value <= hi + tol):
+            complaints.append(
+                f"{angle.key} {stat_key}={team_value} lies outside its own parts "
+                f"[{lo:.3f}, {hi:.3f}] over {len(parts)} rostered players — the team "
+                f"number and the player rows are not the same population"
+            )
+            continue
+
+        by_id = dict(parts)
+        for other in angles:
+            if other is angle or other.subject_id is None:
+                continue
+            mine = by_id.get(other.subject_id)
+            if mine is None:
+                continue
+            if other.direction == "up" and mine < team_value - tol:
+                complaints.append(
+                    f"{other.key} reads {other.subject} rising on {stat_key}, but his "
+                    f"{mine:.3f} sits below the team's {team_value:.3f} on the same board"
+                )
+            elif other.direction == "down" and mine > team_value + tol:
+                complaints.append(
+                    f"{other.key} reads {other.subject} falling on {stat_key}, but his "
+                    f"{mine:.3f} sits above the team's {team_value:.3f} on the same board"
+                )
+    return complaints
