@@ -54,6 +54,19 @@ scope     = "mlb"
 #   empirical    — ECDF tail (always safe, required for heavy-tailed or bounded stats)
 #   normal_ok    — parametric z-score approximation (only for unbounded, symmetric dists)
 #
+# reference_is_survivor_set — true when filter_sql builds the population, which every
+#   qualifier does (`pa >= 100`, `attempts >= 100`). The claim then names its field —
+#   "#8 of 386 qualified MLB players" — instead of saying "in MLB", which overstates it:
+#   the players filtered out are disproportionately the weak ones.
+#
+# park_adjusted — neutralise the leaderboard for ballpark before ranking. Set it on
+#   run-environment-sensitive rates (wOBA, ISO, HR rate). None of the metrics below
+#   qualify: barrel rate and sprint speed are park-independent, and the xwOBA-wOBA gap
+#   is a differential where the park largely cancels.
+#
+# era_indexed is NOT listed below: the engine does not implement era normalisation, and
+#   load_registry() raises if a metric declares it rather than ignoring it silently.
+#
 # stabilization_n — empirical-Bayes shrinkage point; shrink toward 0.5 until n reaches this.
 #   Derived from historical within-season sample accumulation; see Tango/MGL stabilization tables.
 
@@ -72,7 +85,6 @@ direction   = "higher"
 value_format = ".1f"
 unit        = "%"
 park_adjusted = false
-era_indexed   = false
 stabilization_n = 150      # barrel rate stabilizes quickly (~120 PA)
 distribution    = "empirical"
 reference_is_survivor_set = true
@@ -96,7 +108,6 @@ direction   = "higher"
 value_format = ".1f"
 unit        = "ft/s"
 park_adjusted = false
-era_indexed   = false
 stabilization_n = 200
 distribution    = "empirical"
 reference_is_survivor_set = true
@@ -121,7 +132,6 @@ direction    = "higher"             # positive gap = running unlucky; higher = m
 value_format = "+.3f"
 unit         = ""
 park_adjusted = false
-era_indexed   = false
 stabilization_n = 200
 distribution    = "empirical"
 reference_is_survivor_set = true

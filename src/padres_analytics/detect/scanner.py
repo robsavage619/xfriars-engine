@@ -184,6 +184,18 @@ def lenses_over_rows(
     if not rows:
         return []
 
+    if metric.grain != "player_season":
+        # The loop below filters ids against the Padres *roster* and every lens
+        # frames its result as a player claim. A team_season metric would have
+        # its team ids read as player ids, match nothing, and vanish silently —
+        # or worse, collide with a real player id. Refusing loudly beats either.
+        logger.warning(
+            "scan: metric=%s declares grain=%s; only player_season is implemented, skipping",
+            metric.id,
+            metric.grain,
+        )
+        return []
+
     population_values = [v for _, _, v in rows]
     pop_size = len(rows)
 
@@ -212,6 +224,7 @@ def lenses_over_rows(
                     claim_scope=metric.coverage,
                     stabilization_n=metric.stabilization_n,
                     focal_n=sample_sizes.get(pid) if sample_sizes else None,
+                    survivor_set=metric.reference_is_survivor_set,
                 )
 
             elif lens_name == "percentile_elite":
@@ -220,6 +233,7 @@ def lenses_over_rows(
                     metric_label=metric.label,
                     player_name=pname,
                     claim_scope=metric.coverage,
+                    survivor_set=metric.reference_is_survivor_set,
                 )
 
             elif lens_name == "rank":
@@ -232,6 +246,7 @@ def lenses_over_rows(
                     value_format=metric.value_format,
                     unit=metric.unit,
                     claim_scope=metric.coverage,
+                    survivor_set=metric.reference_is_survivor_set,
                 )
 
             elif lens_name == "milestone_proximity":

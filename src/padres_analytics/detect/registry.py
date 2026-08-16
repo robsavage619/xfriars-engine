@@ -56,6 +56,17 @@ class MetricSpec(BaseModel):
     warning. It is now honoured in ``scanner.lenses_over_rows``.
     """
     era_indexed: bool = False
+    """Normalise this metric against its own season's league average before ranking.
+
+    **Not implemented.** Declared here since the registry was written and read by
+    nothing, so a metric that set it got raw cross-era values and no warning. The
+    scan runs one season at a time, so it has had no effect to have; it matters
+    the moment a leaderboard spans eras (a 1984 rate against a 2026 one).
+
+    :func:`load_registry` refuses a registry that sets it rather than accepting a
+    flag it will ignore — see [[gordon-2023-standardized-peak-war]] and
+    [[alter-2022-flaws-in-jaws]] for what honouring it would need to do.
+    """
     stabilization_n: int = 200
     distribution: Literal["empirical", "normal_ok"] = "empirical"
     reference_is_survivor_set: bool = False
@@ -121,6 +132,33 @@ class Registry(BaseModel):
     scan: ScanConfig = Field(default_factory=ScanConfig)
 
 
+def _reject_unimplemented(metrics: list[MetricSpec]) -> None:
+    """Refuse a registry that declares behaviour the engine does not perform.
+
+    ``park_adjusted`` shipped inert for months: declared in the model and the
+    example registry, honoured nowhere, so an author who set it believed an
+    adjustment was happening that never was. Silence is the failure mode — a
+    config flag that does nothing is indistinguishable from one that works.
+
+    Anything still unimplemented therefore raises at load rather than being
+    quietly dropped. Implement the flag or delete it from the registry; there is
+    no third state where it sits there meaning nothing.
+
+    Args:
+        metrics: Parsed metric specs.
+
+    Raises:
+        ValueError: If any metric declares an unimplemented behaviour.
+    """
+    offenders = [m.id for m in metrics if m.era_indexed]
+    if offenders:
+        raise ValueError(
+            f"era_indexed is declared by {', '.join(offenders)} but the engine does not "
+            f"implement era normalisation. Remove the flag or implement it — a config "
+            f"option that silently does nothing is worse than one that is absent."
+        )
+
+
 def load_registry() -> Registry:
     """Load the metric registry from private/ with fallback to examples/.
 
@@ -150,6 +188,7 @@ def load_registry() -> Registry:
 
 def _parse(raw: dict) -> Registry:
     metrics = [MetricSpec.model_validate(m) for m in raw.get("metric", [])]
+    _reject_unimplemented(metrics)
     populations = {
         k: PopulationSpec.model_validate(v) for k, v in raw.get("population", {}).items()
     }

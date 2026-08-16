@@ -41,6 +41,7 @@ def extremeness_lens(
     claim_scope: str,
     stabilization_n: int,
     focal_n: int | None = None,
+    survivor_set: bool = False,
 ) -> LensResult | None:
     """ECDF-tail rarity for a rate or differential metric.
 
@@ -50,7 +51,8 @@ def extremeness_lens(
 
     Args:
         focal_value: The Padre player's metric value.
-        population_values: All qualified MLB values (including the Padre).
+        population_values: All qualified values (including the Padre). Note
+            "qualified" — see ``survivor_set``.
         metric_label: Display label (e.g. 'Barrel %').
         player_name: Humanized name for the framing string.
         higher_is_better: True if a higher value is better.
@@ -58,6 +60,8 @@ def extremeness_lens(
         unit: Unit suffix appended to value (e.g. 'ft/s', '%', '').
         claim_scope: Scope tag for the framing (e.g. 'since_2015').
         stabilization_n: Sample size at which the metric is considered reliable.
+        survivor_set: True when the population is qualifier-filtered, so the
+            framing names it rather than claiming all of MLB.
         focal_n: The *focal player's own* observation count (pitches, PAs, batted
             balls). When supplied this drives the shrinkage, which is what
             empirical Bayes actually calls for — how much we trust this player's
@@ -92,7 +96,8 @@ def extremeness_lens(
     pct_rank = round(ecdf_pct * 100)
     direction = "top" if higher_is_better else "bottom"
     framing = (
-        f"{player_name} is in the {direction} {100 - pct_rank}% of MLB "
+        f"{player_name} is in the {direction} {100 - pct_rank}% of "
+        f"{population_phrase(len(population_values), survivor_set)} "
         f"in {metric_label} ({val_str})"
     )
 
@@ -109,6 +114,7 @@ def rank_lens(
     value_format: str,
     unit: str,
     claim_scope: str,
+    survivor_set: bool = False,
 ) -> LensResult | None:
     """Top-N rank rarity.
 
@@ -124,6 +130,8 @@ def rank_lens(
         value_format: Python format spec.
         unit: Unit suffix.
         claim_scope: Scope tag.
+        survivor_set: True when the population is qualifier-filtered, so the
+            framing names it as such instead of claiming all of MLB.
 
     Returns:
         LensResult, or None if rank is not notable.
@@ -138,7 +146,12 @@ def rank_lens(
     if unit:
         val_str = f"{val_str} {unit}"
 
-    framing = f"{player_name} ranks #{focal_rank} in MLB in {metric_label} ({val_str})"
+    framing = (
+        f"{player_name} ranks #{focal_rank} of "
+        f"{population_phrase(population_size, survivor_set)} in {metric_label} ({val_str})"
+        if survivor_set
+        else f"{player_name} ranks #{focal_rank} in MLB in {metric_label} ({val_str})"
+    )
 
     return LensResult(rarity=rarity, framing=framing, claim_scope=claim_scope, lens="rank")
 
@@ -257,6 +270,7 @@ def percentile_elite_lens(
     player_name: str,
     claim_scope: str,
     threshold: float = 85.0,
+    survivor_set: bool = False,
 ) -> LensResult | None:
     """Fire when a player sits in an elite percentile of a pre-oriented metric.
 
@@ -270,6 +284,8 @@ def percentile_elite_lens(
         player_name: Humanized player name.
         claim_scope: Scope tag.
         threshold: Minimum percentile to fire (default 85th).
+        survivor_set: True when Savant's percentile pool is qualifier-filtered,
+            so the framing names it rather than claiming all of MLB.
 
     Returns:
         LensResult, or None below threshold.
@@ -280,7 +296,10 @@ def percentile_elite_lens(
         return None
     pct_from_top = round(100 - percentile)
     tier = "elite" if percentile >= 95 else "well above average"
-    tail = "the best in MLB" if pct_from_top <= 0 else f"top {pct_from_top}% in MLB"
+    # Savant's own percentiles are computed over its qualified pool, so the
+    # survivor caveat applies to them exactly as it does to a scan leaderboard.
+    field = "qualified MLB players" if survivor_set else "MLB"
+    tail = f"the best in {field}" if pct_from_top <= 0 else f"top {pct_from_top}% in {field}"
     framing = (
         f"{player_name} ranks in the {ordinal(percentile)} percentile in "
         f"{metric_label} — {tail} ({tier})"
@@ -290,6 +309,35 @@ def percentile_elite_lens(
         framing=framing,
         claim_scope=claim_scope,
         lens="percentile_elite",
+    )
+
+
+def population_phrase(population_size: int, survivor_set: bool) -> str:
+    """How to name the comparison population in a claim.
+
+    Every scan population is built by a ``filter_sql`` qualifier — ``attempts >=
+    100``, ``pa >= 100``, ``competitive_runs >= 10``. That makes it a *survivor
+    set*: a player who was bad enough to lose playing time never accumulated the
+    attempts to appear in it. Calling that group "MLB" overstates the claim, and
+    in a knowable direction — the excluded players are disproportionately the
+    weak ones, so a middling Padre reads better against the survivors than he
+    would against the league.
+
+    The scope guard cannot catch this. It blocks promotion across coverage tiers
+    (Statcast to franchise); this is a claim that stays inside its tier and
+    misdescribes its own denominator.
+
+    Args:
+        population_size: Players in the comparison universe.
+        survivor_set: Whether the population is qualifier-filtered.
+
+    Returns:
+        A phrase naming the population, sized when the count is known.
+    """
+    if not survivor_set:
+        return "MLB"
+    return (
+        f"{population_size} qualified MLB players" if population_size else "qualified MLB players"
     )
 
 
