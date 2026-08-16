@@ -33,6 +33,7 @@ GAME_TREND = "game-trend"  # game-by-game counting trend
 CONTACT_TREND = "contact-trend"  # within-season EV/xwOBA-on-contact trend
 APPROACH_TREND = "approach-trend"  # pitch-level chase/whiff trend (decision change)
 SWING_PATH_CHANGE = "swing-path-change"  # bat-tracking delta vs a prior baseline
+PARK_NEUTRAL = "park-neutral"  # rate comparison adjusted for ballpark run environment
 
 
 @dataclass(frozen=True)
@@ -104,6 +105,21 @@ CONTRACT: tuple[DomainSpec, ...] = (
         needs_baseline=False,
         min_players=20,
         supports=(CONTACT_TREND,),
+    ),
+    DomainSpec(
+        # Venue is the only thing that makes a rate park-adjustable, and it lives
+        # here. The table has had a schema and no writer since it was created, so
+        # this domain reports EMPTY and every cross-team rate the engine
+        # publishes is unadjusted for park. That is a real, directional bias —
+        # Petco suppresses offence — and the point of contracting it is that the
+        # engine states the bias instead of quietly carrying it.
+        "Game venue (park factors)",
+        "game_schedule",
+        "game",
+        needs_current=True,
+        needs_baseline=False,
+        min_players=0,
+        supports=(PARK_NEUTRAL,),
     ),
     DomainSpec(
         "Pitch-level (batter)",
@@ -259,6 +275,27 @@ def audit(conn: duckdb.DuckDBPyConnection) -> list[CoverageReport]:
     """Inspect every contracted domain against the live database."""
     current = _current_season(conn)
     return [_inspect(conn, spec, current) for spec in CONTRACT]
+
+
+# Shown on the card face when a league-comparative rate is published without a
+# park adjustment. Short because it competes for space with the sample-size
+# caveat, and both matter.
+PARK_CAVEAT = "not park-adjusted"
+
+
+def park_caveat(conn: duckdb.DuckDBPyConnection) -> str | None:
+    """The caveat a league-comparative rate claim must carry, or None if adjusted.
+
+    A Padres hitter's league percentile is computed against players who bat in
+    other parks, and Petco is not a neutral one. Until :data:`PARK_NEUTRAL` is
+    backed, that comparison carries a directional bias that no digit audit can
+    see — the numbers are all correct, and the comparison is still tilted.
+
+    Returns:
+        :data:`PARK_CAVEAT` while park adjustment is unsupported, else None.
+    """
+    ok, _ = can_support(audit(conn), PARK_NEUTRAL)
+    return None if ok else PARK_CAVEAT
 
 
 def can_support(reports: list[CoverageReport], capability: str) -> tuple[bool, str]:

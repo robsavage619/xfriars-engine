@@ -1394,6 +1394,45 @@ def _player_percentiles(ctx: _Ctx, pid: int) -> list[tuple[str, int]]:
 # --------------------------------------------------------------------------- #
 # discovery
 # --------------------------------------------------------------------------- #
+# Angle keys whose claim ranks a Padre against players who bat in other parks.
+# Listed explicitly rather than inferred: a franchise-internal record is a
+# same-park comparison and does not need the caveat, and guessing which is which
+# from the headline text would be exactly the kind of silent rule this file
+# exists to avoid.
+_LEAGUE_COMPARATIVE: frozenset[str] = frozenset(
+    {
+        "team_luck",
+        "player_luck",
+        "pitcher_luck",
+        "approach_outlier",
+        "power_outlier",
+        "league_control",
+    }
+)
+
+
+def _apply_park_caveat(conn: duckdb.DuckDBPyConnection, angles: list[StoryAngle]) -> None:
+    """Stamp league-comparative angles with the park caveat, in place.
+
+    The engine cannot park-adjust — ``game_schedule`` has never had a writer, so
+    venue is unknown (see ``storage.coverage.PARK_NEUTRAL``). Every league
+    percentile it publishes is therefore tilted by Petco's run environment, and
+    the tilt has a direction: it makes Padres hitters look worse and Padres
+    pitchers look better than a neutral park would.
+
+    No digit audit can catch this, because every number involved is correct. The
+    only honest response until the adjustment exists is to say so on the card.
+    """
+    from padres_analytics.storage.coverage import park_caveat
+
+    caveat = park_caveat(conn)
+    if caveat is None:
+        return
+    for angle in angles:
+        if angle.key in _LEAGUE_COMPARATIVE and caveat not in angle.caveats:
+            angle.caveats.append(caveat)
+
+
 def discover(
     conn: duckdb.DuckDBPyConnection, season: int, *, as_of: date | None = None
 ) -> list[StoryAngle]:
@@ -1419,6 +1458,7 @@ def discover(
             continue  # a missing table for one lens never kills the rest
         if angle is not None:
             found.append(angle)
+    _apply_park_caveat(conn, found)
     return _rerank(conn, found, ctx)
 
 
