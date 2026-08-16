@@ -1889,7 +1889,9 @@ def scan_run(
             )
 
         if not dry_run:
-            n = emit(conn, candidates[:effective_k])
+            # Optional per-detector: only the scanner counts its own battery.
+            battery = getattr(scanner, "last_battery_size", None)
+            n = emit(conn, candidates[:effective_k], battery_size=battery)
             typer.echo(f"\n{n} new candidate(s) written.")
         else:
             typer.echo("\n[dry-run] no writes.")

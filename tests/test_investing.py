@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import date
+from typing import Literal
 
 import duckdb
 import pytest
@@ -194,10 +195,18 @@ def test_gamma_default_is_the_documented_contract() -> None:
     assert WealthAccount.opening().gamma == GAMMA_DEFAULT
 
 
-# ── scanner wiring ───────────────────────────────────────────────────────────
+# ── emit wiring: the one funnel every detector passes through ────────────────
 
 
-def _candidate(cid: str, tail: float | None) -> StatCandidate:
+# Tail values chosen against both gates. Interest suppresses a dull claim before
+# the budget ever sees it, so a claim used to test the budget has to be
+# *interesting* first: 1e-3 clears the editorial bar but sits above the invested
+# alpha (~2.5e-4) and is refused; 1e-9 clears both.
+UNFUNDED_TAIL = 1e-3
+FUNDED_TAIL = 1e-9
+
+
+def _candidate(cid: str, tail: float | None, facts: dict | None = None) -> StatCandidate:
     """A minimal candidate carrying (or deliberately lacking) a measurable tail."""
     return StatCandidate(
         candidate_id=cid,
@@ -205,7 +214,10 @@ def _candidate(cid: str, tail: float | None) -> StatCandidate:
         subject="Test Padre",
         as_of=date(2026, 8, 16),
         payload_kind="chart",
-        facts_json={"headline": cid, "facts": {"player_name": "Test Padre"}},
+        facts_json={
+            "headline": cid,
+            "facts": {"player_name": "Test Padre", "note": cid, **(facts or {})},
+        },
         provenance_json=[],
         coverage_window="2015+",
         claim_scope="statcast",
@@ -218,18 +230,37 @@ def _candidate(cid: str, tail: float | None) -> StatCandidate:
     )
 
 
-def test_advisory_mode_charges_the_ledger_but_drops_nothing(
+def _emit(conn, cands, mode: Literal["off", "advisory", "strict"], **kw):
+    """Emit with the investing mode forced, since it is read from the registry."""
+    from padres_analytics.detect import base
+    from padres_analytics.detect.registry import ScanConfig, load_registry
+
+    reg = load_registry()
+    reg.scan = ScanConfig(investing_mode=mode, **kw)
+    original = base._open_budget
+
+    def patched(c):
+        from padres_analytics.detect.investing import load_account
+
+        if mode == "off":
+            return None
+        acct = load_account(c, 2026, alpha=reg.scan.investing_alpha, gamma=reg.scan.investing_gamma)
+        return base._Budget(acct, mode, acct.wealth, 2026)
+
+    base._open_budget = patched
+    try:
+        return base.emit(conn, cands, battery_size=1800)
+    finally:
+        base._open_budget = original
+
+
+def test_advisory_mode_charges_the_ledger_but_writes_everything(
     padres_db: duckdb.DuckDBPyConnection,
 ) -> None:
     """Advisory is the shipping default: it must observe without gating."""
-    from padres_analytics.detect.registry import ScanConfig
-    from padres_analytics.detect.scanner import GenericScanner
-
-    cands = [_candidate("weak", 0.9), _candidate("strong", 1e-9)]
-    kept = GenericScanner._charge_budget(
-        padres_db, cands, ScanConfig(investing_mode="advisory"), date(2026, 8, 16), 1800
-    )
-    assert len(kept) == 2
+    cands = [_candidate("weak", UNFUNDED_TAIL), _candidate("strong", FUNDED_TAIL)]
+    written = _emit(padres_db, cands, "advisory")
+    assert written == 2
     n = padres_db.execute("SELECT COUNT(*) FROM discovery_ledger").fetchone()
     assert n is not None and n[0] == 2
 
@@ -237,14 +268,10 @@ def test_advisory_mode_charges_the_ledger_but_drops_nothing(
 def test_strict_mode_refuses_the_claim_the_budget_cannot_fund(
     padres_db: duckdb.DuckDBPyConnection,
 ) -> None:
-    from padres_analytics.detect.registry import ScanConfig
-    from padres_analytics.detect.scanner import GenericScanner
-
-    cands = [_candidate("weak", 0.9), _candidate("strong", 1e-9)]
-    kept = GenericScanner._charge_budget(
-        padres_db, cands, ScanConfig(investing_mode="strict"), date(2026, 8, 16), 1800
-    )
-    assert [c.candidate_id for c in kept] == ["strong"]
+    cands = [_candidate("weak", UNFUNDED_TAIL), _candidate("strong", FUNDED_TAIL)]
+    _emit(padres_db, cands, "strict")
+    rows = padres_db.execute("SELECT candidate_id FROM stat_candidates").fetchall()
+    assert [r[0] for r in rows] == ["strong"]
 
 
 def test_stakes_only_candidates_survive_strict_mode(
@@ -252,48 +279,63 @@ def test_stakes_only_candidates_survive_strict_mode(
 ) -> None:
     """A milestone countdown has no tail to test, so the budget must not kill it.
 
-    Charging an untestable claim would spend wealth on a verdict the budget
-    cannot reach, and dropping it would silently delete every countdown card —
-    which are among the best the engine produces.
+    It has to clear the editorial bar on stakes alone to get as far as the
+    budget, which is exactly the shape the exemption exists for.
     """
-    from padres_analytics.detect.registry import ScanConfig
-    from padres_analytics.detect.scanner import GenericScanner
-
-    cands = [_candidate("countdown", None)]
-    kept = GenericScanner._charge_budget(
-        padres_db, cands, ScanConfig(investing_mode="strict"), date(2026, 8, 16), 1800
-    )
-    assert [c.candidate_id for c in kept] == ["countdown"]
+    countdown = _candidate("countdown", None, facts={"tier": "franchise_record"})
+    _emit(padres_db, [countdown], "strict")
+    rows = padres_db.execute("SELECT candidate_id FROM stat_candidates").fetchall()
+    assert [r[0] for r in rows] == ["countdown"]
     n = padres_db.execute("SELECT COUNT(*) FROM discovery_ledger").fetchone()
     assert n is not None and n[0] == 0
 
 
-def test_off_mode_touches_nothing(padres_db: duckdb.DuckDBPyConnection) -> None:
-    from padres_analytics.detect.registry import ScanConfig
-    from padres_analytics.detect.scanner import GenericScanner
-
-    cands = [_candidate("strong", 1e-9)]
-    kept = GenericScanner._charge_budget(
-        padres_db, cands, ScanConfig(investing_mode="off"), date(2026, 8, 16), 1800
-    )
-    assert len(kept) == 1
+def test_off_mode_touches_the_ledger_not_at_all(
+    padres_db: duckdb.DuckDBPyConnection,
+) -> None:
+    _emit(padres_db, [_candidate("strong", FUNDED_TAIL)], "off")
     n = padres_db.execute("SELECT COUNT(*) FROM discovery_ledger").fetchone()
     assert n is not None and n[0] == 0
+
+
+def test_every_detector_path_pays_not_just_the_scanner(
+    padres_db: duckdb.DuckDBPyConnection,
+) -> None:
+    """The hole this closed: hypothesize and study went through emit and never paid.
+
+    Charging inside the scanner covered one path. A budget with an unadvertised
+    exemption is the same failure that ruled BH out.
+    """
+    hypothesis = _candidate("llm-claim", FUNDED_TAIL)
+    hypothesis.detector = "hypothesis"
+    study = _candidate("study-claim", FUNDED_TAIL)
+    study.detector = "study"
+
+    _emit(padres_db, [hypothesis, study], "advisory")
+    sources = padres_db.execute(
+        "SELECT DISTINCT family FROM discovery_ledger ORDER BY family"
+    ).fetchall()
+    assert [r[0] for r in sources] == ["hypothesis", "study"]
+
+
+def test_a_duplicate_claim_is_not_charged_twice(
+    padres_db: duckdb.DuckDBPyConnection,
+) -> None:
+    """A restated claim is not a fresh hypothesis test."""
+    _emit(padres_db, [_candidate("same", FUNDED_TAIL)], "advisory")
+    _emit(padres_db, [_candidate("same", FUNDED_TAIL)], "advisory")
+    n = padres_db.execute("SELECT COUNT(*) FROM discovery_ledger").fetchone()
+    assert n is not None and n[0] == 1
 
 
 def test_budget_carries_across_runs(padres_db: duckdb.DuckDBPyConnection) -> None:
     """The gap BH cannot close: yesterday's searching must cost something today."""
-    from padres_analytics.detect.registry import ScanConfig
-    from padres_analytics.detect.scanner import GenericScanner
-
-    cfg = ScanConfig(investing_mode="advisory", investing_gamma=50.0)
     for day in range(1, 4):
-        GenericScanner._charge_budget(
+        _emit(
             padres_db,
-            [_candidate(f"d{day}-a", 0.9), _candidate(f"d{day}-b", 0.9)],
-            cfg,
-            date(2026, 8, day),
-            1800,
+            [_candidate(f"d{day}-a", UNFUNDED_TAIL), _candidate(f"d{day}-b", UNFUNDED_TAIL)],
+            "advisory",
+            investing_gamma=50.0,
         )
     row = padres_db.execute(
         "SELECT wealth_after FROM discovery_ledger ORDER BY created_at DESC, charge_id LIMIT 1"

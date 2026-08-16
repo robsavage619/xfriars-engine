@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import logging
 from collections import Counter
+from dataclasses import dataclass
 from datetime import date
 from typing import TYPE_CHECKING, Protocol, runtime_checkable
 
@@ -13,6 +14,8 @@ from padres_analytics.detect.scoring import min_novelty_threshold
 
 if TYPE_CHECKING:
     import duckdb
+
+    from padres_analytics.detect.investing import Charge, WealthAccount
 
 logger = logging.getLogger(__name__)
 
@@ -138,9 +141,119 @@ def all_detectors() -> list[str]:
     return sorted(_REGISTRY)
 
 
+@dataclass
+class _Budget:
+    """The season's alpha-wealth account plus the config that governs it."""
+
+    account: WealthAccount
+    mode: str
+    opening: float
+    season: int
+
+
+def _open_budget(conn: duckdb.DuckDBPyConnection) -> _Budget | None:
+    """Load the season's alpha-wealth, or None when the budget is off/unavailable.
+
+    A missing ledger or an unreadable registry must not take a detector run down
+    with it, but it is logged: a silently skipped budget is indistinguishable
+    from a solvent one.
+    """
+    try:
+        from padres_analytics.detect.investing import load_account
+        from padres_analytics.detect.registry import load_registry
+
+        cfg = load_registry().scan
+        if cfg.investing_mode == "off":
+            return None
+        season = date.today().year
+        account = load_account(
+            conn,
+            season,
+            alpha=cfg.investing_alpha,
+            gamma=cfg.investing_gamma,
+        )
+        return _Budget(account, cfg.investing_mode, account.wealth, season)
+    except Exception as exc:
+        logger.warning("emit: alpha-investing budget unavailable, claims not charged: %s", exc)
+        return None
+
+
+def _fund(
+    budget: _Budget,
+    candidate: StatCandidate,
+    charges: list[tuple[str, str, Charge, float]],
+) -> bool:
+    """Charge one claim against the budget; return whether it may be written.
+
+    A claim with no measurable tail is neither charged nor refused. Charging it
+    would spend wealth on a verdict the budget cannot reach, and refusing it
+    would silently delete every stakes-only card — the milestone countdowns that
+    carry no rarity at all.
+    """
+    from padres_analytics.detect.interest import claim_key
+
+    evidence = candidate.rarity_evidence
+    tail = evidence.tail() if evidence is not None else None
+    if tail is None:
+        return True
+
+    charge = budget.account.charge(float(tail))
+    key = "|".join(str(part) for part in claim_key(candidate.detector, candidate.facts_json))
+    charges.append((key, candidate.detector, charge, float(tail)))
+    return charge.rejected or budget.mode == "advisory"
+
+
+def _settle(
+    conn: duckdb.DuckDBPyConnection,
+    budget: _Budget,
+    charges: list[tuple[str, str, Charge, float]],
+    battery_size: int | None,
+) -> None:
+    """Write the run's charges to the ledger and say what the season now holds."""
+    from padres_analytics.detect.investing import record_charges, undercharge_ratio
+
+    if not charges:
+        return
+    try:
+        record_charges(
+            conn,
+            charges,
+            season=budget.season,
+            as_of=date.today(),
+            source="emit",
+            battery_size=battery_size or 0,
+            rule=budget.account.rule,
+        )
+    except Exception as exc:
+        logger.warning("emit: alpha-investing ledger write failed: %s", exc)
+
+    refused = sum(1 for _, _, c, _ in charges if not c.rejected)
+    logger.info(
+        "emit: alpha-investing mode=%s season=%d wealth %.5f -> %.5f | "
+        "charged=%d funded=%d refused=%d | battery=%s uncharged %.0fx per charged claim",
+        budget.mode,
+        budget.season,
+        budget.opening,
+        budget.account.wealth,
+        len(charges),
+        len(charges) - refused,
+        refused,
+        battery_size if battery_size is not None else "unknown",
+        undercharge_ratio(len(charges), battery_size or 0),
+    )
+    if not budget.account.solvent:
+        logger.warning(
+            "emit: season %d alpha-wealth is exhausted — the exploration programme has "
+            "spent its false-discovery budget. Further claims are unfunded.",
+            budget.season,
+        )
+
+
 def emit(
     conn: duckdb.DuckDBPyConnection,
     candidates: list[StatCandidate],
+    *,
+    battery_size: int | None = None,
 ) -> int:
     """Write candidates to stat_candidates, skipping below-threshold and duplicates.
 
@@ -151,9 +264,24 @@ def emit(
     hardcoded constants, and its constant floor sat above the emission
     threshold, so nothing was ever filtered for being dull.
 
+    This is also where the season's alpha-investing budget is charged, because
+    this is the one funnel every detector passes through. Charging it inside the
+    scanner covered the scan path and quietly exempted ``hypothesize``, ``study``
+    and every legacy detector — a budget with an unadvertised hole is the exact
+    failure that ruled Benjamini-Hochberg out in the first place. Here, a new
+    discovery path cannot be added without paying.
+
+    Only *new* claims are charged. A duplicate is the same claim restated, not a
+    fresh hypothesis test, and charging it would bill the search twice for one
+    question.
+
     Args:
         conn: A write-mode connection to padres.db.
         candidates: Candidates returned by a detector.
+        battery_size: Comparisons the calling run performed, when it knows. Used
+            only to record how much of the multiplicity the budget did not pay
+            for; paths that cannot count their own battery record 0 rather than
+            guessing.
 
     Returns:
         Number of new rows inserted.
@@ -164,8 +292,10 @@ def emit(
     threshold = min_novelty_threshold()
     franchise_ids = franchise_player_ids(conn)
     franchise_names = franchise_player_names(conn)
+    budget = _open_budget(conn)
     inserted = 0
     unscored: list[str] = []
+    charges: list[tuple[str, str, Charge, float]] = []
 
     for c in candidates:
         _check_subject(c, franchise_ids, franchise_names)
@@ -199,6 +329,9 @@ def emit(
             logger.debug("Duplicate candidate %s — skipping", c.candidate_id)
             continue
 
+        if budget is not None and not _fund(budget, c, charges):
+            continue
+
         conn.execute(
             """
             INSERT INTO stat_candidates (
@@ -224,6 +357,9 @@ def emit(
         )
         inserted += 1
         logger.info("Emitted candidate %s (%s)", c.candidate_id, c.detector)
+
+    if budget is not None:
+        _settle(conn, budget, charges, battery_size)
 
     if unscored:
         # Loud on purpose. A detector with no evidence is scored on stakes and
