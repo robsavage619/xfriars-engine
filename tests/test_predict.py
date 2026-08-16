@@ -108,3 +108,92 @@ def test_grade_leaves_immature_predictions_open(padres_db: duckdb.DuckDBPyConnec
     tally = grade_predictions(padres_db, as_of=_AS_OF)  # same day — nothing due
     assert tally == {"correct": 0, "incorrect": 0, "push": 0, "ungradeable": 0}
     assert scorecard(padres_db)["open"] == 1
+
+
+# ── stated probability and calibration ───────────────────────────────────────
+
+
+def test_confidence_rises_with_the_gap_and_stays_inside_its_bounds() -> None:
+    """A gap at the push threshold is a coin flip; a wide one saturates, never to 1.0."""
+    from padres_analytics.predict import confidence_for
+
+    assert confidence_for(1.96, 2.06, 0.10) == 0.50  # exactly one epsilon
+    narrow = confidence_for(1.96, 2.40, 0.10)
+    wide = confidence_for(1.96, 4.49, 0.10)
+    assert 0.50 < narrow < wide <= 0.95
+
+
+def test_a_wrong_direction_gap_is_still_scored_on_its_width() -> None:
+    """Confidence is about how far the peripherals sit, not which way they point."""
+    from padres_analytics.predict import confidence_for
+
+    assert confidence_for(4.49, 1.96, 0.10) == confidence_for(1.96, 4.49, 0.10)
+
+
+def test_degenerate_epsilon_falls_back_to_even_money() -> None:
+    from padres_analytics.predict import confidence_for
+
+    assert confidence_for(1.96, 4.49, 0.0) == 0.50
+
+
+def test_logged_prediction_carries_its_probability(
+    padres_db: duckdb.DuckDBPyConnection,
+) -> None:
+    """The whole point: a direction without a number is not a scoreable forecast."""
+    log_predictions(padres_db, [_pitcher_angle(1.96, 4.49, pid=40)], 2026, as_of=_AS_OF)
+    row = padres_db.execute("SELECT confidence FROM predictions").fetchone()
+    assert row is not None and row[0] is not None
+    assert 0.50 <= float(row[0]) <= 0.95
+
+
+def test_scorecard_reports_brier_and_skill_over_naive(
+    padres_db: duckdb.DuckDBPyConnection,
+) -> None:
+    """Accuracy alone cannot say whether the engine knows what it knows."""
+    for pid, era in ((50, "3.80"), (51, "3.90"), (52, "1.40")):
+        log_predictions(padres_db, [_pitcher_angle(1.96, 4.49, pid=pid)], 2026, as_of=_AS_OF)
+        _season_pitching(padres_db, pid, era)
+    grade_predictions(padres_db, as_of=_MATURED)
+
+    sc = scorecard(padres_db)
+    assert isinstance(sc["brier"], float)
+    assert isinstance(sc["brier_naive"], float)
+    assert isinstance(sc["skill"], float)
+    assert sc["graded"] == 3
+
+
+def test_calibration_table_buckets_by_stated_probability(
+    padres_db: duckdb.DuckDBPyConnection,
+) -> None:
+    log_predictions(padres_db, [_pitcher_angle(1.96, 4.49, pid=60)], 2026, as_of=_AS_OF)
+    _season_pitching(padres_db, 60, "3.80")
+    grade_predictions(padres_db, as_of=_MATURED)
+
+    calibration = scorecard(padres_db)["calibration"]
+    assert isinstance(calibration, list) and len(calibration) == 1
+    assert calibration[0]["n"] == 1
+    assert calibration[0]["actual"] == 1.0
+
+
+def test_ungraded_scorecard_leaves_the_probabilistic_keys_empty(
+    padres_db: duckdb.DuckDBPyConnection,
+) -> None:
+    """Nothing resolved yet means no Brier — not a Brier of zero."""
+    log_predictions(padres_db, [_pitcher_angle(1.96, 4.49, pid=70)], 2026, as_of=_AS_OF)
+    sc = scorecard(padres_db)
+    assert sc["brier"] is None and sc["skill"] is None and sc["calibration"] == []
+
+
+def test_predictions_logged_before_confidences_do_not_break_the_scorecard(
+    padres_db: duckdb.DuckDBPyConnection,
+) -> None:
+    """Rows from the directional era have nothing to score and must not crash it."""
+    log_predictions(padres_db, [_pitcher_angle(1.96, 4.49, pid=80)], 2026, as_of=_AS_OF)
+    _season_pitching(padres_db, 80, "3.80")
+    grade_predictions(padres_db, as_of=_MATURED)
+    padres_db.execute("UPDATE predictions SET confidence = NULL")
+
+    sc = scorecard(padres_db)
+    assert sc["graded"] == 1
+    assert sc["accuracy"] == 1.0
+    assert sc["brier"] is None

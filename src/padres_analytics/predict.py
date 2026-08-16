@@ -15,10 +15,22 @@ Grading re-measures the season metric at maturity and asks whether it moved towa
 the target. This is directional on a cumulative season stat, so movement is diluted
 (a 30-day window is a slice of the season) — surfaced honestly, never as precision
 it doesn't have.
+
+**Every prediction carries a stated probability.** A bare direction is not a
+scoreable forecast: a call the engine half-believes and a call it is nearly sure
+of both resolve to one hit or one miss, so a hit rate over them measures nothing
+in particular and cannot improve. Storing the confidence is what turns the
+scorecard from a batting average into a calibration curve — the difference
+between "we go 6-for-10" and "when we say 70%, it happens 68% of the time."
+
+The confidence map itself is an estimate, and deliberately a crude one. It is
+not tuned, because the honest way to fix it is the calibration table in
+:func:`scorecard`, not a better guess up front.
 """
 
 from __future__ import annotations
 
+import math
 import uuid
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
@@ -31,6 +43,26 @@ if TYPE_CHECKING:
 
 DEFAULT_HORIZON_DAYS = 30
 
+# How fast confidence rises with the gap, measured in push-thresholds. A gap of
+# exactly one epsilon is a coin flip on direction (it sits on the push band), and
+# the curve saturates from there: 2x -> 0.61, 5x -> 0.80, 10x -> 0.91.
+#
+# This constant is NOT measured. It is a starting shape chosen so the numbers are
+# legible, and it is wrong in some unknown direction — which is precisely what the
+# calibration table exists to reveal. Adjust it from the reliability column of
+# `pad predictions scorecard`, never from intuition.
+_CONFIDENCE_SLOPE = 3.6
+
+# Floor: a prediction we chose the direction of is never below even money.
+# Ceiling: a 30-day read on a cumulative season stat does not support 99%, and
+# `probabilistic-forecasting-granularity` is explicit that granularity has to be
+# earned rather than asserted.
+_CONFIDENCE_FLOOR = 0.50
+_CONFIDENCE_CEILING = 0.95
+
+# Stated-probability buckets for the calibration table.
+_CALIBRATION_BUCKETS = ((0.5, 0.6), (0.6, 0.7), (0.7, 0.8), (0.8, 0.9), (0.9, 1.01))
+
 # New structured columns layered onto the shipped (bare) predictions table.
 _COLUMNS = (
     "detector VARCHAR",
@@ -41,6 +73,7 @@ _COLUMNS = (
     "baseline DOUBLE",
     "target DOUBLE",
     "expected_dir VARCHAR",
+    "confidence DOUBLE",
     "resolved_value DOUBLE",
     "resolved_at TIMESTAMP",
 )
@@ -146,6 +179,32 @@ def gradable_keys() -> tuple[str, ...]:
     return tuple(sorted(_GRADABLE))
 
 
+def confidence_for(baseline: float, target: float, epsilon: float) -> float:
+    """Stated probability that the metric moves toward target, from the gap size.
+
+    The only input the engine actually has at prediction time is how far the
+    peripherals sit from the result, measured against the movement it treats as
+    noise. A gap of one epsilon is indistinguishable from a push, so it earns
+    even money; wider gaps saturate toward the ceiling.
+
+    Args:
+        baseline: The value now.
+        target: Where the peripherals point.
+        epsilon: Movement below which the call grades as a push.
+
+    Returns:
+        A probability in ``[0.50, 0.95]``.
+    """
+    if epsilon <= 0:
+        return _CONFIDENCE_FLOOR
+    ratio = abs(target - baseline) / epsilon
+    if ratio <= 1.0:
+        return _CONFIDENCE_FLOOR
+    reach = 1.0 - math.exp(-(ratio - 1.0) / _CONFIDENCE_SLOPE)
+    p = _CONFIDENCE_FLOOR + (_CONFIDENCE_CEILING - _CONFIDENCE_FLOOR) * reach
+    return round(min(max(p, _CONFIDENCE_FLOOR), _CONFIDENCE_CEILING), 3)
+
+
 def _stat_value(angle: StoryAngle, key: str) -> float | None:
     for st in angle.stats:
         if st.key == key:
@@ -193,8 +252,9 @@ def log_predictions(
             """
             INSERT INTO predictions (
                 prediction_id, claim, posted_at, resolves_by, outcome,
-                detector, subject_id, subject, season, metric, baseline, target, expected_dir
-            ) VALUES (?, ?, ?, ?, 'open', ?, ?, ?, ?, ?, ?, ?, ?)
+                detector, subject_id, subject, season, metric, baseline, target,
+                expected_dir, confidence
+            ) VALUES (?, ?, ?, ?, 'open', ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             [
                 uuid.uuid4().hex,
@@ -209,6 +269,7 @@ def log_predictions(
                 baseline,
                 target,
                 expected_dir,
+                confidence_for(baseline, target, grade.epsilon),
             ],
         )
         logged += 1
@@ -280,7 +341,27 @@ def grade_predictions(
 
 
 def scorecard(conn: duckdb.DuckDBPyConnection) -> dict[str, object]:
-    """The public batting average: graded counts and accuracy over resolved calls."""
+    """The public record: hit rate, Brier score, skill over naive, and calibration.
+
+    Accuracy alone cannot say whether the engine *knows what it knows*. A 70%
+    hit rate is excellent if every call was stated at 70% and dismal if they were
+    all stated at 95%. The Brier score prices that in, and the reliability table
+    is where a systematically over- or under-confident map shows itself.
+
+    Skill is reported against the naive forecast that always predicts the
+    observed base rate — ``forecast-accuracy-evaluation``'s rule that an error
+    number means nothing until it is benchmarked against not trying. A skill
+    score at or below zero means the confidences carry no information and the
+    account would do no worse quoting one number every time.
+
+    Pushes are excluded from every probabilistic figure: they are unresolved
+    outcomes, not half-credit.
+
+    Returns:
+        Counts, ``accuracy``, ``brier``, ``brier_naive``, ``skill``, and a
+        ``calibration`` list of per-bucket ``{stated, actual, n}`` rows. The
+        probabilistic keys are None until something has actually been graded.
+    """
     _ensure_columns(conn)
     counts = {
         outcome: n
@@ -291,11 +372,51 @@ def scorecard(conn: duckdb.DuckDBPyConnection) -> dict[str, object]:
     correct = int(counts.get("correct", 0))
     incorrect = int(counts.get("incorrect", 0))
     graded = correct + incorrect
-    return {
+
+    card: dict[str, object] = {
         "open": int(counts.get("open", 0)),
         "correct": correct,
         "incorrect": incorrect,
         "push": int(counts.get("push", 0)),
         "graded": graded,
         "accuracy": round(correct / graded, 3) if graded else None,
+        "brier": None,
+        "brier_naive": None,
+        "skill": None,
+        "calibration": [],
     }
+    if not graded:
+        return card
+
+    rows = conn.execute(
+        "SELECT confidence, outcome FROM predictions WHERE outcome IN ('correct', 'incorrect')"
+    ).fetchall()
+    # Predictions logged before confidences were stored have nothing to score.
+    scored = [(float(c), 1.0 if o == "correct" else 0.0) for c, o in rows if c is not None]
+    if not scored:
+        return card
+
+    base_rate = sum(hit for _, hit in scored) / len(scored)
+    card["brier"] = round(sum((p - hit) ** 2 for p, hit in scored) / len(scored), 4)
+    naive = sum((base_rate - hit) ** 2 for _, hit in scored) / len(scored)
+    card["brier_naive"] = round(naive, 4)
+    # A perfectly uniform outcome makes the naive forecast unbeatable-by-definition
+    # (Brier 0), and dividing by it would report infinite skill for a trivial run.
+    if naive > 0:
+        card["skill"] = round(1.0 - float(card["brier"]) / naive, 3)
+
+    calibration: list[dict[str, object]] = []
+    for lo, hi in _CALIBRATION_BUCKETS:
+        bucket = [(p, hit) for p, hit in scored if lo <= p < hi]
+        if not bucket:
+            continue
+        calibration.append(
+            {
+                "band": f"{lo:.0%}-{min(hi, 1.0):.0%}",
+                "stated": round(sum(p for p, _ in bucket) / len(bucket), 3),
+                "actual": round(sum(hit for _, hit in bucket) / len(bucket), 3),
+                "n": len(bucket),
+            }
+        )
+    card["calibration"] = calibration
+    return card

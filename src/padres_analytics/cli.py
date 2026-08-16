@@ -812,6 +812,29 @@ def predictions_scorecard_cmd() -> None:
         f"{s['push']} push · {s['open']} open · {s['graded']} graded."
     )
 
+    brier, skill = s["brier"], s["skill"]
+    if isinstance(brier, float):
+        naive = s["brier_naive"]
+        line = f"Brier: {brier:.4f} (naive {naive:.4f})" if isinstance(naive, float) else ""
+        if isinstance(skill, float):
+            # Skill <= 0 means the stated confidences carry no information: the
+            # account would score the same quoting one number on every call.
+            verdict = "no skill over naive" if skill <= 0 else f"{skill:+.1%} skill"
+            line = f"{line} · {verdict}"
+        typer.echo(line)
+
+    calibration = s["calibration"]
+    if isinstance(calibration, list) and calibration:
+        typer.echo("Calibration — when we said X, it happened Y:")
+        for row in calibration:
+            stated, actual = float(row["stated"]), float(row["actual"])
+            drift = actual - stated
+            flag = "" if abs(drift) <= 0.10 else ("  ← overconfident" if drift < 0 else "  ← timid")
+            typer.echo(
+                f"  {row['band']:>8}  said {stated:.0%}  happened {actual:.0%}  "
+                f"(n={row['n']}){flag}"
+            )
+
 
 @ingest_app.command("league-windows")
 def ingest_league_windows_cmd(
