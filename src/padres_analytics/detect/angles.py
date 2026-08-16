@@ -27,6 +27,13 @@ from datetime import date
 
 import duckdb
 
+from padres_analytics.detect.park import (
+    ParkFactor,
+    compute_park_factors,
+    neutralize,
+    park_share_caveat,
+)
+
 # Re-exported: canonical definition lives in detect.sql; leads/reconcile import it here.
 from padres_analytics.detect.sql import available_roster_ids as available_roster_ids
 
@@ -190,6 +197,14 @@ class _Ctx:
     league_woba: float
     league_xwoba: float
     league_ev: float
+    park: ParkFactor | None
+    """The Padres' own home-park factor, or None when ``game_schedule`` holds no
+    scored games for the season. Every subject in this file is a Padre, so one
+    factor covers every detector — unlike the scan path, which ranks players
+    across the whole league and needs a factor per team.
+
+    Used only to *disclose* how much of a raw luck gap is park, not to silently
+    recompute the gap — see ``park_share_caveat`` for why."""
 
 
 def _context(conn: duckdb.DuckDBPyConnection, season: int, as_of: date) -> _Ctx | None:
@@ -208,7 +223,10 @@ def _context(conn: duckdb.DuckDBPyConnection, season: int, as_of: date) -> _Ctx 
         "SELECT AVG(avg_hit_speed) FROM statcast_batter_exitvelo_barrels WHERE attempts >= 50"
     ).fetchone()
     league_ev = float(ev_row[0]) if ev_row and ev_row[0] else 88.5
-    return _Ctx(conn, season, as_of, ids, float(lg[0]), float(lg[1]), league_ev)
+    from padres_analytics.config import PADRES_TEAM_ID
+
+    park = compute_park_factors(conn, season).get(PADRES_TEAM_ID)
+    return _Ctx(conn, season, as_of, ids, float(lg[0]), float(lg[1]), league_ev, park)
 
 
 # --------------------------------------------------------------------------- #
@@ -245,6 +263,15 @@ def detect_team_luck(ctx: _Ctx) -> StoryAngle | None:
     if abs(owed) < _TEAM_GATE_PTS:
         return None
 
+    # xwOBA is a batted-ball-quality estimate (exit velo/launch angle scored
+    # against a league-wide outcome model) that has no notion of which park the
+    # ball landed in, so true_talent is already close to park-neutral. The
+    # observed woba is not — Petco suppresses it — so the gap this owed number
+    # reports is partly a permanent park tax, not partly luck. Quantified and
+    # disclosed rather than silently subtracted out of `owed` itself: see
+    # `park_share_caveat`'s docstring for why the headline number stays raw.
+    park_share = owed - _pts(true_talent - neutralize(woba, ctx.park)) if ctx.park else 0
+
     r = reliability(pa)
     up = owed > 0  # owed a bounce up
     headline = (
@@ -266,6 +293,18 @@ def detect_team_luck(ctx: _Ctx) -> StoryAngle | None:
         Stat("league_xwoba", round(ctx.league_xwoba, 3), "woba", "league xwOBA", 0),
         Stat("owed", owed, "pts", "points of wOBA owed", pa),
     ]
+    park_caveat = park_share_caveat(owed, park_share, "pts", ctx.park) if ctx.park else None
+    if park_caveat is not None:
+        stats.append(
+            Stat(
+                "park_share",
+                round(park_share),
+                "pts",
+                "of owed attributable to park",
+                0,
+                shown=False,
+            )
+        )
     panels = [
         PanelSpec("dumbbell", {"rows": dumb, "league_xwoba": ctx.league_xwoba}),
         PanelSpec("gauge", {"woba": woba, "xwoba": xwoba, "pa": pa, "owed": owed}),
@@ -290,7 +329,10 @@ def detect_team_luck(ctx: _Ctx) -> StoryAngle | None:
         as_of=ctx.as_of,
         panels=panels,
         stats=stats,
-        caveats=[f"{ctx.season} season, {pa:,} PA through {ctx.as_of}"],
+        caveats=[
+            f"{ctx.season} season, {pa:,} PA through {ctx.as_of}",
+            *([park_caveat] if park_caveat else []),
+        ],
     )
 
 
@@ -628,6 +670,22 @@ def detect_player_luck(ctx: _Ctx) -> StoryAngle | None:
         Stat("p_true", round(true, 3), "woba", "regressed true talent", pa),
         Stat("p_owed", owed, "pts", "points owed", pa),
     ]
+    # See detect_team_luck for why this discloses rather than silently
+    # recomputes owed: xwoba (hence true) is already close to park-neutral,
+    # woba is not, and the raw owed number stays on the card unchanged.
+    park_share = owed - _pts(true - neutralize(woba, ctx.park)) if ctx.park else 0
+    park_caveat = park_share_caveat(owed, park_share, "pts", ctx.park) if ctx.park else None
+    if park_caveat is not None:
+        stats.append(
+            Stat(
+                "park_share",
+                round(park_share),
+                "pts",
+                "of owed attributable to park",
+                0,
+                shown=False,
+            )
+        )
     panels = [
         PanelSpec(
             "ladder",
@@ -656,7 +714,10 @@ def detect_player_luck(ctx: _Ctx) -> StoryAngle | None:
         subject_id=pid,
         panels=panels,
         stats=stats,
-        caveats=[f"{pa} PA — {confidence_tier(r)} confidence" if r < 0.7 else f"{pa} PA"],
+        caveats=[
+            f"{pa} PA — {confidence_tier(r)} confidence" if r < 0.7 else f"{pa} PA",
+            *([park_caveat] if park_caveat else []),
+        ],
     )
 
 
@@ -1143,6 +1204,25 @@ def detect_pitcher_luck(ctx: _Ctx) -> StoryAngle | None:
         Stat("pit_gap", round(abs(gap), 2), "count", "runs of ERA-minus-FIP gap", bf),
         Stat("pit_const", round(const, 2), "count", "league FIP constant", 0, shown=False),
     ]
+    # Petco suppresses runs allowed for every pitcher who throws there, which
+    # inflates an "outrunning the arm" read and understates a "hard luck" one.
+    # FIP's own HR term still carries some park signature this does not remove —
+    # disclosed, not silently subtracted from the printed gap (see
+    # detect_team_luck for why the headline number stays raw either way).
+    era_neutral = neutralize(era, ctx.park, higher_is_better=False) if ctx.park else era
+    park_share = gap - (era_neutral - fip) if ctx.park else 0.0
+    park_caveat = park_share_caveat(gap, park_share, "runs", ctx.park) if ctx.park else None
+    if park_caveat is not None:
+        stats.append(
+            Stat(
+                "park_share",
+                round(park_share, 2),
+                "count",
+                "runs of gap attributable to park",
+                0,
+                shown=False,
+            )
+        )
     return StoryAngle(
         key="pitcher_luck",
         subject=full,
@@ -1161,6 +1241,7 @@ def detect_pitcher_luck(ctx: _Ctx) -> StoryAngle | None:
         caveats=[
             f"{bf} batters faced, {ctx.season} — FIP on the league ERA scale (C={const:.2f})",
             "FIP credits only K/BB/HBP/HR; batted-ball luck and defense live in the gap",
+            *([park_caveat] if park_caveat else []),
         ],
     )
 
@@ -1394,45 +1475,53 @@ def _player_percentiles(ctx: _Ctx, pid: int) -> list[tuple[str, int]]:
 # --------------------------------------------------------------------------- #
 # discovery
 # --------------------------------------------------------------------------- #
-# Angle keys whose claim ranks a Padre against players who bat in other parks.
-# Listed explicitly rather than inferred: a franchise-internal record is a
-# same-park comparison and does not need the caveat, and guessing which is which
-# from the headline text would be exactly the kind of silent rule this file
-# exists to avoid.
+# Angle keys whose claim compares actual, park-affected outcomes (wOBA, ERA,
+# OBP) against a rival park or a league that spans every park. Listed
+# explicitly rather than inferred: a franchise-internal record is a same-park
+# comparison and does not need the caveat, and guessing which is which from the
+# headline text would be exactly the kind of silent rule this file exists to
+# avoid.
+#
+# approach_outlier and power_outlier are deliberately absent. Chase rate, whiff
+# rate, barrel rate and hard-hit rate are swing-decision and contact-quality
+# metrics — functions of pitch location and exit velocity/launch angle, not of
+# where a ball lands or a park's dimensions. Stamping them with a park caveat
+# would manufacture doubt about a bias that isn't there.
 _LEAGUE_COMPARATIVE: frozenset[str] = frozenset(
-    {
-        "team_luck",
-        "player_luck",
-        "pitcher_luck",
-        "approach_outlier",
-        "power_outlier",
-        "league_control",
-    }
+    {"team_luck", "player_luck", "pitcher_luck", "league_control"}
 )
 
 
 def _apply_park_caveat(conn: duckdb.DuckDBPyConnection, angles: list[StoryAngle]) -> None:
-    """Stamp league-comparative angles with the park caveat, in place.
+    """Fill in the park caveat for any league-comparative angle that lacks one.
 
-    The engine cannot park-adjust — ``game_schedule`` has never had a writer, so
-    venue is unknown (see ``storage.coverage.PARK_NEUTRAL``). Every league
-    percentile it publishes is therefore tilted by Petco's run environment, and
-    the tilt has a direction: it makes Padres hitters look worse and Padres
-    pitchers look better than a neutral park would.
+    team_luck, player_luck and pitcher_luck now quantify their own park share
+    inline (``park_share_caveat``, prefixed with ``PARK_SHARE_PREFIX``) whenever
+    ``ctx.park`` is available and the share clears half a point — a precise
+    "of these N points, ~M is Petco" disclosure rather than a blanket warning.
+    This function is the fallback for everything that didn't get one: no
+    schedule data for the season, a coincidentally negligible share, or
+    league_control, which controls for league-wide drift but not for park and
+    has no numeric disclosure of its own (the residual confound there is
+    home/road imbalance across two calendar windows, a different problem the
+    static park factor doesn't solve).
 
-    No digit audit can catch this, because every number involved is correct.
+    No digit audit can catch an unflagged park bias, because every number
+    involved is individually correct — the comparison is what's tilted.
 
-    Applied unconditionally, *not* gated on whether park data has been ingested.
-    The scan path neutralises the metrics that declare ``park_adjusted``; these
-    lenses do not, and they would not become adjusted merely because
-    ``game_schedule`` filled up. A caveat that vanished the moment the data
-    landed would drop exactly when the card looked most trustworthy.
+    Applied unconditionally, *not* gated on whether park data has been
+    ingested: a caveat that vanished the moment ``game_schedule`` filled up
+    would drop exactly when the card looked most trustworthy.
     """
-    from padres_analytics.detect.park import PARK_CAVEAT
+    from padres_analytics.detect.park import PARK_CAVEAT, PARK_SHARE_PREFIX
 
     del conn  # kept for signature stability; the verdict is about this path, not the data
     for angle in angles:
-        if angle.key in _LEAGUE_COMPARATIVE and PARK_CAVEAT not in angle.caveats:
+        if angle.key not in _LEAGUE_COMPARATIVE:
+            continue
+        if any(c.startswith(PARK_SHARE_PREFIX) for c in angle.caveats):
+            continue  # the detector already quantified its own park share
+        if PARK_CAVEAT not in angle.caveats:
             angle.caveats.append(PARK_CAVEAT)
 
 

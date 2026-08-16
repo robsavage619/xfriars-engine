@@ -54,6 +54,54 @@ MIN_HOME_GAMES = 20
 # when it looked most trustworthy.
 PARK_CAVEAT = "not park-adjusted"
 
+# Prefix for a detector's own quantified park disclosure. Distinct from
+# PARK_CAVEAT ("not park-adjusted") by construction — a caller checking "does
+# this angle already carry its own park story" can test
+# ``caveat.startswith(PARK_SHARE_PREFIX)`` without a false match against the
+# generic negative caveat.
+#
+# Deliberately a disclosure, not a silent correction: a "luck" verdict like
+# team_luck/pitcher_luck prints its raw gap in the SAME sentence as the raw
+# component numbers it was computed from ("X ERA hides a Y FIP - Z runs of
+# luck"). Quietly recomputing Z from a park-adjusted X while still printing raw
+# X and Y would make the sentence's own arithmetic not add up to a reader doing
+# the subtraction by hand — worse for trust than the number it fixes. Stating
+# "of these Z runs, ~W is park" alongside the unchanged verdict is honest,
+# additive, and never contradicts what's already on the card.
+PARK_SHARE_PREFIX = "of that,"
+
+
+# Below this fraction of the raw claim, the park's share isn't worth a sentence.
+# A *fraction* of the claim, not an absolute cutoff, because "points of wOBA"
+# and "runs of ERA" sit on unrelated scales: a realistic Petco effect on a
+# season ERA is on the order of 0.15-0.2 runs, which would never clear a fixed
+# 0.5-run bar, while 0.5 points of wOBA is a large share of a team_luck story
+# that only needs 8 to fire at all. A share of the claim itself is the number
+# that means the same thing in both units.
+_MIN_PARK_SHARE_FRACTION = 0.08
+
+
+def park_share_caveat(raw_pts: float, park_pts: float, unit: str, factor: ParkFactor) -> str | None:
+    """Disclose how much of a raw luck gap is actually just the home park.
+
+    Args:
+        raw_pts: The gap as displayed on the card (points of wOBA, or runs).
+        park_pts: The portion of that gap attributable to the park, same units.
+        unit: Unit label for the numbers (e.g. "pts", "runs").
+        factor: The park factor the share was computed from.
+
+    Returns:
+        The caveat, or None when the park's share is too small a fraction of
+        the claim to be worth a sentence — a caveat that fires on rounding
+        noise teaches the reader to ignore every caveat.
+    """
+    if raw_pts == 0 or abs(park_pts / raw_pts) < _MIN_PARK_SHARE_FRACTION:
+        return None
+    return (
+        f"{PARK_SHARE_PREFIX} ~{abs(park_pts):.2g} of {abs(raw_pts):.2g} {unit} is "
+        f"{factor.venue_name or 'the home park'} ({factor.applied:.3f}x), not luck"
+    )
+
 
 @dataclass(frozen=True)
 class ParkFactor:
