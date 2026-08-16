@@ -54,6 +54,14 @@ REGRESSION_PA_PRIOR = 220
 # surfaces.
 _APPROACH_PA_PRIOR = 120
 
+# Reliability prior for barrel/hard-hit rate, weighted by batted-ball events
+# (attempts), not PA — a batted-ball-event is a fraction of a plate appearance,
+# so weighting it by PA overstates the sample every metric here actually has.
+# Pre-existing engine constant (detect_power_outlier used the literal inline);
+# promoted to a name so leads.py's scout() — which mirrors this detector at a
+# lower bar — can share it instead of drifting from it, which it had been.
+_POWER_ATTEMPTS_PRIOR = 120
+
 # Significance gates.
 _TEAM_GATE_PTS = 8  # min |regressed shift| in points of wOBA for a team story
 _PLAYER_GATE_PTS = 22  # min |regressed shift| for an individual luck story
@@ -824,7 +832,7 @@ def detect_power_outlier(ctx: _Ctx) -> StoryAngle | None:
     if float(brl_rank) < _POWER_EXTREME:
         return None  # only an *elite* signal is a story
     full = _full(name)
-    r = reliability(int(bbe), k=120)
+    r = reliability(int(bbe), k=_POWER_ATTEMPTS_PRIOR)
     bars = _player_percentiles(ctx, pid)
     stats = [
         Stat("brl_rank", round(float(brl_rank)), "pct", f"{full} barrel percentile", int(bbe)),

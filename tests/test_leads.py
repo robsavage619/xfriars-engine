@@ -56,3 +56,63 @@ def test_digest_renders_markdown(padres_db) -> None:
 
 def test_empty_when_no_roster(padres_db) -> None:
     assert scout(padres_db, 2026, as_of=date(2026, 6, 20)) == []
+
+
+def _pct_and_barrels(
+    conn, pid: int, name: str, *, chase: float | None, brl: float, attempts: int | None
+) -> None:
+    conn.execute(
+        "INSERT INTO statcast_batter_percentile_ranks (player_id, player_name, year, "
+        "chase_percent, brl_percent, ingested_at) VALUES (?,?,?,?,?,?)",
+        [pid, name, 2026, chase, brl, _NOW],
+    )
+    if attempts is not None:
+        conn.execute(
+            "INSERT INTO statcast_batter_exitvelo_barrels (player_id, player_name, year, "
+            "attempts, avg_hit_speed, max_hit_speed, barrels, brl_percent, ingested_at) "
+            "VALUES (?,?,?,?,?,?,?,?,?)",
+            [pid, name, 2026, attempts, 92.0, 108.0, 20, brl, _NOW],
+        )
+
+
+def test_approach_and_contact_leads_use_their_own_priors(padres_db) -> None:
+    """chase and barrel used to share one reliability(pa) call at the wOBA
+    default — the same defect just fixed in detect_approach_outlier, still
+    live here, plus barrel weighted by PA instead of batted-ball events.
+    """
+    from padres_analytics.detect.angles import (
+        _APPROACH_PA_PRIOR,
+        _POWER_ATTEMPTS_PRIOR,
+        reliability,
+    )
+
+    _setup(padres_db)
+    # Extreme chase (8th pct) and extreme barrel (92nd pct) on a player with
+    # both PA (300, from _setup) and a real batted-ball-event count (90).
+    _pct_and_barrels(padres_db, 1, "Down, Star", chase=8.0, brl=92.0, attempts=90)
+
+    leads = scout(padres_db, 2026, as_of=date(2026, 6, 20))
+    approach = next(x for x in leads if x.kind == "approach")
+    contact = next(x for x in leads if x.kind == "contact")
+
+    # dist * reliability(n, k) — back out reliability and compare to the
+    # correct, per-metric prior rather than asserting an opaque number.
+    dist_chase = abs(50 - 8.0)
+    dist_brl = abs(50 - 92.0)
+    assert approach.interest == dist_chase * reliability(300, k=_APPROACH_PA_PRIOR)
+    assert contact.interest == dist_brl * reliability(90, k=_POWER_ATTEMPTS_PRIOR)
+    # And explicitly not the stale wOBA-prior values.
+    assert approach.interest != dist_chase * reliability(300)
+    assert contact.interest != dist_brl * reliability(300)  # was weighted by PA, not bbe
+
+
+def test_contact_lead_falls_back_to_pa_when_barrels_table_has_no_row(padres_db) -> None:
+    """A percentile row with no matching exitvelo_barrels row must not vanish."""
+    from padres_analytics.detect.angles import _POWER_ATTEMPTS_PRIOR, reliability
+
+    _setup(padres_db)
+    _pct_and_barrels(padres_db, 1, "Down, Star", chase=None, brl=92.0, attempts=None)
+
+    leads = scout(padres_db, 2026, as_of=date(2026, 6, 20))
+    contact = next(x for x in leads if x.kind == "contact")
+    assert contact.interest == abs(50 - 92.0) * reliability(300, k=_POWER_ATTEMPTS_PRIOR)

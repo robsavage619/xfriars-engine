@@ -19,7 +19,12 @@ from datetime import date
 
 import duckdb
 
-from padres_analytics.detect.angles import available_roster_ids, reliability
+from padres_analytics.detect.angles import (
+    _APPROACH_PA_PRIOR,
+    _POWER_ATTEMPTS_PRIOR,
+    available_roster_ids,
+    reliability,
+)
 
 _MIN_PA = 100  # adequate sample before a per-player lead is worth raising
 _OPS_LEAD = 0.060  # OPS pts off career to raise a "having an unusual year" lead
@@ -121,22 +126,52 @@ def scout(conn: duckdb.DuckDBPyConnection, season: int, *, as_of: date | None = 
                     )
                 )
 
-    # Percentile extremes (approach + contact).
+    # Percentile extremes (approach + contact). Mirrors detect_approach_outlier
+    # and detect_power_outlier in angles.py at a lower bar — the reliability
+    # weight per lead needs the same priors those detectors use, not the wOBA
+    # default: chase is a swing-decision rate (stabilizes off PA, but on the
+    # BB%-family prior, not wOBA's), and barrel is a contact-quality rate that
+    # stabilizes off batted-ball events, not PA at all. Both were on the
+    # unweighted default here, understating approach leads and overstating
+    # contact leads (a batted-ball event is a fraction of a PA, so weighting
+    # barrel rate by PA hands it more apparent sample than it has).
     try:
         pct_rows = conn.execute(
-            f"SELECT player_id, player_name, chase_percent, brl_percent "
-            f"FROM statcast_batter_percentile_ranks WHERE player_id IN ({ph}) AND year = ?",
+            f"""
+            SELECT r.player_id, r.player_name, r.chase_percent, r.brl_percent, e.attempts
+            FROM statcast_batter_percentile_ranks r
+            LEFT JOIN statcast_batter_exitvelo_barrels e
+              ON r.player_id = e.player_id AND r.year = e.year
+            WHERE r.player_id IN ({ph}) AND r.year = ?
+            """,
             [*ids, season],
         ).fetchall()
     except duckdb.CatalogException:
         pct_rows = []
-    for pid, pname, chase, brl in pct_rows:
+    for pid, pname, chase, brl, bbe in pct_rows:
         if pid not in pa_by:
             continue
         name = _short(pname)
-        for label, val, kind, verb in (
-            ("chase", chase, "approach", "chasing" if (chase or 50) <= 50 else "controlling"),
-            ("barrel", brl, "contact", "barreling"),
+        for label, val, kind, verb, n, k in (
+            (
+                "chase",
+                chase,
+                "approach",
+                "chasing" if (chase or 50) <= 50 else "controlling",
+                pa_by[pid],
+                _APPROACH_PA_PRIOR,
+            ),
+            (
+                "barrel",
+                brl,
+                "contact",
+                "barreling",
+                # Falls back to PA only when the exitvelo table has no matching
+                # row (a percentile without a batted-ball count behind it) —
+                # never silently drops the lead for a missing join.
+                int(bbe) if bbe is not None else pa_by[pid],
+                _POWER_ATTEMPTS_PRIOR,
+            ),
         ):
             if val is None:
                 continue
@@ -148,7 +183,7 @@ def scout(conn: duckdb.DuckDBPyConnection, season: int, *, as_of: date | None = 
                         kind,
                         f"{name}: {int(val)}th-percentile {label} rate",
                         f"Explore {name}'s {label} — is this {verb} unusual for him?",
-                        dist * reliability(pa_by[pid]),
+                        dist * reliability(n, k=k),
                     )
                 )
 
