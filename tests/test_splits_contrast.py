@@ -411,7 +411,11 @@ def test_partial_coverage_says_it_is_not_the_league(padres_db) -> None:
     )
     label = population_label(padres_db, measured=135, year=2026)
     assert "not the full league" in label
-    assert "135 of 300" in label
+    # Both numbers present, but not as "135 of 300" — embedded after "wider than
+    # N% of ", that phrasing reads as a doubled "of". The coverage count moves
+    # to a trailing parenthetical instead.
+    assert "135" in label and "300 qualified" in label
+    assert "135 of 300" not in label
 
 
 def test_near_complete_coverage_drops_the_caveat(padres_db) -> None:

@@ -289,7 +289,12 @@ def population_label(
         # group doesn't necessarily hold is the same error as calling a partial
         # sample the league, just smaller.
         return f"{measured} MLB hitters (league-wide coverage)"
+    # The qualified count moves to a trailing parenthetical rather than the main
+    # clause. This label is embedded as "wider than N% of {label}" by the
+    # contrast lens, and "of {measured} of {qualified} qualified..." reads as a
+    # doubled "of" — correct but clumsy. One "of" in the main clause, the
+    # coverage caveat in the aside, keeps both numbers audited without the trip.
     return (
-        f"{measured} of {qualified} qualified MLB hitters with event-level data "
-        f"— not the full league"
+        f"{measured} MLB hitters with event-level data ({qualified} qualified "
+        f"league-wide) — not the full league"
     )

@@ -40,6 +40,20 @@ from padres_analytics.detect.sql import available_roster_ids as available_roster
 # Regression-to-the-mean break-even for wOBA (The Book, 2007).
 REGRESSION_PA_PRIOR = 220
 
+# Reliability prior for swing-decision rates (chase%, whiff%) — approach_outlier
+# used the wOBA prior above by omission, which understates confidence in every
+# approach card: a decision metric stabilizes far faster than a results metric
+# like wOBA, because it has one fewer source of noise (whether contact turns
+# into a hit) baked in. FanGraphs' cached sample-size primer
+# (fangraphs-library--sample-size) doesn't extract an exact chase-rate cutoff —
+# it lives behind an interactive tool the page links rather than states — but
+# it does give BB% at 120 PA, the closest *sourced* stat in the same
+# swing-decision family (a walk is the outcome of a string of swing/take
+# decisions, same as chase%). Used here as a documented proxy, not a claim that
+# chase rate stabilizes at exactly 120 PA — replace it if a direct number
+# surfaces.
+_APPROACH_PA_PRIOR = 120
+
 # Significance gates.
 _TEAM_GATE_PTS = 8  # min |regressed shift| in points of wOBA for a team story
 _PLAYER_GATE_PTS = 22  # min |regressed shift| for an individual luck story
@@ -752,7 +766,7 @@ def detect_approach_outlier(ctx: _Ctx) -> StoryAngle | None:
     _, (pid, name, chase, whiff, pa) = best
     full = _full(name)
     weak = chase <= 50  # low percentile = chases a lot = a hole
-    r = reliability(pa)
+    r = reliability(pa, k=_APPROACH_PA_PRIOR)
     headline = (
         f"{full} is chasing at a {int(chase)}th-percentile rate — this one's real, not luck."
         if weak

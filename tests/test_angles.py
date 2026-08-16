@@ -139,6 +139,25 @@ def test_discover_surfaces_ranked_angles(padres_db: duckdb.DuckDBPyConnection) -
     assert pl.title == "BETTER THAN THE LINE"
 
 
+def test_approach_outlier_uses_the_swing_decision_prior_not_wobas(
+    padres_db: duckdb.DuckDBPyConnection,
+) -> None:
+    """Chase rate is a swing-decision stat and stabilizes far faster than wOBA.
+
+    Scoring its reliability off the 220-PA wOBA prior understated confidence in
+    every approach card. This pins the fix to the actual value rather than a
+    loose "it went up" inequality — Bogaerts sits at 250 PA in _seed().
+    """
+    from padres_analytics.detect.angles import _APPROACH_PA_PRIOR, reliability
+
+    _seed(padres_db)
+    angles = discover(padres_db, 2026, as_of=date(2026, 6, 20))
+    ao = next(a for a in angles if a.key == "approach_outlier")
+    assert ao.reliability == reliability(250, k=_APPROACH_PA_PRIOR)
+    assert ao.reliability != reliability(250)  # != the stale wOBA-prior value
+    assert _APPROACH_PA_PRIOR < REGRESSION_PA_PRIOR
+
+
 def test_no_story_below_threshold(padres_db: duckdb.DuckDBPyConnection) -> None:
     """A lineup performing at its expected level yields no luck story."""
     _aux(padres_db)
