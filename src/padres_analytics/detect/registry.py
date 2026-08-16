@@ -44,6 +44,17 @@ class MetricSpec(BaseModel):
     value_format: str = ".1f"
     unit: str = ""
     park_adjusted: bool = False
+    """Neutralise this metric's leaderboard for ballpark before ranking.
+
+    Set it on run-environment-sensitive rates (wOBA, ISO, ERA) and leave it off
+    for anything a ballpark cannot move — sprint speed, bat speed, chase rate.
+    Applying a run-based factor to those would manufacture a bias rather than
+    remove one.
+
+    The flag shipped inert: it was declared here and in the example registry and
+    read by nothing, so a registry author who set it got no adjustment and no
+    warning. It is now honoured in ``scanner.lenses_over_rows``.
+    """
     era_indexed: bool = False
     stabilization_n: int = 200
     distribution: Literal["empirical", "normal_ok"] = "empirical"

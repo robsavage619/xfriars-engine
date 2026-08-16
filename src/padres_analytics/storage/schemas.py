@@ -7,14 +7,12 @@ Schemas evolve via additive migrations only. Every table carries
 from __future__ import annotations
 
 import logging
-from typing import TYPE_CHECKING
 
-if TYPE_CHECKING:
-    import duckdb
+import duckdb
 
 logger = logging.getLogger(__name__)
 
-SCHEMA_VERSION = 17
+SCHEMA_VERSION = 18
 
 DDL_STATEMENTS: tuple[str, ...] = (
     """
@@ -132,6 +130,8 @@ DDL_STATEMENTS: tuple[str, ...] = (
         away_team_abbr VARCHAR,
         venue_id      INTEGER,
         venue_name    VARCHAR,
+        home_score    INTEGER,
+        away_score    INTEGER,
         ingested_at   TIMESTAMP DEFAULT CURRENT_TIMESTAMP
     )
     """,
@@ -575,14 +575,36 @@ DDL_STATEMENTS: tuple[str, ...] = (
 )
 
 
+# Columns added to tables that already exist in the wild. ``CREATE TABLE IF NOT
+# EXISTS`` is a no-op against an existing table, so editing a DDL block above
+# does nothing to a database that has already been initialized — the module
+# docstring promised additive migrations and had no mechanism to perform one.
+# The failure is silent until a writer references the new column and the binder
+# rejects it, which is exactly how the game_schedule score columns broke.
+#
+# Every entry is idempotent, so this list is append-only and safe to re-run.
+COLUMN_MIGRATIONS: tuple[tuple[str, str], ...] = (
+    ("game_schedule", "home_score INTEGER"),
+    ("game_schedule", "away_score INTEGER"),
+)
+
+
 def initialize(conn: duckdb.DuckDBPyConnection) -> None:
-    """Create all tables idempotently and record schema version.
+    """Create all tables idempotently, apply column migrations, record version.
 
     Args:
         conn: An open write-mode DuckDB connection to padres.db.
     """
     for stmt in DDL_STATEMENTS:
         conn.execute(stmt)
+
+    for table, column in COLUMN_MIGRATIONS:
+        try:
+            conn.execute(f"ALTER TABLE {table} ADD COLUMN IF NOT EXISTS {column}")
+        except duckdb.Error as exc:
+            # A migration that cannot apply must be loud: the alternative is a
+            # writer failing later against a column nobody noticed was absent.
+            logger.warning("Column migration %s.%s failed: %s", table, column, exc)
 
     current = conn.execute("SELECT MAX(version) FROM schema_version").fetchone()
     recorded = current[0] if current else None

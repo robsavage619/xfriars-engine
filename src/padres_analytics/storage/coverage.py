@@ -277,27 +277,6 @@ def audit(conn: duckdb.DuckDBPyConnection) -> list[CoverageReport]:
     return [_inspect(conn, spec, current) for spec in CONTRACT]
 
 
-# Shown on the card face when a league-comparative rate is published without a
-# park adjustment. Short because it competes for space with the sample-size
-# caveat, and both matter.
-PARK_CAVEAT = "not park-adjusted"
-
-
-def park_caveat(conn: duckdb.DuckDBPyConnection) -> str | None:
-    """The caveat a league-comparative rate claim must carry, or None if adjusted.
-
-    A Padres hitter's league percentile is computed against players who bat in
-    other parks, and Petco is not a neutral one. Until :data:`PARK_NEUTRAL` is
-    backed, that comparison carries a directional bias that no digit audit can
-    see — the numbers are all correct, and the comparison is still tilted.
-
-    Returns:
-        :data:`PARK_CAVEAT` while park adjustment is unsupported, else None.
-    """
-    ok, _ = can_support(audit(conn), PARK_NEUTRAL)
-    return None if ok else PARK_CAVEAT
-
-
 def can_support(reports: list[CoverageReport], capability: str) -> tuple[bool, str]:
     """Gate a claim on coverage.
 

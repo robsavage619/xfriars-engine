@@ -1420,17 +1420,20 @@ def _apply_park_caveat(conn: duckdb.DuckDBPyConnection, angles: list[StoryAngle]
     the tilt has a direction: it makes Padres hitters look worse and Padres
     pitchers look better than a neutral park would.
 
-    No digit audit can catch this, because every number involved is correct. The
-    only honest response until the adjustment exists is to say so on the card.
-    """
-    from padres_analytics.storage.coverage import park_caveat
+    No digit audit can catch this, because every number involved is correct.
 
-    caveat = park_caveat(conn)
-    if caveat is None:
-        return
+    Applied unconditionally, *not* gated on whether park data has been ingested.
+    The scan path neutralises the metrics that declare ``park_adjusted``; these
+    lenses do not, and they would not become adjusted merely because
+    ``game_schedule`` filled up. A caveat that vanished the moment the data
+    landed would drop exactly when the card looked most trustworthy.
+    """
+    from padres_analytics.detect.park import PARK_CAVEAT
+
+    del conn  # kept for signature stability; the verdict is about this path, not the data
     for angle in angles:
-        if angle.key in _LEAGUE_COMPARATIVE and caveat not in angle.caveats:
-            angle.caveats.append(caveat)
+        if angle.key in _LEAGUE_COMPARATIVE and PARK_CAVEAT not in angle.caveats:
+            angle.caveats.append(PARK_CAVEAT)
 
 
 def discover(

@@ -590,6 +590,64 @@ def ingest_gamebox_cmd(
     typer.echo(f"Done. {n} games written to game_box.")
 
 
+@ingest_app.command("schedule")
+def ingest_schedule_cmd(
+    season: int = typer.Option(0, "--season", help="Season year. Defaults to current year."),
+) -> None:
+    """Fetch every league game's venue and score into game_schedule.
+
+    League-wide on purpose: a park factor is measured against the league's own
+    run environment, so a Padres-only pull cannot produce one. This is the
+    ingest that retires the "not park-adjusted" caveat.
+    """
+    configure_logging()
+    from padres_analytics.ingest.mlb_api import ingest_schedule
+    from padres_analytics.storage.db import connect
+    from padres_analytics.storage.schemas import initialize
+
+    ref_season = season or _la_today().year
+    typer.echo(f"Ingesting league schedule + venues for season {ref_season} …")
+
+    with connect() as conn:
+        initialize(conn)
+        try:
+            n = ingest_schedule(conn, ref_season)
+        except Exception as exc:
+            typer.echo(f"Error: {exc}", err=True)
+            raise typer.Exit(ERR) from exc
+
+    typer.echo(f"Done. {n} games written to game_schedule.")
+
+
+@ingest_app.command("park-factors")
+def park_factors_cmd(
+    season: int = typer.Option(0, "--season", help="Season year. Defaults to current year."),
+) -> None:
+    """Show each park's run environment, shrunk toward neutral."""
+    configure_logging()
+    from padres_analytics.detect.park import compute_park_factors
+    from padres_analytics.storage.db import connect
+
+    ref_season = season or _la_today().year
+    with connect(read_only=True) as conn:
+        factors = compute_park_factors(conn, ref_season)
+
+    if not factors:
+        typer.echo(
+            f"No park factors for {ref_season}. game_schedule holds no scored games — "
+            f"run `pad ingest schedule --season {ref_season}` first."
+        )
+        raise typer.Exit(OK)
+
+    typer.echo(f"Park factors, {ref_season} (shrunk; applied = halved for a season line)\n")
+    for pf in sorted(factors.values(), key=lambda f: f.factor, reverse=True):
+        typer.echo(
+            f"  {pf.venue_name[:26]:28s} raw={pf.raw:.3f}  shrunk={pf.factor:.3f}  "
+            f"applied={pf.applied:.3f}  ({pf.home_games}H/{pf.road_games}R, "
+            f"{pf.home_rpg:.2f} vs {pf.road_rpg:.2f} R/G)"
+        )
+
+
 # ── pad ingest statcast ───────────────────────────────────────────────────────
 
 

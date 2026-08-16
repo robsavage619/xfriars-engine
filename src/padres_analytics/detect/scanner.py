@@ -56,6 +56,8 @@ from padres_analytics.detect.sql import (
 if TYPE_CHECKING:
     import duckdb
 
+    from padres_analytics.detect.park import ParkFactor
+
 logger = logging.getLogger(__name__)
 
 
@@ -119,6 +121,7 @@ def _run_metric(
     year: int,
     padres: set[int],
     min_n: int,
+    park_by_player: dict[int, ParkFactor] | None = None,
 ) -> list[_Hit]:
     """Run all declared lenses for one metric against qualifying Padre players.
 
@@ -128,11 +131,25 @@ def _run_metric(
         year: Season year.
         padres: Set of MLBAM IDs on the Padres roster.
         min_n: Minimum population size to run lenses.
+        park_by_player: Home-park factor per player, used only when the metric
+            declares ``park_adjusted``. Absent or empty leaves the leaderboard
+            raw — an unadjusted ranking is honest, a half-adjusted one is not.
 
     Returns:
         List of _Hit objects from all fired lenses.
     """
     rows, src = _fetch_rows(conn, metric, year)
+    if metric.park_adjusted and park_by_player:
+        from padres_analytics.detect.park import neutralize_leaderboard
+
+        rows, unmapped = neutralize_leaderboard(rows, park_by_player)
+        if unmapped:
+            logger.debug(
+                "scan: metric=%s park-adjusted with %d/%d players unmapped",
+                metric.id,
+                unmapped,
+                len(rows),
+            )
     return lenses_over_rows(metric, rows, src, year, padres, min_n)
 
 
@@ -1007,6 +1024,21 @@ class GenericScanner:
 
         all_hits: list[_Hit] = []
 
+        # Computed once per run, not per metric: the factors are a property of
+        # the season, and recomputing them 40 times would be the same answer at
+        # 40x the cost. Empty when game_schedule holds no scored games, in which
+        # case park_adjusted metrics simply go unadjusted — never half-adjusted.
+        from padres_analytics.detect.park import player_park_factors
+
+        park_by_player = player_park_factors(conn, as_of.year)
+        if not park_by_player:
+            logger.warning(
+                "scan: no park factors for %d — park_adjusted metrics will rank "
+                "on raw values. Run `pad ingest schedule --season %d`.",
+                as_of.year,
+                as_of.year,
+            )
+
         for metric in metrics:
             metric_year = max_year(conn, metric.table)
             if metric_year is None:
@@ -1021,7 +1053,14 @@ class GenericScanner:
                 logger.debug("scan: no available Padre IDs for year=%d", roster_year)
                 continue
 
-            hits = _run_metric(conn, metric, metric_year, padres, scan_cfg.min_observation_n)
+            hits = _run_metric(
+                conn,
+                metric,
+                metric_year,
+                padres,
+                scan_cfg.min_observation_n,
+                park_by_player,
+            )
             logger.debug("scan: metric=%s year=%d hits=%d", metric.id, metric_year, len(hits))
             all_hits.extend(hits)
 

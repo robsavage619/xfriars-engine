@@ -250,6 +250,63 @@ class MlbStatsClient:
         logger.info("schedule: team=%d returned %d games", team_id, len(games))
         return games
 
+    def season_games(
+        self,
+        season: int,
+        game_type: str = "R",
+    ) -> list[dict[str, Any]]:
+        """Every league game for a season, with venue *and* final score.
+
+        Park factors need runs by ballpark, which means all thirty teams — a
+        Padres-only pull cannot compute the league average a factor is measured
+        against. The schedule endpoint returns the whole league in one request
+        when ``teamId`` is omitted, so this is one call rather than thirty.
+
+        Args:
+            season: 4-digit year.
+            game_type: Comma-separated game types (default regular season).
+
+        Returns:
+            One dict per *final* game: game_pk, game_date, game_type, status,
+            home/away team ids and abbreviations, venue_id, venue_name,
+            home_score, away_score. Unplayed games are excluded — a scheduled
+            game contributes no runs and would dilute every factor.
+        """
+        data = self._get(
+            "schedule",
+            sportId=1,
+            season=season,
+            gameTypes=game_type,
+            hydrate="team,venue,linescore",
+        )
+        games: list[dict[str, Any]] = []
+        for date_entry in data.get("dates", []):
+            for g in date_entry.get("games", []):
+                if (g.get("status") or {}).get("abstractGameState") != "Final":
+                    continue
+                home = g.get("teams", {}).get("home", {})
+                away = g.get("teams", {}).get("away", {})
+                venue = g.get("venue") or {}
+                ls_teams = (g.get("linescore") or {}).get("teams") or {}
+                games.append(
+                    {
+                        "game_pk": g["gamePk"],
+                        "game_date": date_entry["date"],
+                        "game_type": g.get("gameType", "R"),
+                        "status": g.get("status", {}).get("codedGameState"),
+                        "home_team_id": home.get("team", {}).get("id"),
+                        "away_team_id": away.get("team", {}).get("id"),
+                        "home_team_abbr": home.get("team", {}).get("abbreviation"),
+                        "away_team_abbr": away.get("team", {}).get("abbreviation"),
+                        "venue_id": venue.get("id"),
+                        "venue_name": venue.get("name"),
+                        "home_score": (ls_teams.get("home") or {}).get("runs"),
+                        "away_score": (ls_teams.get("away") or {}).get("runs"),
+                    }
+                )
+        logger.info("season_games: season=%d -> %d final games", season, len(games))
+        return games
+
     def game_scores(
         self,
         team_id: int = PADRES_TEAM_ID,
@@ -1474,6 +1531,69 @@ def ingest_standings(conn: duckdb.DuckDBPyConnection, season: int) -> int:
             )
     logger.info("ingest_standings: season=%d wrote %d teams", season, len(teams))
     return len(teams)
+
+
+def ingest_schedule(
+    conn: duckdb.DuckDBPyConnection,
+    season: int,
+) -> int:
+    """Fetch every league game for a season with its venue and score.
+
+    ``game_schedule`` carried a schema and no writer from the day it was
+    created, so venue was unknown for every game and park factors were
+    uncomputable — the engine published league-comparative rates with an
+    unmeasured, directional park bias in them.
+
+    League-wide on purpose: a park factor is measured against the league's own
+    run environment, so a Padres-only pull cannot produce one. The schedule
+    endpoint returns all thirty teams in a single request.
+
+    Args:
+        conn: Write-mode padres.db connection (game_schedule created by initialize).
+        season: Season year.
+
+    Returns:
+        Rows upserted.
+    """
+    source = f"mlb-stats-api/schedule/{season}"
+    with record_run(conn, source) as run:
+        with MlbStatsClient() as client:
+            games = client.season_games(season)
+        for g in games:
+            conn.execute(
+                """
+                INSERT INTO game_schedule
+                    (game_pk, season, game_date, game_type, status, home_team_id,
+                     away_team_id, home_team_abbr, away_team_abbr, venue_id,
+                     venue_name, home_score, away_score)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT (game_pk) DO UPDATE SET
+                    status = EXCLUDED.status,
+                    venue_id = EXCLUDED.venue_id,
+                    venue_name = EXCLUDED.venue_name,
+                    home_score = EXCLUDED.home_score,
+                    away_score = EXCLUDED.away_score,
+                    ingested_at = now()
+                """,
+                [
+                    g["game_pk"],
+                    season,
+                    g["game_date"],
+                    g["game_type"],
+                    g["status"],
+                    g["home_team_id"],
+                    g["away_team_id"],
+                    g["home_team_abbr"],
+                    g["away_team_abbr"],
+                    g["venue_id"],
+                    g["venue_name"],
+                    g["home_score"],
+                    g["away_score"],
+                ],
+            )
+        run["rows_written"] = len(games)
+    logger.info("ingest_schedule: season=%d wrote %d league games", season, len(games))
+    return len(games)
 
 
 def ingest_gamebox(
