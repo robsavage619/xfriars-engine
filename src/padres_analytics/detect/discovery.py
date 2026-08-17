@@ -27,35 +27,54 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-# Per-column empirical-Bayes shrinkage points, in PA. Every auto-discovered
-# metric used to fall through to MetricSpec's class default (200) regardless
-# of column — the same class of bug fixed in detect_approach_outlier and
+# Per-column empirical-Bayes shrinkage points. Every auto-discovered metric
+# used to fall through to MetricSpec's class default (200) regardless of
+# column — the same class of bug fixed in detect_approach_outlier and
 # leads.py::scout(), but here it was silently uniform across every metric the
 # live scan engine runs, not just one detector. It also meant the hand-typed
 # stabilization_n values in examples/metrics.example.toml were dead code: the
 # scanner sources its metric list from schema discovery, not the TOML (see
 # GenericScanner.run's comment), so nothing ever read them.
 #
-# Only columns with an actual source are listed. k_percent and bb_percent are
-# exact — Carleton's Baseball Prospectus cutoffs, cached in the vault's
-# fangraphs-library--sample-size note (K% 60 PA, BB% 120 PA). chase_percent
-# and whiff_percent reuse _APPROACH_PA_PRIOR (angles.py) — the same
-# swing-decision-family proxy used there, not a separately-guessed number.
+# NOT uniformly PA. Each number is in the sample unit that metric's own
+# stabilization study actually used — chase/whiff/K%/BB% are PA, brl_percent
+# is batted-ball events, bat_speed/swing_length are individual swings. A
+# future caller wiring stabilization_n into a live shrinkage calculation
+# (currently dormant here — see below) must pair each number with the
+# matching count, not default to PA for all of them, or this reintroduces the
+# exact wrong-denominator bug fixed in detect_power_outlier/leads.py earlier
+# the same day this dict was written.
+#
+# Only columns with an actual source are listed:
+#   - k_percent=60, bb_percent=120 (PA) — exact, Carleton's Baseball
+#     Prospectus cutoffs, cached in the vault's fangraphs-library--sample-size
+#     note. The most precisely sourced numbers here; not proxies.
+#   - chase_percent, whiff_percent = _APPROACH_PA_PRIOR (PA) — reuse the
+#     swing-decision-family proxy from angles.py rather than a separately
+#     guessed number.
+#   - brl_percent=60 (batted-ball events), bat_speed=3 and swing_length=3
+#     (swings) — Rosenblum, "A Way-Too-Early Look at the Importance of Bat
+#     Speed" (FanGraphs RotoGraphs, 2024): regression amount that minimizes
+#     first-half-predicts-second-half RMSE, on a 2024-season sample (Apr 3 -
+#     May 13). Real source, real methodology — but a single early-season
+#     study, not the multi-season maturity behind the Carleton numbers above,
+#     and the article's own title calls it preliminary. Use accordingly.
 #
 # Everything else discovered from statcast_batter_percentile_ranks —
-# brl_percent, hard_hit_percent, exit_velocity, max_ev, sprint_speed,
-# bat_speed, squared_up_rate, swing_length, arm_strength, oaa, and the whole
-# xwoba/xba/xslg/xiso/xobp family — has NO sourced stabilization point found
-# this pass and is left on the 200 default rather than guessed. That default
-# is almost certainly wrong for several of them (bat-tracking and batted-ball-
-# quality metrics generally stabilize faster than a 220-PA-adjacent results
-# stat), but a wrong number stated with false confidence is worse than an
-# acknowledged gap. Tracked in private/knowledge_map.md §C.1.
+# hard_hit_percent, exit_velocity, max_ev, sprint_speed, squared_up_rate,
+# arm_strength, oaa, and the whole xwoba/xba/xslg/xiso/xobp family — was
+# searched for this pass and came back either with no citable number or with
+# one attached to a different, non-equivalent metric (e.g. "hard-hit angle"
+# is not hard_hit_percent). Left on the 200 default rather than guessed.
+# Tracked in private/knowledge_map.md §C.1.
 _STABILIZATION_PA: dict[str, int] = {
     "k_percent": 60,
     "bb_percent": 120,
     "chase_percent": _APPROACH_PA_PRIOR,
     "whiff_percent": _APPROACH_PA_PRIOR,
+    "brl_percent": 60,
+    "bat_speed": 3,
+    "swing_length": 3,
 }
 
 # Columns that are identifiers/metadata, never metrics.

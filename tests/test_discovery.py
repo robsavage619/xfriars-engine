@@ -12,10 +12,13 @@ def _conn() -> duckdb.DuckDBPyConnection:
     conn.execute("""
         CREATE TABLE statcast_batter_percentile_ranks (
             player_id INTEGER, year INTEGER,
-            xwoba DOUBLE, hard_hit_percent DOUBLE, chase_percent DOUBLE, bat_speed DOUBLE
+            xwoba DOUBLE, hard_hit_percent DOUBLE, chase_percent DOUBLE, bat_speed DOUBLE,
+            swing_length DOUBLE, brl_percent DOUBLE
         )
     """)
-    conn.execute("INSERT INTO statcast_batter_percentile_ranks VALUES (1, 2026, 91, 88, 30, 95)")
+    conn.execute(
+        "INSERT INTO statcast_batter_percentile_ranks VALUES (1, 2026, 91, 88, 30, 95, 60, 70)"
+    )
     conn.execute("""
         CREATE TABLE statcast_batting_expected (
             player_id INTEGER, year INTEGER, pa INTEGER,
@@ -89,10 +92,24 @@ def test_sourced_columns_get_their_own_stabilization_point() -> None:
     assert specs["pctl_B_chase_percent"].stabilization_n != 200
 
 
-def test_unsourced_columns_stay_on_the_honest_default() -> None:
-    """bat_speed has no sourced stabilization point yet — 200 stays the
-    explicit "unknown" default rather than a guessed number.
+def test_bat_tracking_and_barrel_columns_get_their_sourced_points() -> None:
+    """Rosenblum's RotoGraphs regression-amount study, not the class default.
+
+    bat_speed/swing_length are in swings and brl_percent is in batted-ball
+    events — neither is PA, unlike chase/whiff/K%/BB% above. The dict must not
+    silently coerce every column onto one unit.
     """
     specs = {s.id: s for s in discover_metrics(_conn())}
-    assert specs["pctl_B_bat_speed"].stabilization_n == 200
+    assert specs["pctl_B_bat_speed"].stabilization_n == 3
+    assert specs["pctl_B_swing_length"].stabilization_n == 3
+    assert specs["pctl_B_brl_percent"].stabilization_n == 60
+
+
+def test_unsourced_columns_stay_on_the_honest_default() -> None:
+    """hard_hit_percent and xwoba have no sourced stabilization point yet —
+
+    200 stays the explicit "unknown" default rather than a guessed number.
+    """
+    specs = {s.id: s for s in discover_metrics(_conn())}
+    assert specs["pctl_B_hard_hit_percent"].stabilization_n == 200
     assert specs["pctl_B_xwoba"].stabilization_n == 200
