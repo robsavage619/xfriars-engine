@@ -177,6 +177,27 @@ def _pts(woba_delta: float) -> int:
 
 # Maps an angle's lead Stat key to a glossary slug, so the card can spell out its
 # headline jargon for a casual fan (accessibility, enforced for every angle).
+#
+# This is not decorative metadata: lead_gloss() returning None doesn't just omit
+# a caption line. caption.first_reply() is gated entirely on it — no match means
+# no first-reply tweet at all, which is where the account's methodology link and
+# accessibility gloss live (see project_xfriars_engagement_captions memory: post
+# = hook, first reply = gloss + link). Half the detector families had no entry
+# here and were silently posting with no first reply.
+#
+# approach_outlier/power_outlier/league_control are covered below, reusing
+# existing GLOSSARY terms — chase_pct and brl_rank/hh_rank are percentile ranks,
+# but explain() is always called value=None (definition only, see lead_gloss),
+# so there is no unit mismatch in passing a percentile-sourced key through a
+# rate-scaled term: only the plain-language sentence is used, never a numeric
+# tier comparison against it. lc_residual reuses "obp" the same way
+# chg_recent/chg_prior already do — the stat is a delta *of* OBP, and the jargon
+# needing translation is what OBP means, which holds regardless of whether the
+# number shown is a level or a swing.
+#
+# manager_case/manager_history remain uncovered — Pythagorean win expectation
+# has no GLOSSARY term yet, and inventing one is new VOICE-governed prose, not
+# a wiring fix. Left explicitly open rather than forced.
 _STAT_GLOSS_SLUG = {
     "p_woba": "woba",
     "p_xwoba": "xwoba",
@@ -190,6 +211,10 @@ _STAT_GLOSS_SLUG = {
     "cc_prior": "xwobacon",
     "chg_recent": "obp",
     "chg_prior": "obp",
+    "chase_pct": "chase_pct",
+    "brl_rank": "barrel_pct",
+    "hh_rank": "hard_hit_pct",
+    "lc_residual": "obp",
 }
 
 

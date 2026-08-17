@@ -504,3 +504,38 @@ def test_lead_gloss_translates_the_headline_stat() -> None:
 
     bare = type(angle)(**{**angle.__dict__, "stats": [Stat("x", 1, "count", "x", 0)]})
     assert lead_gloss(bare) is None
+
+
+def test_approach_and_power_and_league_control_cards_get_a_gloss(
+    padres_db: duckdb.DuckDBPyConnection,
+) -> None:
+    """These three families had no entry in _STAT_GLOSS_SLUG at all.
+
+    lead_gloss() returning None isn't cosmetic — caption.first_reply() is gated
+    entirely on it, so a missing entry means no first-reply tweet (the
+    methodology link + accessibility gloss) for that whole detector family.
+    """
+    _seed(padres_db)
+    angles = discover(padres_db, 2026, as_of=date(2026, 6, 20))
+    ao = next(a for a in angles if a.key == "approach_outlier")
+    po = next(a for a in angles if a.key == "power_outlier")
+    ao_gloss, po_gloss = lead_gloss(ao), lead_gloss(po)
+    assert ao_gloss is not None and "chase" in ao_gloss.lower()
+    assert po_gloss is not None and "barrel" in po_gloss.lower()
+
+    league_control_angle = StoryAngle(
+        key="league_control",
+        subject="Gavin Sheets",
+        title="NOT THE LEAGUE — HIM",
+        headline="h",
+        thesis="t",
+        direction="up",
+        effect=1.0,
+        reliability=0.9,
+        interest=1.0,
+        confidence="high",
+        as_of=date(2026, 6, 20),
+        stats=[Stat("lc_residual", 40, "pts", "points net of league drift", 60)],
+    )
+    gloss = lead_gloss(league_control_angle)
+    assert gloss is not None and "on-base" in gloss.lower()
