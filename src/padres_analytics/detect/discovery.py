@@ -62,10 +62,30 @@ logger = logging.getLogger(__name__)
 #
 # Everything else discovered from statcast_batter_percentile_ranks —
 # hard_hit_percent, exit_velocity, max_ev, sprint_speed, squared_up_rate,
-# arm_strength, oaa, and the whole xwoba/xba/xslg/xiso/xobp family — was
-# searched for this pass and came back either with no citable number or with
-# one attached to a different, non-equivalent metric (e.g. "hard-hit angle"
-# is not hard_hit_percent). Left on the 200 default rather than guessed.
+# arm_strength, oaa, and the whole xwoba/xba/xslg/xiso/xobp family — has no
+# citable stabilization number and is left on the 200 default rather than
+# guessed. Two research passes, both documented so a third doesn't repeat them:
+#
+#   - squared_up_rate: no stabilization study found, only a definitional
+#     explanation (MLB.com glossary). Part of the same 2024 bat-tracking
+#     release as bat_speed/swing_length, but Rosenblum's piece above doesn't
+#     cover it.
+#   - exit_velocity: checked directly against FanGraphs "Exit Velocity, Part
+#     II: Looking for a Repeatable Skill" — a search-engine summary claimed
+#     "~20 batted balls," but the article itself explicitly disclaims this:
+#     "we do not have enough data to be sure about a stabilization point."
+#     The claimed number does not exist in the source. Caught by reading the
+#     primary source rather than trusting the summary — the exact failure
+#     mode this whole dict exists to avoid, so it's worth remembering that a
+#     search result citing a specific number is not the same as the source
+#     containing it.
+#   - sprint_speed: reliably described as "stabilizes quickly" with no exact
+#     count. The one hard number found — a 10-competitive-run minimum — is a
+#     leaderboard *qualification* floor, not a stabilization point; the two
+#     are different questions and the first does not answer the second.
+#   - max_ev, hard_hit_percent, arm_strength, oaa, xwoba/xba/xslg/xiso/xobp —
+#     no leads found at all.
+#
 # Tracked in private/knowledge_map.md §C.1.
 _STABILIZATION_PA: dict[str, int] = {
     "k_percent": 60,
