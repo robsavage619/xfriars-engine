@@ -18,6 +18,7 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING
 
+from padres_analytics.detect.angles import _APPROACH_PA_PRIOR
 from padres_analytics.detect.registry import MetricSpec
 from padres_analytics.detect.sql import resolve_table
 
@@ -25,6 +26,37 @@ if TYPE_CHECKING:
     import duckdb
 
 logger = logging.getLogger(__name__)
+
+# Per-column empirical-Bayes shrinkage points, in PA. Every auto-discovered
+# metric used to fall through to MetricSpec's class default (200) regardless
+# of column — the same class of bug fixed in detect_approach_outlier and
+# leads.py::scout(), but here it was silently uniform across every metric the
+# live scan engine runs, not just one detector. It also meant the hand-typed
+# stabilization_n values in examples/metrics.example.toml were dead code: the
+# scanner sources its metric list from schema discovery, not the TOML (see
+# GenericScanner.run's comment), so nothing ever read them.
+#
+# Only columns with an actual source are listed. k_percent and bb_percent are
+# exact — Carleton's Baseball Prospectus cutoffs, cached in the vault's
+# fangraphs-library--sample-size note (K% 60 PA, BB% 120 PA). chase_percent
+# and whiff_percent reuse _APPROACH_PA_PRIOR (angles.py) — the same
+# swing-decision-family proxy used there, not a separately-guessed number.
+#
+# Everything else discovered from statcast_batter_percentile_ranks —
+# brl_percent, hard_hit_percent, exit_velocity, max_ev, sprint_speed,
+# bat_speed, squared_up_rate, swing_length, arm_strength, oaa, and the whole
+# xwoba/xba/xslg/xiso/xobp family — has NO sourced stabilization point found
+# this pass and is left on the 200 default rather than guessed. That default
+# is almost certainly wrong for several of them (bat-tracking and batted-ball-
+# quality metrics generally stabilize faster than a 220-PA-adjacent results
+# stat), but a wrong number stated with false confidence is worse than an
+# acknowledged gap. Tracked in private/knowledge_map.md §C.1.
+_STABILIZATION_PA: dict[str, int] = {
+    "k_percent": 60,
+    "bb_percent": 120,
+    "chase_percent": _APPROACH_PA_PRIOR,
+    "whiff_percent": _APPROACH_PA_PRIOR,
+}
 
 # Columns that are identifiers/metadata, never metrics.
 _SKIP_COLS: frozenset[str] = frozenset(
@@ -123,6 +155,7 @@ def discover_metrics(conn: duckdb.DuckDBPyConnection) -> list[MetricSpec]:
                     coverage="since_2015",
                     population=f"qualified_{ctx}",
                     lenses=["percentile_elite", "rank"],
+                    stabilization_n=_STABILIZATION_PA.get(col, 200),  # MetricSpec's own default
                 )
             )
 

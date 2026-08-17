@@ -73,3 +73,26 @@ def test_unknown_column_gets_titlecased_label() -> None:
 
 def test_no_tables_returns_empty() -> None:
     assert discover_metrics(duckdb.connect()) == []
+
+
+def test_sourced_columns_get_their_own_stabilization_point() -> None:
+    """chase_percent used to fall through to the 200 class default like every
+
+    other auto-discovered metric — silently uniform across the whole live scan
+    engine, not just one detector. It shares angles.py's _APPROACH_PA_PRIOR
+    rather than a separately-guessed number.
+    """
+    from padres_analytics.detect.angles import _APPROACH_PA_PRIOR
+
+    specs = {s.id: s for s in discover_metrics(_conn())}
+    assert specs["pctl_B_chase_percent"].stabilization_n == _APPROACH_PA_PRIOR
+    assert specs["pctl_B_chase_percent"].stabilization_n != 200
+
+
+def test_unsourced_columns_stay_on_the_honest_default() -> None:
+    """bat_speed has no sourced stabilization point yet — 200 stays the
+    explicit "unknown" default rather than a guessed number.
+    """
+    specs = {s.id: s for s in discover_metrics(_conn())}
+    assert specs["pctl_B_bat_speed"].stabilization_n == 200
+    assert specs["pctl_B_xwoba"].stabilization_n == 200
