@@ -1,4 +1,11 @@
-# Changelog
+# Changelog (archived)
+
+> **Archived 2026-09-19.** This file stopped being maintained on 2026-06-21 and
+> describes the engine at roughly half its current size. It predates the Studio
+> rebuild, the hypothesis engine, `pad learn`, `pad study`, `pad predictions`,
+> the referee, categorical splits, and alpha-investing. Kept for history.
+> Current state lives in the [README](../../README.md) and
+> [DECISIONS.md](../../DECISIONS.md).
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
