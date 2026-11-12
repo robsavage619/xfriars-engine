@@ -6,7 +6,7 @@ from datetime import date, datetime
 from typing import TYPE_CHECKING
 
 from padres_analytics.detect.interest import score_signal
-from padres_analytics.detect.leads import digest, scout
+from padres_analytics.detect.leads import _flags, digest, scout
 
 if TYPE_CHECKING:
     import duckdb
@@ -42,8 +42,11 @@ def test_scout_surfaces_active_player_leads(padres_db) -> None:
     subjects = {x.subject for x in leads}
     assert "Down" in subjects  # the active down-year star
     assert "Guy" not in subjects  # injured -> never a lead
-    kinds = {x.kind for x in leads}
-    assert "down_year" in kinds and "luck" in kinds
+    # His down year and his luck gap arrive as one lead, strongest flag first.
+    down = [x for x in leads if x.subject == "Down"]
+    assert len(down) == 1
+    text = f"{down[0].headline} {down[0].explore}"
+    assert "pts wOBA vs expected" in text and "below his" in text
     # ranked by interest descending
     assert [x.interest for x in leads] == sorted((x.interest for x in leads), reverse=True)
 
@@ -92,7 +95,7 @@ def test_approach_and_contact_leads_use_their_own_priors(padres_db) -> None:
     # both PA (300, from _setup) and a real batted-ball-event count (90).
     _pct_and_barrels(padres_db, 1, "Down, Star", chase=8.0, brl=92.0, attempts=90)
 
-    leads = scout(padres_db, 2026, as_of=date(2026, 6, 20))
+    leads = _flags(padres_db, 2026)
     approach = next(x for x in leads if x.kind == "approach")
     contact = next(x for x in leads if x.kind == "contact")
 
@@ -123,7 +126,7 @@ def test_contact_lead_falls_back_to_pa_when_barrels_table_has_no_row(padres_db) 
     _setup(padres_db)
     _pct_and_barrels(padres_db, 1, "Down, Star", chase=None, brl=92.0, attempts=None)
 
-    leads = scout(padres_db, 2026, as_of=date(2026, 6, 20))
+    leads = _flags(padres_db, 2026)
     contact = next(x for x in leads if x.kind == "contact")
     assert (
         contact.interest
@@ -151,3 +154,30 @@ def test_prior_seasons_cannot_change_this_seasons_leads(padres_db) -> None:
         [1, "Down, Star", 2024, 600, 500, 0.25, 0.25, 0.4, 0.4, 0.420, 0.300, _NOW],
     )
     assert snapshot() == before
+
+
+def _history(conn, pid: int, name: str, by_year: dict[int, tuple[float, float]]) -> None:
+    """Insert (whiff, sprint speed) percentiles for one player, one row per season."""
+    for year, (whiff, sprint) in by_year.items():
+        conn.execute(
+            "INSERT INTO statcast_batter_percentile_ranks (player_id, player_name, year, "
+            "whiff_percent, sprint_speed, ingested_at) VALUES (?,?,?,?,?,?)",
+            [pid, name, year, whiff, sprint, _NOW],
+        )
+
+
+def test_mover_lead_is_about_change_not_standing(padres_db) -> None:
+    """Elite and unchanged is not a lead; ordinary and transformed is."""
+    _setup(padres_db)
+    # League history: 40 hitters who drift a few points a year, to size "normal".
+    for i in range(40):
+        a, b, c = 30 + i, 30 + i + (i % 5) - 2, 30 + i + (i % 3) - 1
+        _history(padres_db, 500 + i, f"League, P{i}", {2023: (a, a), 2024: (b, b), 2025: (c, c)})
+    # The Padre: whiff rate collapses from his norm; sprint speed elite as ever.
+    _history(padres_db, 1, "Down, Star", {2024: (80, 96), 2025: (82, 97), 2026: (40, 96)})
+
+    movers = [x for x in _flags(padres_db, 2026) if x.kind == "mover"]
+    assert len(movers) == 1
+    assert "whiff rate percentile 81 to 40" in movers[0].headline
+    assert "sprint speed" not in movers[0].headline
+    assert 0.0 < movers[0].interest <= 1.0

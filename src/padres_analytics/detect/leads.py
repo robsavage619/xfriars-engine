@@ -14,7 +14,9 @@ and feeds the app's "Leads" lane (click a lead -> ask Claude to build it).
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+import logging
+import statistics
+from dataclasses import dataclass, replace
 from datetime import date
 
 import duckdb
@@ -32,6 +34,33 @@ _MIN_PA = 100  # adequate sample before a per-player lead is worth raising
 _OPS_LEAD = 0.060  # OPS pts off career to raise a "having an unusual year" lead
 _LUCK_LEAD = 0.025  # |wOBA - xwOBA| to raise a luck lead
 _TAIL = 12  # percentile within this of either tail is an approach/contact lead
+
+logger = logging.getLogger(__name__)
+
+# Savant percentile columns a hitter can move on, with the label a lead prints.
+# arm_strength is left out: it is measured on throws from the position played,
+# so a move to first base reads as a collapse.
+_MOVER_METRICS = {
+    "xwoba": "xwOBA",
+    "xba": "xBA",
+    "xslg": "xSLG",
+    "brl_percent": "barrel rate",
+    "exit_velocity": "exit velocity",
+    "max_ev": "max exit velocity",
+    "hard_hit_percent": "hard-hit rate",
+    "k_percent": "strikeout rate",
+    "bb_percent": "walk rate",
+    "whiff_percent": "whiff rate",
+    "chase_percent": "chase rate",
+    "sprint_speed": "sprint speed",
+    "oaa": "outs above average",
+    "bat_speed": "bat speed",
+    "squared_up_rate": "squared-up rate",
+    "swing_length": "swing length",
+}
+_MOVER_Z = 1.5  # SDs past normal year-to-year drift before a move is a lead
+_MOVER_MIN_HISTORY = 30  # past player-seasons needed to size a metric's drift
+_MOVER_MIN_CASES = 30  # past movers needed to say how much of a move sticks
 
 
 @dataclass(frozen=True)
@@ -111,9 +140,130 @@ def _league_spreads(conn: duckdb.DuckDBPyConnection, season: int) -> tuple[float
     )
 
 
-def scout(conn: duckdb.DuckDBPyConnection, season: int, *, as_of: date | None = None) -> list[Lead]:
-    """Cast the net: ranked leads across OPS-vs-career, luck, approach, and contact."""
-    as_of = as_of or date.today()
+def _prior(seasons: dict[int, float], year: int) -> float | None:
+    """Mean of the up-to-three seasons before ``year``, or None with no history."""
+    vals = [seasons[y] for y in (year - 1, year - 2, year - 3) if y in seasons]
+    return sum(vals) / len(vals) if vals else None
+
+
+def _movers(
+    conn: duckdb.DuckDBPyConnection, season: int, eligible: dict[int, str]
+) -> tuple[list[Lead], set[tuple[int, str]]]:
+    """Leads for hitters who moved against their own history, one per player.
+
+    A league-tail percentile says who is good, which a fan already knows. This
+    asks the other question: who is different from himself. Each move is sized
+    against how far players normally drift on that metric year to year, then
+    shrunk by how much of a move that size has historically survived into the
+    next season, so a jump in a sticky skill (sprint speed, whiff rate) outranks
+    the same jump in one that half-regresses (xBA, barrel rate).
+
+    Args:
+        conn: Read connection.
+        season: Season being scouted; calibration uses only earlier seasons.
+        eligible: Available, adequately sampled hitters as ``{player_id: name}``.
+
+    Returns:
+        The leads, and the ``(player_id, metric)`` pairs that had a baseline to
+        compare against, so the league-tail checks can skip what this covered.
+    """
+    cols = list(_MOVER_METRICS)
+    try:
+        rows = conn.execute(
+            f"SELECT player_id, year, {', '.join(cols)} FROM statcast_batter_percentile_ranks "
+            f"WHERE year <= ?",
+            [season],
+        ).fetchall()
+    except duckdb.Error as exc:
+        logger.warning("scout: mover leads unavailable: %s", exc)
+        return [], set()
+
+    moves: dict[int, list[tuple[float, str, float, float, float | None]]] = {}
+    covered: set[tuple[int, str]] = set()
+    kept_by_metric: dict[str, float | None] = {}
+    tested = 0
+    for i, col in enumerate(cols, start=2):
+        by: dict[int, dict[int, float]] = {}
+        for row in rows:
+            if row[i] is not None:
+                by.setdefault(int(row[0]), {})[int(row[1])] = float(row[i])
+
+        drift: list[float] = []
+        cases: list[tuple[float, float]] = []
+        for seasons in by.values():
+            for year, value in seasons.items():
+                base = _prior(seasons, year)
+                if base is None or year >= season:
+                    continue
+                drift.append(value - base)
+                if year + 1 in seasons and year + 1 < season:
+                    cases.append((value - base, seasons[year + 1] - base))
+        if len(drift) < _MOVER_MIN_HISTORY:
+            logger.info("scout: %s has %d past player-seasons, too few to size", col, len(drift))
+            continue
+        sd = statistics.pstdev(drift)
+        if sd <= 0:
+            continue
+        kept = [after / move for move, after in cases if abs(move) >= _MOVER_Z * sd]
+        kept_by_metric[col] = (
+            min(1.0, max(0.0, statistics.median(kept))) if len(kept) >= _MOVER_MIN_CASES else None
+        )
+
+        for pid in eligible:
+            seasons = by.get(pid, {})
+            base = _prior(seasons, season)
+            if base is None or season not in seasons:
+                continue
+            covered.add((pid, col))
+            tested += 1
+            z = (seasons[season] - base) / sd
+            if abs(z) >= _MOVER_Z:
+                moves.setdefault(pid, []).append(
+                    (z, col, base, seasons[season], kept_by_metric[col])
+                )
+
+    # A metric too new to have a track record is shrunk like a typical one, and
+    # the lead says its stickiness is unknown.
+    known = [k for k in kept_by_metric.values() if k is not None]
+    typical = statistics.median(known) if known else 0.5
+
+    leads: list[Lead] = []
+    for pid, found in moves.items():
+        found.sort(key=lambda m: abs(m[0]) * (m[4] if m[4] is not None else typical), reverse=True)
+        name = eligible[pid]
+        top = found[:2]
+        headline = f"{name}: " + ", ".join(
+            f"{_MOVER_METRICS[col]} percentile {base:.0f} to {now:.0f}"
+            for _, col, base, now, _ in top
+        )
+        sticks = "; ".join(
+            f"{_MOVER_METRICS[col]} moves this size have kept about {kept:.0%} the next season"
+            if kept is not None
+            else f"{_MOVER_METRICS[col]} is too new a metric to know whether it sticks"
+            for _, col, _, _, kept in top
+        )
+        linked = " Are these one adjustment or two?" if len(top) > 1 else ""
+        z, _, base, now, kept = top[0]
+        leads.append(
+            Lead(
+                name,
+                "mover",
+                headline,
+                f"What changed for {name} against his own last three seasons? {sticks}.{linked}",
+                score_signal(
+                    "mover",
+                    headline,
+                    tail_p=_z_tail(z * (kept if kept is not None else typical), 1.0),
+                    search_space=tested,
+                    facts={"baseline": base, "current": now},
+                ).score,
+            )
+        )
+    return leads, covered
+
+
+def _flags(conn: duckdb.DuckDBPyConnection, season: int) -> list[Lead]:
+    """Every individual flag, unmerged: OPS-vs-career, luck, movers, tails, team."""
     ids = available_roster_ids(conn)
     if not ids:
         return []
@@ -186,7 +336,12 @@ def scout(conn: duckdb.DuckDBPyConnection, season: int, *, as_of: date | None = 
                     )
                 )
 
-    # Percentile extremes (approach + contact). Mirrors detect_approach_outlier
+    mover_leads, covered = _movers(conn, season, {int(b[0]): _short(b[1]) for b in batters})
+    leads.extend(mover_leads)
+
+    # Percentile extremes (approach + contact), only where the mover pass had no
+    # baseline to compare against: a rookie's tail is news, a veteran's usual
+    # tail is not. Mirrors detect_approach_outlier
     # and detect_power_outlier in angles.py at a lower bar — the reliability
     # weight per lead needs the same priors those detectors use, not the wOBA
     # default: chase is a swing-decision rate (stabilizes off PA, but on the
@@ -233,7 +388,8 @@ def scout(conn: duckdb.DuckDBPyConnection, season: int, *, as_of: date | None = 
                 _POWER_ATTEMPTS_PRIOR,
             ),
         ):
-            if val is None:
+            col = "chase_percent" if label == "chase" else "brl_percent"
+            if val is None or (pid, col) in covered:
                 continue
             dist = abs(50 - float(val))
             if dist >= 50 - _TAIL:
@@ -276,7 +432,24 @@ def scout(conn: duckdb.DuckDBPyConnection, season: int, *, as_of: date | None = 
                 )
             )
 
-    return sorted(leads, key=lambda x: x.interest, reverse=True)
+    return leads
+
+
+def scout(conn: duckdb.DuckDBPyConnection, season: int, *, as_of: date | None = None) -> list[Lead]:
+    """Cast the net: one ranked lead per subject, strongest flag first.
+
+    A down year, a contact move and a luck gap on the same hitter are one story
+    to dig into, not three, so the weaker flags ride along in ``explore``.
+    """
+    merged: dict[str, Lead] = {}
+    for lead in sorted(_flags(conn, season), key=lambda x: x.interest, reverse=True):
+        head = merged.get(lead.subject)
+        if head is None:
+            merged[lead.subject] = lead
+        else:
+            also = lead.headline.split(": ", 1)[-1]
+            merged[lead.subject] = replace(head, explore=f"{head.explore} Also: {also}.")
+    return list(merged.values())
 
 
 def digest(leads: list[Lead], as_of: date) -> str:
