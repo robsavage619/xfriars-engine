@@ -99,7 +99,17 @@ def add_leads(conn: duckdb.DuckDBPyConnection, leads: list[Lead]) -> int:
         conn.execute(
             "INSERT INTO board_leads (lead_id, subject, kind, headline, explore, interest, "
             "status, created_at) VALUES (?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING",
-            [lid, lead.subject, lead.kind, lead.headline, lead.explore, lead.interest, "new", now],
+            [
+                lid,
+                lead.subject,
+                lead.kind,
+                lead.headline,
+                lead.explore,
+                # Stored 0-100: the Studio prints this column as a whole number.
+                round(lead.interest * 100, 1),
+                "new",
+                now,
+            ],
         )
         n += 1
     return n

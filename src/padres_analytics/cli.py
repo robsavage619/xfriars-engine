@@ -1222,7 +1222,7 @@ def discover_cmd(
 
     for i, a in enumerate(angles, 1):
         typer.echo(
-            f"{i}. [{a.key}] interest={a.interest:.1f} conf={a.confidence} (r={a.reliability:.2f})"
+            f"{i}. [{a.key}] interest={a.interest:.2f} conf={a.confidence} (r={a.reliability:.2f})"
         )
         typer.echo(f"   {a.headline}")
         typer.echo(f"   {a.thesis}")

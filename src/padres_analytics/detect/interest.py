@@ -38,6 +38,10 @@ from typing import Any
 #   best in MLB     -> 9.0 raw - 3.2 search = 5.8 net -> ~0.97  (a real card)
 BITS_FULL = 6.0
 
+# Raw bits at which a gap or split earns its shape's full tension: a gap wider
+# than ~98% of the population. A median gap (1 bit) earns under a fifth of it.
+TENSION_BITS_FULL = 5.6
+
 # Distinct metric families the conjunction grouper can draw from
 # (see detect/conjunction.py::_METRIC_FAMILIES). One member per family, so the
 # search space for a k-metric conjunction is C(FAMILY_COUNT, k), not C(metrics, k).
@@ -337,26 +341,47 @@ def _occasion(detector: str, facts: dict[str, Any]) -> tuple[float, list[str]]:
     return 0.0, flags
 
 
-def _tension(facts: dict[str, Any]) -> tuple[float, list[str]]:
+def _tension(facts: dict[str, Any], raw_bits: float | None = None) -> tuple[float, list[str]]:
     """Contradiction: the number disagreeing with itself or with the eye test.
 
     Expected-vs-actual gaps and two-context splits are the shapes that make a
     reader stop, because they contain their own argument. A flat superlative
     does not.
+
+    The shape sets the ceiling and the size of the gap decides how much of it
+    is earned. As a constant, a gap wider than 60% of the league and one wider
+    than 99% both scored 0.85, so every luck story tied.
+
+    Args:
+        facts: The candidate's inner facts.
+        raw_bits: Measured surprisal of the gap before the search subtraction
+            (the pair is pre-specified, so the search does not discount it).
+            None when nothing was measured, in which case the shape alone
+            scores: an unmeasured gap is not a small one.
     """
     flags: list[str] = []
     keys = set(facts)
 
-    if any(k.startswith("gap_woba") or k in {"net_delta", "league_delta"} for k in keys):
-        flags.append("expected-vs-actual gap")
-        return 0.85, flags
-    if {"a_value", "b_value"} <= keys:
-        flags.append("two-context split")
-        return 0.80, flags
-    if {"baseline", "current"} <= keys:
-        flags.append("self-baseline shift")
-        return 0.75, flags
-    return 0.0, flags
+    if any(
+        k.startswith(("gap_woba", "gap_era_fip")) or k in {"net_delta", "league_delta"}
+        for k in keys
+    ):
+        base, label = 0.85, "expected-vs-actual gap"
+    elif {"a_value", "b_value"} <= keys:
+        base, label = 0.80, "two-context split"
+    elif {"baseline", "current"} <= keys:
+        base, label = 0.75, "self-baseline shift"
+    else:
+        return 0.0, flags
+
+    if raw_bits is None:
+        flags.append(f"{label} (size not measured)")
+        return base, flags
+    # ponytail: linear in bits with a hand-set full mark; refit from Board
+    # labels once enough exist to estimate a curve.
+    depth = _clamp(raw_bits / TENSION_BITS_FULL)
+    flags.append(f"{label}, {raw_bits:.1f} bits deep")
+    return base * depth, flags
 
 
 def _legibility(facts: dict[str, Any], headline: str) -> tuple[float, list[str]]:
@@ -491,7 +516,7 @@ def score_candidate(
 
     stakes, f = _stakes(detector, inner)
     flags += f
-    tension, f = _tension(inner)
+    tension, f = _tension(inner, raw if raw > 0.0 else None)
     flags += f
     occasion, f = _occasion(detector, inner)
     flags += f
@@ -538,6 +563,42 @@ def score_candidate(
         # nothing at all could be read is unscored.
         scored=shape_recognised or stakes > 0.0 or tension > 0.0 or occasion > 0.0,
     )
+
+
+def score_signal(
+    kind: str,
+    headline: str,
+    *,
+    tail_p: float | None,
+    search_space: int = 1,
+    facts: dict[str, Any] | None = None,
+) -> Interest:
+    """Score a story angle or scout lead through the same model as candidates.
+
+    Angles and leads used to rank on detector-native units (points of wOBA,
+    OPS points times 300, percentile distance) with a hand weight each, so the
+    three lanes could not be compared and no lane explained its own order.
+
+    Args:
+        kind: Angle key or lead kind, used as the detector name.
+        headline: The claim as a reader will see it.
+        tail_p: Probability of a result at least this extreme, or None when the
+            claim is a framing with no measurable rarity.
+        search_space: How many subjects were examined to find this one.
+        facts: Keys describing the claim's shape (``gap_woba``, ``baseline`` and
+            ``current``, ``franchise_rank``) for the tension and stakes routes.
+
+    Returns:
+        The interest verdict; ``scored`` is False when nothing could be judged.
+    """
+    from padres_analytics.detect.candidates import RarityEvidence
+
+    evidence = RarityEvidence(
+        kind="none" if tail_p is None else "contrast",
+        tail_p=tail_p,
+        search_space=max(1, search_space),
+    )
+    return score_candidate(kind, {"facts": facts or {}, "headline": headline}, evidence=evidence)
 
 
 def claim_key(detector: str, facts_json: dict[str, Any]) -> tuple[str, str, str]:

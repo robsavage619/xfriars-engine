@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import date, datetime
 from typing import TYPE_CHECKING
 
+from padres_analytics.detect.interest import score_signal
 from padres_analytics.detect.leads import digest, scout
 
 if TYPE_CHECKING:
@@ -95,15 +96,24 @@ def test_approach_and_contact_leads_use_their_own_priors(padres_db) -> None:
     approach = next(x for x in leads if x.kind == "approach")
     contact = next(x for x in leads if x.kind == "contact")
 
-    # dist * reliability(n, k) — back out reliability and compare to the
-    # correct, per-metric prior rather than asserting an opaque number.
+    # The percentile is shrunk toward the median by reliability(n, k) before it
+    # is scored, so re-derive the score with the correct per-metric prior.
+    def expected(lead, dist: float, rel: float) -> float:
+        return score_signal(
+            lead.kind, lead.headline, tail_p=(50 - dist * rel) / 100, search_space=1
+        ).score
+
     dist_chase = abs(50 - 8.0)
     dist_brl = abs(50 - 92.0)
-    assert approach.interest == dist_chase * reliability(300, k=_APPROACH_PA_PRIOR)
-    assert contact.interest == dist_brl * reliability(90, k=_POWER_ATTEMPTS_PRIOR)
+    assert approach.interest == expected(
+        approach, dist_chase, reliability(300, k=_APPROACH_PA_PRIOR)
+    )
+    assert contact.interest == expected(contact, dist_brl, reliability(90, k=_POWER_ATTEMPTS_PRIOR))
     # And explicitly not the stale wOBA-prior values.
-    assert approach.interest != dist_chase * reliability(300)
-    assert contact.interest != dist_brl * reliability(300)  # was weighted by PA, not bbe
+    assert approach.interest != expected(approach, dist_chase, reliability(300))
+    assert contact.interest != expected(
+        contact, dist_brl, reliability(300, k=_POWER_ATTEMPTS_PRIOR)
+    )  # was weighted by PA, not bbe
 
 
 def test_contact_lead_falls_back_to_pa_when_barrels_table_has_no_row(padres_db) -> None:
@@ -115,4 +125,12 @@ def test_contact_lead_falls_back_to_pa_when_barrels_table_has_no_row(padres_db) 
 
     leads = scout(padres_db, 2026, as_of=date(2026, 6, 20))
     contact = next(x for x in leads if x.kind == "contact")
-    assert contact.interest == abs(50 - 92.0) * reliability(300, k=_POWER_ATTEMPTS_PRIOR)
+    assert (
+        contact.interest
+        == score_signal(
+            contact.kind,
+            contact.headline,
+            tail_p=(50 - abs(50 - 92.0) * reliability(300, k=_POWER_ATTEMPTS_PRIOR)) / 100,
+            search_space=1,
+        ).score
+    )

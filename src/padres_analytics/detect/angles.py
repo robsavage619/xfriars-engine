@@ -20,6 +20,7 @@ Defensibility rests on three things baked in here:
 
 from __future__ import annotations
 
+import logging
 import math
 import re
 from dataclasses import dataclass, field, replace
@@ -27,6 +28,7 @@ from datetime import date
 
 import duckdb
 
+from padres_analytics.detect.interest import score_signal
 from padres_analytics.detect.park import (
     ParkFactor,
     compute_park_factors,
@@ -36,6 +38,8 @@ from padres_analytics.detect.park import (
 
 # Re-exported: canonical definition lives in detect.sql; leads/reconcile import it here.
 from padres_analytics.detect.sql import available_roster_ids as available_roster_ids
+
+logger = logging.getLogger(__name__)
 
 # Regression-to-the-mean break-even for wOBA (The Book, 2007).
 REGRESSION_PA_PRIOR = 220
@@ -122,7 +126,7 @@ class StoryAngle:
     direction: str  # "up" | "down" | "flat"
     effect: float  # raw effect size, detector-native units
     reliability: float  # 0..1, sample sufficiency
-    interest: float  # ranking score (effect x reliability x weight)
+    interest: float  # 0..1 from detect.interest; discover() sets it from the evidence below
     confidence: str  # "high" | "moderate" | "low"
     as_of: date
     panels: list[PanelSpec] = field(default_factory=list)
@@ -132,6 +136,12 @@ class StoryAngle:
     headshot: str | None = None  # optional player headshot as a data: URI
     subject_id: int | None = None  # MLBAM id of the subject player, for reconciliation
     rank_note: str = ""  # why it ranked where it did (surprise / novelty basis)
+    # What the detector observed, for detect.interest to judge. Detectors report
+    # these and never a score: ten hand weights in ten native units is how the
+    # angle ranking became impossible to compare with the candidate board.
+    tail: float | None = None  # P(result at least this extreme); None = a framing, no rarity
+    searched: int = 1  # subjects examined to find this one
+    shape: dict[str, float] = field(default_factory=dict)  # tension/stakes keys
 
 
 # --------------------------------------------------------------------------- #
@@ -252,6 +262,9 @@ class _Ctx:
 
     Used only to *disclose* how much of a raw luck gap is park, not to silently
     recompute the gap — see ``park_share_caveat`` for why."""
+    gap_sd_pts: float = 0.0
+    """League spread of wOBA minus xwOBA, in points, among 100+ PA hitters. The
+    yardstick a luck gap is measured against; 0.0 when it cannot be computed."""
 
 
 def _context(conn: duckdb.DuckDBPyConnection, season: int, as_of: date) -> _Ctx | None:
@@ -273,7 +286,24 @@ def _context(conn: duckdb.DuckDBPyConnection, season: int, as_of: date) -> _Ctx 
     from padres_analytics.config import PADRES_TEAM_ID
 
     park = compute_park_factors(conn, season).get(PADRES_TEAM_ID)
-    return _Ctx(conn, season, as_of, ids, float(lg[0]), float(lg[1]), league_ev, park)
+    sd_row = conn.execute(
+        "SELECT STDDEV_POP(woba - est_woba) * 1000 FROM statcast_batting_expected "
+        "WHERE pa >= 100 AND year = ?",
+        [season],
+    ).fetchone()
+    gap_sd = float(sd_row[0]) if sd_row and sd_row[0] else 0.0
+    return _Ctx(conn, season, as_of, ids, float(lg[0]), float(lg[1]), league_ev, park, gap_sd)
+
+
+def _z_tail(effect: float, sd: float) -> float | None:
+    """One-sided normal tail for an effect against a reference spread.
+
+    Returns None when there is no spread to measure against, so the claim is
+    reported as unmeasured instead of as maximally rare.
+    """
+    if sd <= 0:
+        return None
+    return 0.5 * math.erfc(abs(effect) / sd / math.sqrt(2))
 
 
 # --------------------------------------------------------------------------- #
@@ -371,7 +401,10 @@ def detect_team_luck(ctx: _Ctx) -> StoryAngle | None:
         direction="up" if up else "down",
         effect=abs(owed),
         reliability=r,
-        interest=abs(owed) * r,  # points of wOBA, sample-weighted
+        interest=0.0,
+        # A lineup mean varies less than one hitter, by root-n.
+        tail=_z_tail(abs(owed) * r, ctx.gap_sd_pts / math.sqrt(len(rows))),
+        shape={"gap_woba": float(owed)},
         confidence=confidence_tier(r),
         as_of=ctx.as_of,
         panels=panels,
@@ -556,7 +589,7 @@ def detect_manager_case(ctx: _Ctx) -> StoryAngle | None:
         direction="up",
         effect=float(owed),
         reliability=r,
-        interest=owed * r * 0.4,  # situational synthesis — forceable, rarely auto-wins
+        interest=0.0,  # a framing of team_luck's evidence, not a second rarity claim
         confidence=confidence_tier(r),
         as_of=ctx.as_of,
         panels=panels,
@@ -661,7 +694,7 @@ def detect_manager_history(ctx: _Ctx) -> StoryAngle | None:
         direction="up",
         effect=float(abs(pad_delta)),
         reliability=reliability(games, k=40),  # games-based; the cohort itself is fixed
-        interest=8.0 * reliability(games, k=40),  # situational — forceable, rarely auto-wins
+        interest=0.0,  # a historical framing; forceable, carries no rarity of its own
         confidence=confidence_tier(reliability(games, k=40)),
         as_of=ctx.as_of,
         source=f"{SOURCE} · MLB Stats API",
@@ -755,7 +788,10 @@ def detect_player_luck(ctx: _Ctx) -> StoryAngle | None:
         direction="up" if up else "down",
         effect=abs(owed),
         reliability=r,
-        interest=abs(owed) * r * 1.05,  # individual stories pop slightly
+        interest=0.0,
+        tail=_z_tail(abs(owed) * r, ctx.gap_sd_pts),
+        searched=len(rows),
+        shape={"gap_woba": float(owed)},
         confidence=confidence_tier(r),
         as_of=ctx.as_of,
         subject_id=pid,
@@ -826,7 +862,10 @@ def detect_approach_outlier(ctx: _Ctx) -> StoryAngle | None:
         effect=abs(50 - chase),
         reliability=r,
         # percentile-distance scaled to ~points so it competes with luck angles
-        interest=abs(50 - chase) * 0.6 * r,
+        interest=0.0,
+        # Percentile shrunk toward the median by sample reliability.
+        tail=(50 - abs(50 - chase) * r) / 100,
+        searched=len(rows),
         confidence=confidence_tier(r),
         as_of=ctx.as_of,
         subject_id=pid,
@@ -874,7 +913,9 @@ def detect_power_outlier(ctx: _Ctx) -> StoryAngle | None:
         direction="up",
         effect=float(brl_rank),
         reliability=r,
-        interest=(float(brl_rank) - 50) * 0.6 * r,
+        interest=0.0,
+        tail=(50 - (float(brl_rank) - 50) * r) / 100,
+        searched=len(ctx.ids),
         confidence=confidence_tier(r),
         as_of=ctx.as_of,
         subject_id=int(pid),
@@ -1041,7 +1082,10 @@ def detect_change(ctx: _Ctx) -> StoryAngle | None:
         direction="up" if up else "down",
         effect=abs(delta),
         reliability=p_real,
-        interest=abs(delta) * p_real,
+        interest=0.0,
+        tail=1.0 - p_real,
+        searched=len(ctx.ids),
+        shape={"baseline": obp0, "current": obp1},
         confidence=confidence_tier(p_real),
         as_of=ctx.as_of,
         subject_id=pid,
@@ -1168,7 +1212,10 @@ def detect_contact_change(ctx: _Ctx) -> StoryAngle | None:
         direction="up" if up else "down",
         effect=abs(delta),
         reliability=p_real,
-        interest=abs(delta) * p_real * 1.05,  # contact quality is a sharper read than results
+        interest=0.0,
+        tail=1.0 - p_real,
+        searched=len(ctx.ids),
+        shape={"baseline": m0, "current": m1},
         confidence=confidence_tier(p_real),
         as_of=ctx.as_of,
         subject_id=pid,
@@ -1187,6 +1234,33 @@ def detect_contact_change(ctx: _Ctx) -> StoryAngle | None:
 _PITCHER_MIN_OUTS = 90  # 30 IP floor — below this the estimator is too noisy to tell
 _PITCHER_GATE_RUNS = 0.50  # min |ERA - FIP| in runs to be worth telling
 _PITCHER_BF_PRIOR = 300  # batters-faced prior for the reliability weight on the gap
+
+
+def _era_fip_sd(ctx: _Ctx) -> float:
+    """Spread of ERA minus FIP across Padres pitcher-seasons on file.
+
+    ``player_season_pitching`` holds San Diego staffs only, so this is franchise
+    history standing in for the league. 0.0 (unmeasured) under 30 pitcher-seasons.
+    """
+    from padres_analytics.ingest.mlb_api import innings_to_outs
+
+    rows = ctx.conn.execute(
+        "SELECT ip, era, so, bb, hr, hbp FROM player_season_pitching "
+        "WHERE hr IS NOT NULL AND era IS NOT NULL"
+    ).fetchall()
+    gaps: list[float] = []
+    for ip, era, so, bb, hr, hbp in rows:
+        outs = innings_to_outs(str(ip))
+        if outs < _PITCHER_MIN_OUTS or era == "":
+            continue
+        # The FIP constant only shifts the mean, so it drops out of the spread.
+        fip_raw = (13 * (hr or 0) + 3 * ((bb or 0) + (hbp or 0)) - 2 * (so or 0)) / (outs / 3.0)
+        gaps.append(float(era) - fip_raw)
+    if len(gaps) < 30:
+        logger.warning("pitcher_luck: %d pitcher-seasons, too few to size the gap", len(gaps))
+        return 0.0
+    mean = sum(gaps) / len(gaps)
+    return math.sqrt(sum((g - mean) ** 2 for g in gaps) / len(gaps))
 
 
 def detect_pitcher_luck(ctx: _Ctx) -> StoryAngle | None:
@@ -1279,7 +1353,10 @@ def detect_pitcher_luck(ctx: _Ctx) -> StoryAngle | None:
         direction="up" if unlucky else "down",
         effect=abs(gap),
         reliability=r,
-        interest=abs(gap) * 100 * r,  # runs scaled to sit alongside points-of-wOBA stories
+        interest=0.0,
+        tail=_z_tail(abs(gap) * r, _era_fip_sd(ctx)),
+        searched=len(rows),
+        shape={"gap_era_fip": gap},
         confidence=confidence_tier(r),
         as_of=ctx.as_of,
         subject_id=pid,
@@ -1425,7 +1502,10 @@ def detect_league_control(ctx: _Ctx) -> StoryAngle | None:
         direction="up" if up else "down",
         effect=res_pts,
         reliability=r,
-        interest=res_pts * r * 1.1,  # the causal-control angle is the differentiator, boosted
+        interest=0.0,
+        tail=1.0 - r,
+        searched=len(ctx.ids),
+        shape={"league_delta": float(lg_pts)},
         confidence=confidence_tier(r),
         as_of=ctx.as_of,
         subject_id=pid,
@@ -1598,6 +1678,15 @@ def discover(
         if angle is not None:
             found.append(angle)
     _apply_park_caveat(conn, found)
+    found = [
+        replace(
+            a,
+            interest=score_signal(
+                a.key, a.headline, tail_p=a.tail, search_space=a.searched, facts=a.shape
+            ).score,
+        )
+        for a in found
+    ]
     return _rerank(conn, found, ctx)
 
 

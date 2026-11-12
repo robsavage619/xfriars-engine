@@ -66,8 +66,8 @@ def test_card_status_flip(padres_db: duckdb.DuckDBPyConnection) -> None:
 
 def test_leads_refresh_keeps_dismissed(padres_db: duckdb.DuckDBPyConnection) -> None:
     leads = [
-        Lead("Machado", "down_year", "Machado: .609 OPS, 216 below career", "dig in", 64),
-        Lead("Tatis", "luck", "Tatis: -37 pts vs expected", "dig in", 21),
+        Lead("Machado", "down_year", "Machado: .609 OPS, 216 below career", "dig in", 0.64),
+        Lead("Tatis", "luck", "Tatis: -37 pts vs expected", "dig in", 0.21),
     ]
     add_leads(padres_db, leads)
     assert len(list_leads(padres_db)) == 2

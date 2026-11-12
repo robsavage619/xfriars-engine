@@ -494,3 +494,29 @@ def test_exploration_slots_survive_a_hostile_prior() -> None:
     )
     picked = [cid for cid, _ in board]
     assert "a" in picked  # reserved slot is blind to the prior
+
+
+def test_tension_grows_with_the_size_of_the_gap() -> None:
+    """A gap wider than 99% of the league must outrank one wider than 60%."""
+    from padres_analytics.detect.interest import score_signal
+
+    scores = [
+        score_signal("luck", "h", tail_p=tail, search_space=13, facts={"gap_woba": 0.03}).score
+        for tail in (0.40, 0.18, 0.05, 0.01)
+    ]
+    assert scores == sorted(scores)
+    assert scores[0] < 0.35 < 0.70 < scores[-1]
+
+
+def test_no_lane_keeps_its_own_interest_formula() -> None:
+    """Angles and leads report evidence; only detect.interest turns it into a score."""
+    import re
+    from pathlib import Path
+
+    import padres_analytics.detect as detect
+
+    root = Path(detect.__file__).parent
+    for name in ("angles.py", "leads.py"):
+        src = (root / name).read_text()
+        formulas = re.findall(r"interest=(?!0\.0,|angle\.interest \*)[^,\n]*[*/+-][^,\n]*", src)
+        assert not formulas, f"{name} computes interest itself: {formulas}"

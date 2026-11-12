@@ -22,9 +22,11 @@ import duckdb
 from padres_analytics.detect.angles import (
     _APPROACH_PA_PRIOR,
     _POWER_ATTEMPTS_PRIOR,
+    _z_tail,
     available_roster_ids,
     reliability,
 )
+from padres_analytics.detect.interest import score_signal
 
 _MIN_PA = 100  # adequate sample before a per-player lead is worth raising
 _OPS_LEAD = 0.060  # OPS pts off career to raise a "having an unusual year" lead
@@ -40,7 +42,7 @@ class Lead:
     kind: str  # "down_year" | "up_year" | "luck" | "approach" | "contact" | "team"
     headline: str  # the observation, one line
     explore: str  # a suggested exploration prompt for Claude Code
-    interest: float
+    interest: float  # 0..1 from detect.interest, the same scale as candidates and angles
 
 
 def _f(value: object) -> float | None:
@@ -74,6 +76,41 @@ def _ops_career(
     return current, sum(pa * o for pa, o in prior if o is not None) / total
 
 
+def _league_spreads(conn: duckdb.DuckDBPyConnection, season: int) -> tuple[float, float]:
+    """(luck-gap sd in points of wOBA, OPS-vs-career sd) across the league.
+
+    The yardsticks a lead's effect is measured against. Either is 0.0 when its
+    table cannot supply one, which scores the lead as unmeasured, not as rare.
+    """
+    gap = conn.execute(
+        f"SELECT STDDEV_POP(woba - est_woba) * 1000 FROM statcast_batting_expected "
+        f"WHERE pa >= {_MIN_PA} AND year = ?",
+        [season],
+    ).fetchone()
+    try:
+        ops = conn.execute(
+            f"""
+            WITH cur AS (
+                SELECT player_id, TRY_CAST(ops AS DOUBLE) AS o FROM player_season_batting
+                WHERE season = ? AND pa >= {_MIN_PA}
+            ), career AS (
+                SELECT player_id, SUM(pa * TRY_CAST(ops AS DOUBLE)) / SUM(pa) AS c
+                FROM player_season_batting
+                WHERE season < ? AND pa > 0 AND TRY_CAST(ops AS DOUBLE) IS NOT NULL
+                GROUP BY player_id
+            )
+            SELECT STDDEV_POP(cur.o - career.c) FROM cur JOIN career USING (player_id)
+            """,
+            [season, season],
+        ).fetchone()
+    except duckdb.CatalogException:
+        ops = None
+    return (
+        float(gap[0]) if gap and gap[0] else 0.0,
+        float(ops[0]) if ops and ops[0] else 0.0,
+    )
+
+
 def scout(conn: duckdb.DuckDBPyConnection, season: int, *, as_of: date | None = None) -> list[Lead]:
     """Cast the net: ranked leads across OPS-vs-career, luck, approach, and contact."""
     as_of = as_of or date.today()
@@ -90,6 +127,10 @@ def scout(conn: duckdb.DuckDBPyConnection, season: int, *, as_of: date | None = 
         ids,
     ).fetchall()
     pa_by = {int(b[0]): int(b[4]) for b in batters}
+    gap_sd, ops_sd = _league_spreads(conn, season)
+
+    def score(kind: str, headline: str, tail: float | None, n: int, **shape: float) -> float:
+        return score_signal(kind, headline, tail_p=tail, search_space=n, facts=shape).score
 
     for pid, pname, woba_raw, xwoba_raw, pa_raw in batters:
         pid, name = int(pid), _short(pname)
@@ -98,14 +139,23 @@ def scout(conn: duckdb.DuckDBPyConnection, season: int, *, as_of: date | None = 
         gap = woba - xwoba
         if abs(gap) >= _LUCK_LEAD:
             owed = round(gap * 1000)
+            headline = (
+                f"{name}: {'+' if owed > 0 else ''}{owed} pts wOBA vs expected "
+                f"({_avg(woba)} / {_avg(xwoba)})"
+            )
             leads.append(
                 Lead(
                     name,
                     "luck",
-                    f"{name}: {'+' if owed > 0 else ''}{owed} pts wOBA vs expected "
-                    f"({_avg(woba)} / {_avg(xwoba)})",
+                    headline,
                     f"Build a luck story on {name} — is the gap real or noise?",
-                    abs(owed) * r,
+                    score(
+                        "luck",
+                        headline,
+                        _z_tail(abs(owed) * r, gap_sd),
+                        len(batters),
+                        gap_woba=gap,
+                    ),
                 )
             )
         oc = _ops_career(conn, pid, season)
@@ -114,15 +164,25 @@ def scout(conn: duckdb.DuckDBPyConnection, season: int, *, as_of: date | None = 
             d = cur - career
             if abs(d) >= _OPS_LEAD:
                 kind = "down_year" if d < 0 else "up_year"
+                headline = (
+                    f"{name}: {cur:.3f} OPS, {abs(d) * 1000:.0f} pts "
+                    f"{'below' if d < 0 else 'above'} his {career:.3f} career"
+                )
                 leads.append(
                     Lead(
                         name,
                         kind,
-                        f"{name}: {cur:.3f} OPS, {abs(d) * 1000:.0f} pts "
-                        f"{'below' if d < 0 else 'above'} his {career:.3f} career",
+                        headline,
                         f"Why is {name} {'struggling' if d < 0 else 'breaking out'} "
                         f"relative to his norm?",
-                        abs(d) * 300,
+                        score(
+                            kind,
+                            headline,
+                            _z_tail(d, ops_sd),
+                            len(batters),
+                            baseline=career,
+                            current=cur,
+                        ),
                     )
                 )
 
@@ -177,13 +237,20 @@ def scout(conn: duckdb.DuckDBPyConnection, season: int, *, as_of: date | None = 
                 continue
             dist = abs(50 - float(val))
             if dist >= 50 - _TAIL:
+                headline = f"{name}: {int(val)}th-percentile {label} rate"
                 leads.append(
                     Lead(
                         name,
                         kind,
-                        f"{name}: {int(val)}th-percentile {label} rate",
+                        headline,
                         f"Explore {name}'s {label} — is this {verb} unusual for him?",
-                        dist * reliability(n, k=k),
+                        # Percentile shrunk toward the median by sample reliability.
+                        score(
+                            kind,
+                            headline,
+                            (50 - dist * reliability(n, k=k)) / 100,
+                            len(pct_rows),
+                        ),
                     )
                 )
 
@@ -196,13 +263,16 @@ def scout(conn: duckdb.DuckDBPyConnection, season: int, *, as_of: date | None = 
     if team and team[0] is not None:
         gap = round((float(team[0]) - float(team[1])) * 1000)
         if abs(gap) >= 8:
+            headline = f"Team: {'+' if gap > 0 else ''}{gap} pts wOBA vs expected across the lineup"
+            # A lineup mean varies less than one hitter, by root-n.
+            team_sd = gap_sd / max(1, len(batters)) ** 0.5
             leads.append(
                 Lead(
                     "Padres",
                     "team",
-                    f"Team: {'+' if gap > 0 else ''}{gap} pts wOBA vs expected across the lineup",
+                    headline,
                     "Build the team luck story / state-of-the-lineup card.",
-                    abs(gap) * 1.0,
+                    score("team", headline, _z_tail(gap, team_sd), 1, gap_woba=gap),
                 )
             )
 
