@@ -37,6 +37,10 @@ _TAIL = 12  # percentile within this of either tail is an approach/contact lead
 
 logger = logging.getLogger(__name__)
 
+# Every kind the scout emits. The Board uses this to tell scout leads from the
+# engine-candidate leads that share its lane.
+SCOUT_KINDS = frozenset({"down_year", "up_year", "luck", "mover", "approach", "contact", "team"})
+
 # Savant percentile columns a hitter can move on, with the label a lead prints.
 # arm_strength is left out: it is measured on throws from the position played,
 # so a move to first base reads as a collapse.

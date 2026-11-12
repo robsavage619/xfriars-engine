@@ -79,3 +79,42 @@ def test_leads_refresh_keeps_dismissed(padres_db: duckdb.DuckDBPyConnection) -> 
     add_leads(padres_db, leads)
     subjects = {x["subject"] for x in list_leads(padres_db, status="new")}
     assert "Machado" in subjects and "Tatis" not in subjects
+
+
+def test_dismissed_lead_stays_dismissed_when_its_numbers_move(
+    padres_db: duckdb.DuckDBPyConnection,
+) -> None:
+    """A dismissal is about the story, not the wording of today's headline."""
+    add_leads(padres_db, [Lead("Machado", "down_year", "Machado: .609 OPS", "dig in", 0.64)])
+    lead_id = list_leads(padres_db)[0]["lead_id"]
+    assert set_lead_status(padres_db, lead_id, "dismissed")
+
+    add_leads(padres_db, [Lead("Machado", "down_year", "Machado: .611 OPS", "dig in", 0.63)])
+    assert list_leads(padres_db, status="new") == []
+
+
+def test_exploring_lead_survives_a_refresh(padres_db: duckdb.DuckDBPyConnection) -> None:
+    """A lead someone is working must not be wiped or reset by the next scout."""
+    add_leads(padres_db, [Lead("Tatis", "luck", "Tatis: -37 pts", "dig in", 0.21)])
+    lead_id = list_leads(padres_db)[0]["lead_id"]
+    assert set_lead_status(padres_db, lead_id, "exploring")
+
+    add_leads(padres_db, [Lead("Tatis", "luck", "Tatis: -39 pts", "dig in", 0.22)])
+    add_leads(padres_db, [])
+    rows = list_leads(padres_db)
+    assert [(r["subject"], r["status"]) for r in rows] == [("Tatis", "exploring")]
+
+
+def test_scout_and_candidate_writers_do_not_overwrite_each_other(
+    padres_db: duckdb.DuckDBPyConnection,
+) -> None:
+    """Two writers share the lane; each refresh replaces only its own leads."""
+    scout_lead = Lead("Merrill", "mover", "Merrill: xwOBA percentile 87 to 28", "dig", 0.45)
+    engine_lead = Lead("Tatis Jr.", "career_chase", "Tatis is 2 SB from 150", "pad render x", 0.9)
+
+    add_leads(padres_db, [scout_lead])
+    add_leads(padres_db, [engine_lead], lane="candidates")
+    assert {r["subject"] for r in list_leads(padres_db)} == {"Merrill", "Tatis Jr."}
+
+    add_leads(padres_db, [scout_lead])
+    assert {r["subject"] for r in list_leads(padres_db)} == {"Merrill", "Tatis Jr."}

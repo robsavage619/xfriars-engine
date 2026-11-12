@@ -6,7 +6,7 @@ from datetime import date, datetime
 from typing import TYPE_CHECKING
 
 from padres_analytics.detect.interest import score_signal
-from padres_analytics.detect.leads import _flags, digest, scout
+from padres_analytics.detect.leads import SCOUT_KINDS, _flags, digest, scout
 
 if TYPE_CHECKING:
     import duckdb
@@ -176,7 +176,10 @@ def test_mover_lead_is_about_change_not_standing(padres_db) -> None:
     # The Padre: whiff rate collapses from his norm; sprint speed elite as ever.
     _history(padres_db, 1, "Down, Star", {2024: (80, 96), 2025: (82, 97), 2026: (40, 96)})
 
-    movers = [x for x in _flags(padres_db, 2026) if x.kind == "mover"]
+    flags = _flags(padres_db, 2026)
+    # Every kind the scout emits must be one the Board files under the scout lane.
+    assert {x.kind for x in flags} <= SCOUT_KINDS
+    movers = [x for x in flags if x.kind == "mover"]
     assert len(movers) == 1
     assert "whiff rate percentile 81 to 40" in movers[0].headline
     assert "sprint speed" not in movers[0].headline

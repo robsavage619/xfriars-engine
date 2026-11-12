@@ -75,32 +75,47 @@ def add_card(
     return cid
 
 
-def add_leads(conn: duckdb.DuckDBPyConnection, leads: list[Lead]) -> int:
-    """Replace the open leads lane with the latest scout output.
+def add_leads(conn: duckdb.DuckDBPyConnection, leads: list[Lead], *, lane: str = "scout") -> int:
+    """Refresh one writer's open leads, leaving reviewed leads and the other lane alone.
 
-    Dismissed leads are kept (so they don't reappear); the rest is refreshed.
+    Two things write here: the scout and the daily run's engine candidates. Each
+    refresh used to delete every open lead first, so whichever ran last erased
+    the other, and a lead marked "exploring" was wiped mid-investigation.
+
+    A lead is the same lead while its subject and kind are the same. Keying it
+    on the headline text meant a dismissed "Machado: .609 OPS" came back the
+    next day as "Machado: .611 OPS".
+
+    Args:
+        conn: Write connection.
+        leads: This writer's current leads.
+        lane: ``"scout"`` for scout output, ``"candidates"`` for engine candidates.
 
     Returns:
         Number of leads written.
     """
+    from padres_analytics.detect.leads import SCOUT_KINDS
+
     now = datetime.now(UTC)
-    dismissed = {
-        r[0]
-        for r in conn.execute(
-            "SELECT lead_id FROM board_leads WHERE status = 'dismissed'"
-        ).fetchall()
+    kinds = ",".join("?" * len(SCOUT_KINDS))
+    # ponytail: the lane is inferred from the kind; give board_leads a lane
+    # column if a third writer appears.
+    mine = f"kind {'IN' if lane == 'scout' else 'NOT IN'} ({kinds})"
+    conn.execute(f"DELETE FROM board_leads WHERE status = 'new' AND {mine}", sorted(SCOUT_KINDS))
+    # ponytail: a dismissal lasts as long as the row does; add an expiry if
+    # stale dismissals start hiding stories that have grown.
+    reviewed = {
+        (r[0], r[1]) for r in conn.execute("SELECT subject, kind FROM board_leads").fetchall()
     }
-    conn.execute("DELETE FROM board_leads WHERE status != 'dismissed'")
     n = 0
     for lead in leads:
-        lid = _id(lead.subject, lead.headline)
-        if lid in dismissed:
+        if (lead.subject, lead.kind) in reviewed:
             continue
         conn.execute(
             "INSERT INTO board_leads (lead_id, subject, kind, headline, explore, interest, "
             "status, created_at) VALUES (?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING",
             [
-                lid,
+                _id(lead.subject, lead.kind),
                 lead.subject,
                 lead.kind,
                 lead.headline,

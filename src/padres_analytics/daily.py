@@ -201,7 +201,7 @@ def _candidate_leads(conn: duckdb.DuckDBPyConnection, limit: int = 6) -> list[st
             )
         )
 
-    n = add_leads(conn, leads)
+    n = add_leads(conn, leads, lane="candidates")
     return [f"Queued {n} engine candidate(s) on the Board as leads."] if n else []
 
 
