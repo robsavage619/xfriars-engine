@@ -338,10 +338,11 @@ def _occasion(detector: str, facts: dict[str, Any]) -> tuple[float, list[str]]:
         return _clamp(base + length / full_at, 0.0, 0.9), flags
 
     if detector == "on_this_day":
-        # An almanac card is mildly interesting purely by being today's. Fixed
-        # and deliberately modest — enough to stay on the board, never enough
-        # to top it.
-        return 0.45, ["calendar card — interesting because it is today"]
+        # ponytail: one flat value for every almanac card, under BORING_CUTOFF
+        # so a bare date stays off the ranked board but still reaches Triage.
+        # Score the event itself (a record, a debut) if an anniversary is ever
+        # worth more than the calendar.
+        return 0.30, ["calendar card: the date alone is not a reason to post"]
 
     if detector == "deadline_history":
         return 0.55, ["deadline context"]

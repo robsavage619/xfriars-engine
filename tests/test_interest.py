@@ -409,11 +409,17 @@ def test_franchise_rank_decays_instead_of_falling_off_a_cliff() -> None:
     assert twentieth.score == 0.0  # outside the top 10 is not a standing
 
 
-def test_occasion_keeps_calendar_cards_alive() -> None:
-    """The old model's hardcoded timeliness was a floor these cards rode on."""
+def test_a_bare_calendar_card_stays_off_the_ranked_board() -> None:
+    """A date with nothing else going for it is judged, and judged dull.
+
+    Reverses the earlier rule that kept almanac cards alive: a flat score cannot
+    tell a real anniversary from a win-loss tally, and readers scrolled past it.
+    """
     almanac = score_candidate("on_this_day", _payload("Padres are 14-14 on Jul 19"))
     assert almanac.scored
-    assert almanac.verdict != "boring"
+    assert almanac.verdict == "boring"
+    # Still above the emission floor, so it reaches Triage and is not deleted.
+    assert almanac.score >= 0.25
 
 
 def test_longer_streaks_outrank_shorter_ones() -> None:
