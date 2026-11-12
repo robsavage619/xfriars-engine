@@ -55,6 +55,16 @@ MIN_MEANINGFUL_GAP_YEARS = 5
 # Below this the claim is not worth a card.
 BORING_CUTOFF = 0.35
 
+# Terms that need a glossary. A headline may still use them, at a cost.
+# ponytail: a hand list with one flat penalty; replace with a per-term cost
+# learned from Board verdicts once those exist.
+_JARGON = {
+    "wOBA": ("woba",),
+    "OAA": ("outs above average", "oaa"),
+    "run value": ("run value",),
+    "percentile": ("percentile",),
+}
+
 
 @dataclass(frozen=True)
 class Interest:
@@ -312,17 +322,20 @@ def _occasion(detector: str, facts: dict[str, Any]) -> tuple[float, list[str]]:
     """
     flags: list[str] = []
 
-    streak = facts.get("streak_games") or facts.get("skid_ab")
-    if streak is not None:
+    # A run is live and ongoing, which is the occasion; longer runs are both
+    # rarer and more likely to break tomorrow. Games and at-bats are different
+    # units: a hitter gets about four at-bats a game, so 0-for-25 is a bad
+    # week while 25 straight games is a season highlight. Scoring both on one
+    # scale put a routine skid at the top of the board.
+    for key, base, full_at in (("streak_games", 0.35, 40.0), ("skid_ab", 0.25, 100.0)):
+        if facts.get(key) is None:
+            continue
         try:
-            length = float(streak)
+            length = float(facts[key])
         except (TypeError, ValueError):
             length = 0.0
-        # A run is live and ongoing, which is the occasion; longer runs are both
-        # rarer and more likely to break tomorrow.
-        value = _clamp(0.35 + length / 40.0, 0.0, 0.9)
-        flags.append(f"live streak ({int(length)})")
-        return value, flags
+        flags.append(f"live {'streak' if key == 'streak_games' else 'skid'} ({int(length)})")
+        return _clamp(base + length / full_at, 0.0, 0.9), flags
 
     if detector == "on_this_day":
         # An almanac card is mildly interesting purely by being today's. Fixed
@@ -407,6 +420,14 @@ def _legibility(facts: dict[str, Any], headline: str) -> tuple[float, list[str]]
     if len(headline) > 120:
         score -= 0.15
         flags.append("headline over 120 chars")
+
+    # Each term a casual fan cannot parse is a reader lost before the number
+    # lands. Counted per family, so wOBA and xwOBA in one headline cost once.
+    lowered = headline.lower()
+    jargon = [name for name, terms in _JARGON.items() if any(t in lowered for t in terms)]
+    if jargon:
+        score -= 0.25 * len(jargon)
+        flags.append(f"jargon: {', '.join(jargon)}")
 
     return _clamp(score, 0.1, 1.0), flags
 

@@ -520,3 +520,28 @@ def test_no_lane_keeps_its_own_interest_formula() -> None:
         src = (root / name).read_text()
         formulas = re.findall(r"interest=(?!0\.0,|angle\.interest \*)[^,\n]*[*/+-][^,\n]*", src)
         assert not formulas, f"{name} computes interest itself: {formulas}"
+
+
+def _score(detector: str, headline: str, **facts: object) -> float:
+    from padres_analytics.detect.interest import score_candidate
+
+    return score_candidate(detector, {"facts": facts, "headline": headline}).score
+
+
+def test_jargon_costs_legibility() -> None:
+    """The same claim reads worse when it needs wOBA and OAA to parse."""
+    plain = _score("milestone_club", "Tatis is 2 stolen bases from 150", milestone=150, gap=2)
+    jargon = _score(
+        "milestone_club",
+        "Tatis is 2 points of xwOBA and 2 Outs Above Average from 150",
+        milestone=150,
+        gap=2,
+    )
+    assert jargon < plain * 0.85
+
+
+def test_an_at_bat_skid_is_not_scored_like_a_game_streak() -> None:
+    """0-for-25 is a bad week; a 25-game hitting streak is a season highlight."""
+    skid = _score("cold_streak", "Sheets is 0 for his last 25", skid_ab=25)
+    streak = _score("hit_streak", "Merrill has hit in 25 straight games", streak_games=25)
+    assert skid < 0.6 < streak
