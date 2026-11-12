@@ -123,8 +123,8 @@ def scout(conn: duckdb.DuckDBPyConnection, season: int, *, as_of: date | None = 
     # One pass over the available, adequately-sampled hitters.
     batters = conn.execute(
         f"SELECT player_id, player_name, woba, est_woba, pa FROM statcast_batting_expected "
-        f"WHERE player_id IN ({ph}) AND pa >= {_MIN_PA}",
-        ids,
+        f"WHERE player_id IN ({ph}) AND pa >= {_MIN_PA} AND year = ?",
+        [*ids, season],
     ).fetchall()
     pa_by = {int(b[0]): int(b[4]) for b in batters}
     gap_sd, ops_sd = _league_spreads(conn, season)
@@ -257,8 +257,8 @@ def scout(conn: duckdb.DuckDBPyConnection, season: int, *, as_of: date | None = 
     # Team luck.
     team = conn.execute(
         f"SELECT SUM(woba*pa)/SUM(pa), SUM(est_woba*pa)/SUM(pa) FROM statcast_batting_expected "
-        f"WHERE player_id IN ({ph}) AND pa >= 50",
-        ids,
+        f"WHERE player_id IN ({ph}) AND pa >= 50 AND year = ?",
+        [*ids, season],
     ).fetchone()
     if team and team[0] is not None:
         gap = round((float(team[0]) - float(team[1])) * 1000)

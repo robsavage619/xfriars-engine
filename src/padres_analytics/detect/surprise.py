@@ -82,9 +82,12 @@ def _player_ops_surprise(conn: duckdb.DuckDBPyConnection, pid: int, season: int)
     return Surprise(multiplier, note)
 
 
-def _team_gap_surprise(conn: duckdb.DuckDBPyConnection, sm: dict[str, float]) -> Surprise | None:
+def _team_gap_surprise(
+    conn: duckdb.DuckDBPyConnection, sm: dict[str, float], season: int
+) -> Surprise | None:
     rows = conn.execute(
-        "SELECT woba, est_woba FROM statcast_batting_expected WHERE pa >= 50"
+        "SELECT woba, est_woba FROM statcast_batting_expected WHERE pa >= 50 AND year = ?",
+        [season],
     ).fetchall()
     gaps = [float(w) - float(x) for w, x in rows if w is not None and x is not None]
     if len(gaps) < 10 or "team_woba" not in sm or "team_xwoba" not in sm:
@@ -101,7 +104,7 @@ def subject_surprise(conn: duckdb.DuckDBPyConnection, angle: StoryAngle, season:
     sm = {s.key: s.value for s in angle.stats}
     out: Surprise | None = None
     if angle.key == "team_luck":
-        out = _team_gap_surprise(conn, sm)
+        out = _team_gap_surprise(conn, sm, season)
     elif angle.subject_id is not None:
         out = _player_ops_surprise(conn, angle.subject_id, season)
     return out or Surprise(1.0, "no baseline")

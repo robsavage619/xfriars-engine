@@ -134,3 +134,20 @@ def test_contact_lead_falls_back_to_pa_when_barrels_table_has_no_row(padres_db) 
             search_space=1,
         ).score
     )
+
+
+def test_prior_seasons_cannot_change_this_seasons_leads(padres_db) -> None:
+    """One lead per player per kind, read from the season asked for."""
+    _setup(padres_db)
+
+    def snapshot() -> list[tuple]:
+        return [(x.kind, x.subject, x.headline) for x in scout(padres_db, 2026)]
+
+    before = snapshot()
+    assert before
+    padres_db.execute(
+        "INSERT INTO statcast_batting_expected (player_id, player_name, year, pa, bip, ba, "
+        "est_ba, slg, est_slg, woba, est_woba, ingested_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+        [1, "Down, Star", 2024, 600, 500, 0.25, 0.25, 0.4, 0.4, 0.420, 0.300, _NOW],
+    )
+    assert snapshot() == before

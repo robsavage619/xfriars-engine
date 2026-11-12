@@ -41,9 +41,11 @@ def _close(a: float, b: float, tol: float) -> bool:
     return abs(a - b) <= tol
 
 
-def _league_xwoba(conn: duckdb.DuckDBPyConnection) -> float | None:
+def _league_xwoba(conn: duckdb.DuckDBPyConnection, season: int) -> float | None:
     row = conn.execute(
-        "SELECT SUM(est_woba * pa) / SUM(pa) FROM statcast_batting_expected WHERE pa >= 50"
+        "SELECT SUM(est_woba * pa) / SUM(pa) FROM statcast_batting_expected "
+        "WHERE pa >= 50 AND year = ?",
+        [season],
     ).fetchone()
     return float(row[0]) if row and row[0] is not None else None
 
@@ -57,12 +59,12 @@ def _reconcile_team(
     ph = ",".join("?" * len(ids))
     rows = conn.execute(
         f"SELECT pa, woba, est_woba FROM statcast_batting_expected "
-        f"WHERE player_id IN ({ph}) AND pa >= 50",
-        ids,
+        f"WHERE player_id IN ({ph}) AND pa >= 50 AND year = ?",
+        [*ids, season],
     ).fetchall()
     if not rows:
         return ["team_luck: no expected-stats rows to reconcile"]
-    league = _league_xwoba(conn)
+    league = _league_xwoba(conn, season)
     if league is None:
         return ["team_luck: no league anchor"]
 
@@ -94,7 +96,7 @@ def _reconcile_player(
             "WHERE player_id = ? AND year = ?",
             [pid, season],
         ).fetchone()
-        league = _league_xwoba(conn)
+        league = _league_xwoba(conn, season)
         if row is None or row[0] is None or league is None:
             return [f"player_luck: no source row for player {pid}"]
         pa, woba, xwoba = int(row[0]), float(row[1]), float(row[2])

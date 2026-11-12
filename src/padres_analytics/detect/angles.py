@@ -274,13 +274,16 @@ def _context(conn: duckdb.DuckDBPyConnection, season: int, as_of: date) -> _Ctx 
     lg = conn.execute(
         """
         SELECT SUM(woba * pa) / SUM(pa), SUM(est_woba * pa) / SUM(pa)
-        FROM statcast_batting_expected WHERE pa >= 50
-        """
+        FROM statcast_batting_expected WHERE pa >= 50 AND year = ?
+        """,
+        [season],
     ).fetchone()
     if lg is None or lg[0] is None:
         return None
     ev_row = conn.execute(
-        "SELECT AVG(avg_hit_speed) FROM statcast_batter_exitvelo_barrels WHERE attempts >= 50"
+        "SELECT AVG(avg_hit_speed) FROM statcast_batter_exitvelo_barrels "
+        "WHERE attempts >= 50 AND year = ?",
+        [season],
     ).fetchone()
     league_ev = float(ev_row[0]) if ev_row and ev_row[0] else 88.5
     from padres_analytics.config import PADRES_TEAM_ID
@@ -315,9 +318,10 @@ def detect_team_luck(ctx: _Ctx) -> StoryAngle | None:
     team = ctx.conn.execute(
         f"""
         SELECT SUM(woba * pa) / SUM(pa), SUM(est_woba * pa) / SUM(pa), SUM(pa)
-        FROM statcast_batting_expected WHERE player_id IN ({ph}) AND pa >= 50
+        FROM statcast_batting_expected
+        WHERE player_id IN ({ph}) AND pa >= 50 AND year = ?
         """,
-        ctx.ids,
+        [*ctx.ids, ctx.season],
     ).fetchone()
     if team is None or team[0] is None:
         return None
@@ -326,9 +330,9 @@ def detect_team_luck(ctx: _Ctx) -> StoryAngle | None:
     rows = ctx.conn.execute(
         f"""
         SELECT player_name, pa, woba, est_woba FROM statcast_batting_expected
-        WHERE player_id IN ({ph}) AND pa >= 100 ORDER BY est_woba DESC
+        WHERE player_id IN ({ph}) AND pa >= 100 AND year = ? ORDER BY est_woba DESC
         """,
-        ctx.ids,
+        [*ctx.ids, ctx.season],
     ).fetchall()
     if not rows:
         return None
@@ -509,17 +513,18 @@ def detect_manager_case(ctx: _Ctx) -> StoryAngle | None:
     team = ctx.conn.execute(
         f"""
         SELECT SUM(woba * pa) / SUM(pa), SUM(est_woba * pa) / SUM(pa), SUM(pa)
-        FROM statcast_batting_expected WHERE player_id IN ({ph}) AND pa >= 50
+        FROM statcast_batting_expected
+        WHERE player_id IN ({ph}) AND pa >= 50 AND year = ?
         """,
-        ctx.ids,
+        [*ctx.ids, ctx.season],
     ).fetchone()
     if team is None or team[0] is None:
         return None
     woba, xwoba, pa = float(team[0]), float(team[1]), int(team[2])
     prows = ctx.conn.execute(
         f"SELECT pa, est_woba FROM statcast_batting_expected "
-        f"WHERE player_id IN ({ph}) AND pa >= 50",
-        ctx.ids,
+        f"WHERE player_id IN ({ph}) AND pa >= 50 AND year = ?",
+        [*ctx.ids, ctx.season],
     ).fetchall()
     true_talent = sum(regress(float(x), int(p), ctx.league_xwoba) * int(p) for p, x in prows) / sum(
         int(p) for p, _ in prows
@@ -714,9 +719,9 @@ def detect_player_luck(ctx: _Ctx) -> StoryAngle | None:
         f"""
         SELECT player_id, player_name, pa, woba, est_woba
         FROM statcast_batting_expected
-        WHERE player_id IN ({ph}) AND pa >= {_PLAYER_MIN_PA}
+        WHERE player_id IN ({ph}) AND pa >= {_PLAYER_MIN_PA} AND year = ?
         """,
-        ctx.ids,
+        [*ctx.ids, ctx.season],
     ).fetchall()
     best: tuple[float, tuple] | None = None
     for pid, name, pa, woba, xwoba in rows:
@@ -1578,9 +1583,10 @@ def _team_contact(ctx: _Ctx) -> list[tuple[str, float]]:
     rows = ctx.conn.execute(
         f"""
         SELECT player_name, avg_hit_speed FROM statcast_batter_exitvelo_barrels
-        WHERE player_id IN ({ph}) AND attempts >= 80 ORDER BY avg_hit_speed DESC LIMIT 5
+        WHERE player_id IN ({ph}) AND attempts >= 80 AND year = ?
+        ORDER BY avg_hit_speed DESC LIMIT 5
         """,
-        ctx.ids,
+        [*ctx.ids, ctx.season],
     ).fetchall()
     return [(_short(n), float(ev)) for n, ev in rows]
 

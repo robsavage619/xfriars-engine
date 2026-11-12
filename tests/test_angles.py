@@ -539,3 +539,60 @@ def test_approach_and_power_and_league_control_cards_get_a_gloss(
     )
     gloss = lead_gloss(league_control_angle)
     assert gloss is not None and "on-base" in gloss.lower()
+
+
+def _stale_season(conn: duckdb.DuckDBPyConnection, year: int = 2024) -> None:
+    """Prior-season rows that disagree with the current season as loudly as possible."""
+    rows = [(1, "Machado, Manny", 0.420, 0.300), (2, "Bogaerts, Xander", 0.200, 0.380)]
+    rows += [(900 + i, f"League, G{i}", 0.250, 0.400) for i in range(6)]
+    for pid, name, w, x in rows:
+        conn.execute(
+            "INSERT INTO statcast_batting_expected (player_id, player_name, year, pa, bip, ba, "
+            "est_ba, slg, est_slg, woba, est_woba, ingested_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+            [pid, name, year, 600, 500, 0.25, 0.25, 0.40, 0.40, w, x, _NOW],
+        )
+        conn.execute(
+            "INSERT INTO statcast_batter_exitvelo_barrels (player_id, player_name, year, "
+            "attempts, avg_hit_speed, max_hit_speed, barrels, brl_percent, ingested_at) "
+            "VALUES (?,?,?,?,?,?,?,?,?)",
+            [pid, name, year, 400, 99.0, 115.0, 40, 20.0, _NOW],
+        )
+
+
+def test_prior_seasons_cannot_change_this_seasons_stories(
+    padres_db: duckdb.DuckDBPyConnection,
+) -> None:
+    """The Statcast tables hold every season; a story must read only its own."""
+    _seed(padres_db)
+
+    def snapshot() -> list[tuple]:
+        return [
+            (a.key, a.subject, a.headline, a.interest, [(s.key, s.value) for s in a.stats])
+            for a in discover(padres_db, 2026, as_of=date(2026, 6, 20))
+        ]
+
+    before = snapshot()
+    assert before
+    _stale_season(padres_db)
+    assert snapshot() == before
+
+
+def test_every_statcast_season_query_names_the_year() -> None:
+    """A query on a season-keyed table with no year filter pools every season."""
+    import re
+    from pathlib import Path
+
+    import padres_analytics.detect as detect
+
+    tables = (
+        "statcast_batting_expected|statcast_batter_exitvelo_barrels"
+        "|statcast_batter_percentile_ranks|statcast_sprint_speed"
+    )
+    unscoped: list[str] = []
+    for path in sorted(Path(detect.__file__).parent.rglob("*.py")):
+        src = path.read_text()
+        for m in re.finditer(rf"(?:FROM|JOIN)\s+({tables})\b", src):
+            end = src.find(").fetch", m.start())
+            if "year" not in src[m.start() : end if end != -1 else m.start() + 600]:
+                unscoped.append(f"{path.name}:{src.count(chr(10), 0, m.start()) + 1}")
+    assert not unscoped, f"season-keyed queries with no year filter: {unscoped}"
