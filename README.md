@@ -15,19 +15,67 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-lightgrey" alt="MIT"/></a>
 </p>
 
----
+<p align="center">
+  <img src="cards/spray_tatis.png" alt="Fernando Tatis Jr. batted-ball spray card" width="46%"/>
+  &nbsp;
+  <img src="cards/hotcold_tatis.png" alt="Fernando Tatis Jr. hot and cold zones card" width="46%"/>
+</p>
 
-*Not affiliated with the San Diego Padres or Major League Baseball.*
+<p align="center"><sub>Two cards the engine rendered. Every digit on them was reconciled against the SQL payload before the file was written.</sub></p>
+
+<p align="center"><i>Not affiliated with the San Diego Padres or Major League Baseball.</i></p>
 
 ---
 
 This engine finds statistical claims about the Padres that are true, surprising,
-and defensible, then renders them as infographics with captions. SQL detectors
-and a registry-driven scan engine compute every number; a language model writes
-only prose over facts it cannot alter. Between detection and publication sit a
-coverage preflight, a multiplicity budget, a digit audit, a scope guard, an
-adversarial review pass, and a human. The repository is the public skeleton: the
-editorial model, tuned weights, and all data are private.
+and defensible, then renders them as infographics with captions.
+
+- **SQL computes every number.** Detectors and a registry-driven scan engine
+  write a `facts_json` payload that nothing downstream may alter.
+- **A language model writes only prose** over those facts. It cannot add a
+  digit or widen a claim, and two structural gates check that it did not.
+- **A person approves every post.** The app itself never calls a model.
+
+The repository is the public skeleton. The editorial model, tuned weights, and
+all data are private.
+
+## What a claim has to survive
+
+```
+ingest        MLB Stats API, Baseball Savant, Retrosheet  ->  padres.db (DuckDB)
+   |
+detect/scan   21 SQL detectors + TOML-driven scan engine + hypothesis lane
+   |          ECDF extremeness -> shrinkage -> BH within families -> alpha budget
+   v
+interest      is it worth posting? bits of surprisal, minus the bits the search explains
+   |
+scout         broad ranked leads (starting points, never posts)
+   |
+study/story   decompose a lead; only survivors advance
+   |
+render        Jinja2 + D3 v7 -> Playwright -> PNG
+   |
+verify        digit audit + scope guard   (a single mismatch aborts)
+   |
+referee       five adversarial lenses; any one BLOCK blocks
+   |
+Board         candidates + drafts, FastAPI, React Studio over it
+   |
+post          CLI only, human-approved
+```
+
+Validity and interest are scored separately because they disagree constantly: a
+solid finding can be true and dull. `detect/interest.py` scores a claim in bits
+off its own facts and subtracts what the size of the search explains. A top-10%
+mark is 3.3 bits, and if 36 family-pairs were searched to find it, 5.2 of those
+bits belong to the search. The same scorer ranks candidates, story angles, and
+scout leads, charges for jargon, and keeps a card whose only reason is the date
+off the ranked board.
+
+The Studio never calls a model. It builds a prompt carrying the facts verbatim,
+the coverage windows, and a JSON contract, and a human runs it. Returned text is
+data, never instructions: `app/results.py` classifies it by shape and routes it
+to the one path that shape allows. See [ADR-014](DECISIONS.md).
 
 ## The constraints that forced the design
 
@@ -69,34 +117,6 @@ a person between analysis and publication. There is no latency requirement and
 no second tenant, so the store is embedded DuckDB and the pipeline is batch.
 The live in-game path is the one exception, and it polls.
 
-## Architecture
-
-```
-ingest        MLB Stats API, Baseball Savant, Retrosheet  ->  padres.db (DuckDB)
-   |
-detect/scan   22 SQL detectors + TOML-driven scan engine
-   |          ECDF extremeness -> shrinkage -> BH within families -> alpha budget
-   v
-scout         broad ranked leads (starting points, never posts)
-   |
-study/story   decompose a lead; only survivors advance
-   |
-render        Jinja2 + D3 v7 -> Playwright -> PNG
-   |
-verify        digit audit + scope guard   (a single mismatch aborts)
-   |
-referee       five adversarial lenses; any one BLOCK blocks
-   |
-Board         candidates + drafts, FastAPI, React Studio over it
-   |
-post          CLI only, human-approved
-```
-
-The Studio never calls a model. It builds a prompt carrying the facts verbatim,
-the coverage windows, and a JSON contract, and a human runs it. Returned text is
-data, never instructions: `app/results.py` classifies it by shape and routes it
-to the one path that shape allows. See [ADR-014](DECISIONS.md).
-
 ## Hard problems
 
 **Candidate identity was a function of the calendar.** `make_candidate_id`
@@ -107,7 +127,7 @@ baseball facts. Two unstable `ORDER BY` clauses compounded it: Adrian Gonzalez
 and Ryan Klesko tie at 176 franchise doubles, and their row order flipped
 between runs. Excluding volatile render fields and adding deterministic
 tiebreakers took back-to-back runs from **25 new candidates to 0**.
-([commit f6747c0](DECISIONS.md), [docs/architecture.md](docs/architecture.md))
+([commit f6747c0](https://github.com/robsavage619/xfriars/commit/f6747c0), [docs/architecture.md](docs/architecture.md))
 
 **A missing team filter claimed Aaron Judge for the Padres.** A leaderboard
 query without a team predicate emitted "Aaron Judge is the Padres' all-time home
@@ -140,11 +160,23 @@ morning. The uncovered multiplicity is printed next to the wealth as an
 undercharge ratio rather than hidden. ([ADR-015](DECISIONS.md),
 [docs/evaluation.md](docs/evaluation.md))
 
+**A threshold that admits nothing looks exactly like a quiet day.**
+`detect/changepoint.py` compares a player against his own multi-year baseline
+and refuses to score below `MIN_COHORT = 30`. It shipped silent, because the
+cohort supplying the "how much do players normally move" spread held three
+players, all teammates of the subject: a manufactured z-score and the
+self-comparison the league-control rule exists to prevent. A 30-team season
+ingest took the cohort to 174 and the detector woke on its own, then still
+surfaced nothing. A linear z mapping put every shift below about z=2.8 under
+the emit floor, which read as conservative and was dead code. Ranking against
+the cohort's own distribution fixed it. ([ADR-008](DECISIONS.md),
+[ADR-013](DECISIONS.md))
+
 ## How it is verified
 
 | Check | What it does |
 |---|---|
-| **665 tests** (`uv run pytest tests/`) | 11,804 test lines against 32,967 source lines, roughly 1:2.8 |
+| **676 tests** (`uv run pytest tests/`) | 12,025 test lines against 33,422 source lines, roughly 1:2.8 |
 | **Digit audit** | Extracts every digit from the rendered PNG and reconciles it against `facts_json`. One mismatch aborts the draft. |
 | **Scope guard** | Blocks any caption that promotes a claim to a tier the source cannot support. |
 | **Coverage preflight** (`pad coverage`) | Audits season span, granularity, freshness, and player coverage before analysis runs. |
@@ -165,14 +197,6 @@ wOBA with no meaningful gap: 75% improved, mean +0.022. The gap cohort's edge is
 **+0.002**. The node now runs the control by default, returns `quiet` on current
 data, and fires only above +0.010. ([ADR-012](DECISIONS.md))
 
-**A finished detector ships switched off.** `detect/changepoint.py` compares a
-player against his own multi-year baseline and is complete, tested, and gated
-off by `MIN_COHORT = 30`. The cohort that supplies the "how much do players
-normally move" spread currently holds three players, all teammates of the
-subject. That is both a manufactured z-score and the self-comparison the
-league-control rule exists to prevent. It activates on its own once league-wide
-season data is ingested. ([ADR-008](DECISIONS.md))
-
 **The alpha budget runs in advisory mode.** It charges claims that reach the
 pipeline, not the thousands of ECDF comparisons behind them, so the guarantee
 covers less multiplicity than a strict reading suggests. The undercharge ratio
@@ -189,6 +213,21 @@ of coverage rather than merely unanswered.
 voice model, interest weights) is what makes the public half coherent. Without
 `private/metrics.toml` the scan engine falls back to
 `examples/metrics.example.toml` and warns. No data files ship here.
+
+## Running it
+
+The tests need no data and no network. The render tests launch Chromium:
+
+```bash
+uv sync
+uv run playwright install chromium
+uv run pytest tests/
+```
+
+Everything past that needs a database you build yourself: `uv run pad init`
+creates `padres.db`, `uv run pad ingest` fills it from the public sources, and
+`uv run pad coverage` reports what the engine can then support. `uv run pad
+--help` lists the rest.
 
 ## Documentation
 
