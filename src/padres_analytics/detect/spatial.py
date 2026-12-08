@@ -7,6 +7,7 @@ requires. Keeps the transform in one place so every spatial card agrees.
 
 from __future__ import annotations
 
+import math
 from datetime import date
 from typing import TYPE_CHECKING
 
@@ -106,7 +107,7 @@ def build_spray(
 
     n = len(points)
     pull_rate = pull / n if n else 0.0
-    hand = {"R": "vs RHP", "L": "vs LHP"}.get(vs_hand or "", "All")
+    hand = {"R": "vs RHP", "L": "vs LHP"}.get(vs_hand or "", "vs all pitchers")
     note = f"Pull rate {pull_rate:.0%} · shift-era (post-2023); spray shows tendency, not outcomes"
     if n < _SPRAY_FLOOR:
         note = f"Small sample ({n} BBE) — illustrative, not predictive · {note}"
@@ -255,17 +256,105 @@ _CELL_FLOOR = 5  # batted balls per cell below which a cell is suppressed
 def _cell(plate_x: float, plate_z: float) -> tuple[int, int] | None:
     """Map a pitch location to a 3x3 zone cell (col, row), catcher's POV.
 
-    Columns run left→right in screen space, i.e. high→low ``plate_x`` (catcher's
-    POV flips horizontal). Returns None for pitches outside the rulebook zone.
+    Statcast ``plate_x`` is already from the catcher's view (negative is the
+    catcher's left), so columns run low→high. Returns None outside the zone.
     """
     if not (_ZONE_X[0] <= plate_x <= _ZONE_X[1] and _ZONE_Z[0] <= plate_z <= _ZONE_Z[1]):
         return None
     span_x = (_ZONE_X[1] - _ZONE_X[0]) / 3
     span_z = (_ZONE_Z[1] - _ZONE_Z[0]) / 3
-    # Screen column: positive plate_x plots left, so flip before bucketing.
-    col = min(2, int((_ZONE_X[1] - plate_x) / span_x))
+    col = min(2, int((plate_x - _ZONE_X[0]) / span_x))
     row = min(2, int((_ZONE_Z[1] - plate_z) / span_z))  # row 0 = top (high z)
     return col, row
+
+
+_SURFACE_X = (-1.45, 1.45)  # ft covered by the smoothed surface
+_SURFACE_Z = (1.14, 3.72)
+_SURFACE_SIZE = (58, 54)  # columns, rows (square 0.05 ft cells)
+_BANDWIDTH = 0.28  # ft, gaussian kernel
+_EDGE_FADE = 0.3  # ft over which the surface fades out at its border
+_PRIOR_BALLS = 3.0  # league-average balls mixed into every point
+_CIRCLE_AT = 0.420  # a cell must be this far above league to earn the circle
+
+
+def _xwoba_surface(
+    balls: list[tuple[float, float, float]],
+) -> tuple[list[float | None], list[float]]:
+    """Kernel-smoothed xwOBACON on a grid, shrunk toward league average.
+
+    Args:
+        balls: ``(plate_x, plate_z, xwoba)`` per ball in play.
+
+    Returns:
+        ``(values, alpha)``, row-major from the bottom row up. A value is
+        ``None`` where weighted support is under :data:`_CELL_FLOOR` balls;
+        alpha fades in from there to full at twice that.
+    """
+    cols, rows = _SURFACE_SIZE
+    dx = (_SURFACE_X[1] - _SURFACE_X[0]) / cols
+    dz = (_SURFACE_Z[1] - _SURFACE_Z[0]) / rows
+    out: list[float | None] = []
+    alpha: list[float] = []
+    for r in range(rows):
+        z = _SURFACE_Z[0] + (r + 0.5) * dz
+        for c in range(cols):
+            x = _SURFACE_X[0] + (c + 0.5) * dx
+            weight = total = 0.0
+            for px, pz, value in balls:
+                k = math.exp(-((px - x) ** 2 + (pz - z) ** 2) / (2 * _BANDWIDTH**2))
+                weight += k
+                total += k * value
+            edge = min(x - _SURFACE_X[0], _SURFACE_X[1] - x, z - _SURFACE_Z[0], _SURFACE_Z[1] - z)
+            fade = min(1.0, max(0.0, weight / _CELL_FLOOR - 1)) * min(1.0, edge / _EDGE_FADE)
+            alpha.append(round(fade, 2))
+            if weight < _CELL_FLOOR:
+                out.append(None)
+                continue
+            shrunk = (total + _PRIOR_BALLS * _LEAGUE_XWOBACON) / (weight + _PRIOR_BALLS)
+            out.append(round(shrunk, 4))
+    return out, alpha
+
+
+def _rate(value: float) -> str:
+    """Format a rate stat the way baseball prints it: ``.371``."""
+    return f"{value:.3f}".removeprefix("0")
+
+
+def _zone_name(col: int, row: int, stand: str | None) -> str:
+    """Plain name for a catcher's-view cell, e.g. ``middle-in``."""
+    height = ("up", "middle", "down")[row]
+    if stand is None:
+        side = ("catcher's left", "middle", "catcher's right")[col]
+    else:
+        # A right-handed batter stands on the catcher's left.
+        sides = ("in", "middle", "away") if stand == "R" else ("away", "middle", "in")
+        side = sides[col]
+    if side == "middle":
+        return "middle-middle" if row == 1 else f"{height}-middle"
+    return f"{height}-{side}"
+
+
+def _zone_hero(
+    best: SpatialPoint | None,
+    points: list[SpatialPoint],
+    stand: str | None,
+    overall: float,
+) -> dict[str, str]:
+    """Lead with the standout zone when there is one, else the overall rate."""
+    baseline = f"MLB average {_rate(_LEAGUE_XWOBACON)}"
+    if best is None or best.value is None:
+        return {"value": _rate(overall), "label": "xwOBA / Contact", "context": baseline}
+    low = min((p for p in points if p.value is not None), key=lambda p: p.value or 0.0)
+    first = f"{best.label} BBE"
+    if low is not best and low.value is not None:
+        name = _zone_name(int(low.x), int(low.y), stand)
+        first += f" · coldest {_rate(low.value)} {name}"
+    return {
+        "value": _rate(best.value),
+        "label": f"{_zone_name(int(best.x), int(best.y), stand)} xwOBA on contact",
+        # two lines on the card; the template keeps the break
+        "context": f"{first}\nAll contact {_rate(overall)} · {baseline}",
+    }
 
 
 def build_hot_cold(
@@ -294,7 +383,7 @@ def build_hot_cold(
     """
     rows = conn.execute(
         """
-        SELECT player_name, plate_x, plate_z, estimated_woba
+        SELECT player_name, plate_x, plate_z, estimated_woba, stand
         FROM statcast_batted_balls
         WHERE player_id = ? AND season = ? AND game_type = 'R'
           AND plate_x IS NOT NULL AND plate_z IS NOT NULL AND estimated_woba IS NOT NULL
@@ -307,7 +396,7 @@ def build_hot_cold(
     name_raw = rows[0][0]
     cells: dict[tuple[int, int], list[float]] = {}
     overall: list[float] = []
-    for _name, px, pz, xwoba in rows:
+    for _name, px, pz, xwoba, _stand in rows:
         overall.append(xwoba)
         cell = _cell(px, pz)
         if cell is not None:
@@ -331,23 +420,44 @@ def build_hot_cold(
 
     n = len(overall)
     overall_xwoba = sum(overall) / n
-    suppressed = sum(1 for p in points if p.value is None)
-    note = "xwOBA on contact by zone · catcher's POV · cells <5 BBE suppressed"
+    note = (
+        "Color: smoothed, pulled toward league avg · Numbers: raw zone averages, "
+        f"blank under {_CELL_FLOOR} BBE"
+    )
     if n < 150:
         note = f"Small sample ({n} BBE) — illustrative · {note}"
+
+    stands = {row[4] for row in rows}
+    best = max(
+        (p for p in points if p.value is not None and p.value >= _CIRCLE_AT),
+        key=lambda p: p.value or 0.0,
+        default=None,
+    )
+    values, alpha = _xwoba_surface([(r[1], r[2], r[3]) for r in rows])
+    stand = stands.pop() if len(stands) == 1 else None
+    surface = {
+        "x": _SURFACE_X,
+        "z": _SURFACE_Z,
+        "cols": _SURFACE_SIZE[0],
+        "rows": _SURFACE_SIZE[1],
+        "values": values,
+        "alpha": alpha,
+        "balls": [(round(r[1], 2), round(r[2], 2)) for r in rows],
+        "league": _LEAGUE_XWOBACON,
+        # None for switch hitters: "inside" flips with the batter's side.
+        "stand": stand,
+        "circle": (best.x, best.y) if best else None,
+    }
 
     name = _display_name(name_raw, str(player_id))
     return SpatialDataset(
         card="hotcold",
+        surface=surface,
         title=name,
         subtitle=f"Hot & cold zones · {season}",
         as_of=as_of or date.today(),
         points=points,
-        hero={
-            "value": f"{overall_xwoba:.3f}",
-            "label": "xwOBA / Contact",
-            "context": f"{n} BBE" + (f" · {suppressed} cells low-N" if suppressed else ""),
-        },
+        hero=_zone_hero(best, points, stand, overall_xwoba),
         n=n,
         coverage=f"{season} season",
         handedness="All",
@@ -735,8 +845,8 @@ def build_zone(
 ) -> SpatialDataset | None:
     """Assemble a pitch-location density ``SpatialDataset`` for one pitcher.
 
-    Points are ``x=plate_x`` (flipped to the **catcher's POV** at render time so
-    positive plate_x plots left), ``y=plate_z`` — both already in feet. The hero is
+    Points are ``x=plate_x`` (already the **catcher's POV**, plotted as is),
+    ``y=plate_z``, both in feet. The hero is
     the in-zone rate against the league-average strike zone (a pitcher's aggregate
     card crosses many batters, so a fixed reference zone is correct here).
 

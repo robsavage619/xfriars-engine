@@ -74,6 +74,7 @@ STATIC_DIR = Path(__file__).parent / "static"
 XFRIARS_LOGO_PNG = ASSETS_DIR / "xfriars_logo.png"
 D3_JS = STATIC_DIR / "d3.v7.min.js"
 PLOT_JS = STATIC_DIR / "plot.min.js"  # Observable Plot, vendored (P1+)
+ROUGH_JS = STATIC_DIR / "rough-notation.iife.js"  # Rough Notation 0.5.1 (MIT)
 BASEBALL_JS = STATIC_DIR / "baseball.js"  # shared field/zone geometry kit
 INTER_TTF = FONTS_DIR / "InterVariable.ttf"
 BARLOW_REGULAR_TTF = FONTS_DIR / "BarlowCondensed-Regular.ttf"

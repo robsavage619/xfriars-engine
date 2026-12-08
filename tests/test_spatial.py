@@ -507,3 +507,37 @@ def test_launch_barrel_rate_uses_statcast_flag(padres_db: duckdb.DuckDBPyConnect
     assert "1 barrels" in ds.hero["context"]
     kinds = sorted(p.kind for p in ds.points if p.kind)
     assert kinds == ["barrel", "hard_hit", "soft", "soft"]
+
+
+def test_hot_cold_keeps_the_catchers_view(padres_db: duckdb.DuckDBPyConnection) -> None:
+    # Negative plate_x is the catcher's left: it must land in screen column 0.
+    for i in range(6):
+        _insert(padres_db, ab=i + 1, plate_x=-0.6, plate_z=3.2, xwoba=0.600)
+    ds = build_hot_cold(padres_db, 1, 2024)
+    assert ds is not None and ds.surface is not None
+    assert [(p.x, p.y) for p in ds.points] == [(0.0, 0.0)]
+    assert ds.surface["circle"] == (0.0, 0.0)
+    values = ds.surface["values"]
+    filled = [v for v in values if v is not None]
+    # shrunk toward .370, so the surface never reaches the raw .600
+    assert filled and 0.370 < max(filled) < 0.600
+
+
+def test_hot_cold_circles_nothing_ordinary(padres_db: duckdb.DuckDBPyConnection) -> None:
+    for i in range(6):
+        _insert(padres_db, ab=i + 1, plate_x=0.0, plate_z=2.5, xwoba=0.370)
+    ds = build_hot_cold(padres_db, 1, 2024)
+    assert ds is not None and ds.surface is not None
+    assert ds.surface["circle"] is None
+
+
+def test_hot_cold_leads_with_the_standout_zone(padres_db: duckdb.DuckDBPyConnection) -> None:
+    for i in range(6):
+        _insert(padres_db, ab=i + 1, plate_x=-0.6, plate_z=2.5, xwoba=0.600)
+        _insert(padres_db, ab=i + 20, plate_x=0.6, plate_z=1.7, xwoba=0.200)
+    ds = build_hot_cold(padres_db, 1, 2024)
+    assert ds is not None and ds.hero is not None and ds.surface is not None
+    assert ds.hero["value"] == ".600"
+    inside = "in" if ds.surface["stand"] == "R" else "away"
+    assert ds.hero["label"] == f"middle-{inside} xwOBA on contact"
+    assert ds.hero["context"].startswith("6 BBE · coldest .200 down-")

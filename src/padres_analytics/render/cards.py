@@ -54,6 +54,7 @@ from padres_analytics.render.tokens import (
     PAPER_PANEL,
     PLOT_JS,
     POSITIVE,
+    ROUGH_JS,
     ROW_ALT,
     SLATE,
     SPACE_GROTESK_TTF,
@@ -202,6 +203,7 @@ def _token_kwargs() -> dict[str, object]:
         "xfriars_logo": str(XFRIARS_LOGO_PNG),
         "d3_js": str(D3_JS),
         "plot_js": str(PLOT_JS),
+        "rough_js": str(ROUGH_JS),
         "bebas_neue_ttf": str(BEBAS_NEUE_TTF),
         "dm_sans_ttf": str(DM_SANS_TTF),
         "big_shoulders_ttf": str(BIG_SHOULDERS_TTF),
@@ -439,6 +441,7 @@ def _render_spatial(dataset: SpatialDataset, out_path: Path) -> str:
         note=dataset.note,
         source=dataset.source,
         points=points,
+        surface=json.dumps(dataset.surface),
         **_token_kwargs(),
     )
     _html_to_png(html, out_path, CARD_VIEWPORT_W, CARD_VIEWPORT_H)

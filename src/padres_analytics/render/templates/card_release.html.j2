@@ -110,12 +110,12 @@ html, body { width: 540px; height: 675px; overflow: hidden; background: {{ paper
   const m = { t: 16, r: 26, b: 40, l: 48 };
   const svg = d3.select("#chart-area").append("svg").attr("width", W).attr("height", H);
 
-  // Catcher's POV: positive release_pos_x plots left (flip), like the zone card.
+  // Catcher's POV: release_pos_x is already in that frame, so positive plots right.
   // A pitcher's release sits on one side (RHP ~ -2.3 ft), so center the x-domain
   // on the cluster instead of a fixed [-3.5, 3.5] that would shove it off-screen.
   const mx = d3.mean(PTS, d => d.x);
   const XD = [mx - 2.2, mx + 2.2], ZD = [4.0, 7.0];
-  const X = v => (W - m.r) - ((v - XD[0]) / (XD[1] - XD[0])) * ((W - m.r) - m.l);
+  const X = v => m.l + ((v - XD[0]) / (XD[1] - XD[0])) * ((W - m.r) - m.l);
   const Y = z => (H - m.b) - ((z - ZD[0]) / (ZD[1] - ZD[0])) * ((H - m.b) - m.t);
 
   // Rubber-center reference, drawn only when 0 is within the zoomed view.

@@ -158,6 +158,7 @@ class SpatialDataset(BaseModel):
     source: str
     headline: str  # one-sentence hook for Claude; never rendered on card
     claim_scope: str
+    surface: dict | None = None  # hotcold: engine-computed smoothed grid
 
 
 class StoryBlock(BaseModel):

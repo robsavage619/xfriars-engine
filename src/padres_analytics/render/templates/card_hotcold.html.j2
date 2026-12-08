@@ -3,7 +3,8 @@
 <head>
 <meta charset="utf-8">
 <script src="file://{{ d3_js }}"></script>
-<script src="file://{{ baseball_js }}"></script>
+<script src="file://{{ plot_js }}"></script>
+<script src="file://{{ rough_js }}"></script>
 <style>
 @font-face {
   font-family: "Big Shoulders Display";
@@ -33,19 +34,20 @@ html, body { width: 540px; height: 675px; overflow: hidden; background: {{ paper
 
 .chart-area { flex: 1; overflow: hidden; position: relative; }
 
-.hero-line { display: flex; align-items: baseline; justify-content: center; gap: 12px; padding: 0 30px; flex-shrink: 0; }
+.hero-line { margin-top: 0; display: flex; align-items: center; justify-content: center; gap: 12px; padding: 0 30px; flex-shrink: 0; }
 .hero-value { font-family: "Big Shoulders Display", sans-serif; font-weight: 900; font-size: 50px; line-height: 0.9; color: {{ ink }}; font-variant-numeric: tabular-nums; }
 .hero-label { font-weight: 600; font-size: 13px; color: {{ ink_soft }}; letter-spacing: 0.2em; text-transform: uppercase; }
-.hero-context { font-size: 13px; color: {{ text_muted }}; letter-spacing: 0.04em; }
+.hero-context { white-space: pre-line; font-size: 12px; color: {{ text_muted }}; letter-spacing: 0.04em; }
 
 .key { display: flex; justify-content: center; align-items: center; gap: 8px; padding: 8px 30px 0; flex-shrink: 0; }
 .key span { font-size: 10px; color: {{ text_muted }}; letter-spacing: 0.08em; text-transform: uppercase; }
-.ramp i { width: 26px; height: 9px; display: inline-block; }
+.ramp { width: 150px; height: 9px; background: linear-gradient(90deg, {{ slate }}, {{ paper }} 47%, {{ hr_fill }}); }
+.circle-target { position: absolute; }
 
 .harness { display: flex; justify-content: center; flex-wrap: wrap; gap: 8px 14px; padding: 8px 30px 4px; flex-shrink: 0; }
 .chip { font-size: 11px; color: {{ ink_soft }}; letter-spacing: 0.08em; text-transform: uppercase; font-variant-numeric: tabular-nums; }
 .chip b { color: {{ ink }}; font-weight: 700; }
-.note { padding: 2px 30px 0; text-align: center; font-size: 11px; color: {{ text_muted }}; letter-spacing: 0.02em; flex-shrink: 0; }
+.note { padding: 0 30px; text-align: center; font-size: 10px; color: {{ text_muted }}; letter-spacing: 0.02em; flex-shrink: 0; }
 
 .footer { display: flex; justify-content: space-between; align-items: center; padding: 12px 30px 18px; border-top: 1px solid {{ hairline }}; flex-shrink: 0; margin-top: 8px; gap: 14px; }
 .source { font-size: 10px; color: {{ text_muted }}; letter-spacing: 0.1em; text-transform: uppercase; flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -82,13 +84,13 @@ html, body { width: 540px; height: 675px; overflow: hidden; background: {{ paper
   {% endif %}
 
   <div class="key">
-    <span>Cold</span>
-    <span class="ramp"><i style="background:{{ slate }}"></i><i style="background:{{ paper_panel }}"></i><i style="background:{{ hr_fill }}"></i></span>
-    <span>Hot</span>
+    <span>Cold .290</span>
+    <span class="ramp"></span>
+    <span>.460 Hot</span>
   </div>
 
   <div class="harness">
-    <span class="chip"><b>{{ n }}</b> BBE</span>
+    <span class="chip"><b>{{ n }}</b> balls in play</span>
     <span class="chip">{{ coverage }}</span>
     <span class="chip">{{ pov }}</span>
   </div>
@@ -105,59 +107,53 @@ html, body { width: 540px; height: 675px; overflow: hidden; background: {{ paper
 <script>
 (function() {
   const CELLS = {{ points | safe }};
+  const S = {{ surface | safe }};
   const SLATE = "{{ slate }}", PAPER = "{{ paper }}", HOT = "{{ hr_fill }}", INK = "{{ ink }}";
+  const el = document.getElementById("chart-area");
+  const W = el.offsetWidth || 540, H = el.offsetHeight || 360;
 
-  const container = document.getElementById("chart-area");
-  const W = container.offsetWidth || 540, H = container.offsetHeight || 380;
-  const svg = d3.select("#chart-area").append("svg").attr("width", W).attr("height", H);
+  // Square feet: one px-per-foot scale for both axes.
+  const [z0, z1] = S.z, pxPerFt = H / (z1 - z0), half = W / 2 / pxPerFt;
+  const zx = [-0.83, 0.83], zz = [1.5, 3.5], cw = 1.66 / 3, ch = 2 / 3;
+  const cell = c => [zx[0] + (c.x + 0.5) * cw, zz[1] - (c.y + 0.5) * ch];
+  const grid = S.values.map(v => v == null ? NaN : v);
+  const plate = [[-0.71, 1.36], [0.71, 1.36], [0.71, 1.29], [0, 1.19], [-0.71, 1.29], [-0.71, 1.36]];
+  const raster = { width: S.cols, height: S.rows, x1: S.x[0], x2: S.x[1], y1: z0, y2: z1 };
+  const filled = CELLS.filter(c => c.value != null), thin = CELLS.filter(c => c.value == null);
+  const text = { x: c => cell(c)[0], y: c => cell(c)[1], fill: INK, stroke: PAPER, strokeWidth: 4, fontFamily: "Space Grotesk" };
 
-  // The 3x3 grid is the hero — size it to fill the chart area at the true zone
-  // aspect (1.66 ft wide x 2.0 ft tall), leaving room for the dashed shadow zone.
-  const marginY = 34;
-  const boxH = H - 2 * marginY;
-  const boxW = boxH * (1.66 / 2.0);
-  const T = marginY, B = T + boxH;
-  const cx = W / 2, L = cx - boxW / 2, R = cx + boxW / 2;
-  const cw = boxW / 3, ch = boxH / 3;
-  const brown = "{{ brown }}";
+  el.append(Plot.plot({
+    width: W, height: H, margin: 0,
+    x: { domain: [-half, half], axis: null }, y: { domain: [z0, z1], axis: null },
+    opacity: { type: "identity" },
+    color: { type: "linear", domain: [0.290, S.league, 0.460], range: [SLATE, PAPER, HOT], clamp: true },
+    marks: [
+      Plot.raster(grid, { ...raster, fill: d => d, fillOpacity: (d, i) => S.alpha[i], imageRendering: "auto" }),
+      Plot.dot(S.balls, { x: d => d[0], y: d => d[1], r: 1.6, fill: INK, fillOpacity: 0.28, clip: true }),
+      Plot.line(plate, { stroke: INK, strokeOpacity: 0.45, strokeWidth: 1.5 }),
+      Plot.rect([0], { x1: zx[0], x2: zx[1], y1: zz[0], y2: zz[1], stroke: INK, strokeWidth: 1.8 }),
+      Plot.ruleX([zx[0] + cw, zx[0] + 2 * cw], { y1: zz[0], y2: zz[1], stroke: INK, strokeOpacity: 0.3 }),
+      Plot.ruleY([zz[0] + ch, zz[0] + 2 * ch], { x1: zx[0], x2: zx[1], stroke: INK, strokeOpacity: 0.3 }),
+      Plot.text(filled, { ...text, text: c => c.value.toFixed(3).replace(/^0/, ""), fontSize: 19, fontWeight: 700 }),
+      Plot.text(thin, { ...text, text: c => "n=" + c.label, fontSize: 11, fillOpacity: 0.6 }),
+      S.stand ? Plot.text([S.stand === "R" ? "INSIDE" : "AWAY"], { x: -1.2, y: 2.5, rotate: -90, fill: "{{ text_muted }}", stroke: PAPER, strokeWidth: 4, fontSize: 10 }) : null,
+      S.stand ? Plot.text([S.stand === "R" ? "AWAY" : "INSIDE"], { x: 1.2, y: 2.5, rotate: 90, fill: "{{ text_muted }}", stroke: PAPER, strokeWidth: 4, fontSize: 10 }) : null,
+    ],
+  }));
 
-  // Diverging xwOBACON scale centered on the MLB-average ~.370 (paper), cold
-  // (slate) below, hot (red) above — so above-average doesn't read as scorching.
-  const color = d3.scaleLinear().domain([0.290, 0.370, 0.460]).range([SLATE, PAPER, HOT]).clamp(true);
-
-  const cells = svg.append("g");
-  CELLS.forEach(c => {
-    const x = L + c.x * cw, y = T + c.y * ch;
-    const filled = c.value != null;
-    cells.append("rect").attr("x", x).attr("y", y).attr("width", cw).attr("height", ch)
-      .attr("fill", filled ? color(c.value) : "rgba(28,23,20,0.05)");
-    if (filled) {
-      cells.append("text").attr("x", x + cw / 2).attr("y", y + ch / 2 + 9).attr("text-anchor", "middle")
-        .attr("font-family", "Space Grotesk").attr("font-size", 26).attr("font-weight", 700).attr("fill", INK)
-        .attr("font-variant-numeric", "tabular-nums").text(c.value.toFixed(3).replace(/^0/, ""));
-    } else {
-      cells.append("text").attr("x", x + cw / 2).attr("y", y + ch / 2 + 5).attr("text-anchor", "middle")
-        .attr("font-family", "Space Grotesk").attr("font-size", 14).attr("fill", "{{ text_muted }}")
-        .text("n=" + c.label);
+  const ready = () => { document.getElementById("chart-ready").style.display = "block"; };
+  document.fonts.ready.then(() => {
+    if (S.circle) {
+      // Rough Notation circles HTML elements, so lay an empty box over the number.
+      const [x, y] = cell({ x: S.circle[0], y: S.circle[1] });
+      const box = document.createElement("div");
+      box.className = "circle-target";
+      Object.assign(box.style, { left: (W / 2 + x * pxPerFt - 28) + "px", top: ((z1 - y) * pxPerFt - 14) + "px", width: "56px", height: "28px" });
+      el.append(box);
+      RoughNotation.annotate(box, { type: "circle", color: INK, strokeWidth: 2.2, padding: 5, iterations: 2, animate: false }).show();
     }
+    ready();
   });
-
-  // Dashed shadow zone (one ball-width outside), then the box + 3x3 hairlines.
-  const offX = boxW * (0.121 / 1.66), offY = boxH * (0.121 / 2.0);
-  svg.append("rect").attr("x", L - offX).attr("y", T - offY)
-    .attr("width", boxW + 2 * offX).attr("height", boxH + 2 * offY)
-    .attr("fill", "none").attr("stroke", brown).attr("stroke-opacity", 0.25)
-    .attr("stroke-width", 0.5).attr("stroke-dasharray", "4 4");
-  svg.append("rect").attr("x", L).attr("y", T).attr("width", boxW).attr("height", boxH)
-    .attr("fill", "none").attr("stroke", brown).attr("stroke-width", 1.5);
-  [1, 2].forEach(i => {
-    svg.append("line").attr("x1", L + cw * i).attr("x2", L + cw * i).attr("y1", T).attr("y2", B)
-      .attr("stroke", brown).attr("stroke-opacity", 0.4).attr("stroke-width", 0.75);
-    svg.append("line").attr("x1", L).attr("x2", R).attr("y1", T + ch * i).attr("y2", T + ch * i)
-      .attr("stroke", brown).attr("stroke-opacity", 0.4).attr("stroke-width", 0.75);
-  });
-
-  document.getElementById("chart-ready").style.display = "block";
 })();
 </script>
 </body>

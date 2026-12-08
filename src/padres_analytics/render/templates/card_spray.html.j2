@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <script src="file://{{ d3_js }}"></script>
-<script src="file://{{ baseball_js }}"></script>
+<script src="file://{{ plot_js }}"></script>
 <style>
 @font-face {
   font-family: "Big Shoulders Display";
@@ -128,26 +128,31 @@ html, body { width: 540px; height: 675px; overflow: hidden; background: {{ paper
     home_run: "{{ hr_fill }}", hr: "{{ hr_fill }}",
   };
 
-  const container = document.getElementById("chart-area");
-  const W = container.offsetWidth || 540;
-  const H = container.offsetHeight || 430;
-
-  const svg = d3.select("#chart-area").append("svg").attr("width", W).attr("height", H);
-
-  // Shared geometry kit draws the field and returns the field-feet → pixel projection.
-  const proj = window.Baseball.spray(svg, W, H, { brown: "{{ brown }}" });
+  const BROWN = "{{ brown }}", PAPER = "{{ paper }}";
+  const el = document.getElementById("chart-area");
+  const W = el.offsetWidth || 540, H = el.offsetHeight || 430;
+  // One px-per-foot scale for both axes, so the 45 degree foul lines read true.
+  const k = Math.min(W / 510, (H - 40) / 420);
+  const R = 400, D = Math.SQRT1_2;
+  const arc = d3.range(-45, 45.1, 1).map(a => [R * Math.sin(a * Math.PI / 180), R * Math.cos(a * Math.PI / 180)]);
 
   // Plot outs first (recede), HRs last (loud, on top).
   const order = { out: 0, hit: 1, single: 1, double: 2, triple: 2, xbh: 2, home_run: 3, hr: 3 };
   const pts = PTS.slice().sort((a, b) => (order[a.kind] || 0) - (order[b.kind] || 0));
+  const hr = d => d.kind === "home_run" || d.kind === "hr";
 
-  svg.append("g").selectAll("circle").data(pts).join("circle")
-    .attr("cx", d => proj.toPx(d.x, d.y)[0])
-    .attr("cy", d => proj.toPx(d.x, d.y)[1])
-    .attr("r", d => (d.kind === "home_run" || d.kind === "hr") ? 5.5 : 4)
-    .attr("fill", d => FILLS[d.kind] || FILLS.out)
-    .attr("stroke", d => (d.kind === "home_run" || d.kind === "hr") ? "{{ paper }}" : "none")
-    .attr("stroke-width", 1);
+  el.append(Plot.plot({
+    width: W, height: H, margin: 0,
+    x: { domain: [-W / 2 / k, W / 2 / k], axis: null }, y: { domain: [-30 / k, (H - 30) / k], axis: null },
+    r: { type: "identity" },
+    marks: [
+      Plot.density(PTS, { x: "x", y: "y", bandwidth: 20, thresholds: 7, fill: BROWN, fillOpacity: 0.055, stroke: BROWN, strokeOpacity: 0.18 }),
+      Plot.line([[-R * D, R * D], [0, 0], [R * D, R * D]], { stroke: BROWN, strokeOpacity: 0.45 }),
+      Plot.line(arc, { stroke: BROWN, strokeOpacity: 0.5, strokeWidth: 1.5 }),
+      Plot.dot([[0, 0]], { r: 6, fill: BROWN }),
+      Plot.dot(pts, { x: "x", y: "y", r: d => hr(d) ? 5.5 : 3.6, fill: d => FILLS[d.kind] || FILLS.out, stroke: PAPER, strokeWidth: 0.8 }),
+    ],
+  }));
 
   document.getElementById("chart-ready").style.display = "block";
 })();

@@ -76,7 +76,7 @@ window.Baseball = (function () {
   }
 
   /* Strike-zone projection (plate-feet → pixels) + box chrome, catcher's POV.
-   * Positive plate_x plots LEFT (catcher faces the pitcher). Draws one true-
+   * Statcast plate_x is already catcher's view: positive plots RIGHT. Draws one true-
    * proportion zone box, a 3x3 hairline split, and a dashed shadow zone one
    * ball-width outside. Returns { toPx, s } for the caller to plot/shade. */
   function zone(svg, W, H, opts) {
@@ -90,7 +90,7 @@ window.Baseball = (function () {
     var cyMid = padTop + (H - padTop - padBot) / 2;
 
     function toPx(x, z) {
-      return [cx - x * s, cyMid + (zc - z) * s]; // catcher POV: +x → left
+      return [cx + x * s, cyMid + (zc - z) * s]; // catcher POV: +x → right
     }
 
     // Rulebook zone: x in [-0.83, 0.83] ft, z in [1.5, 3.5] ft.
