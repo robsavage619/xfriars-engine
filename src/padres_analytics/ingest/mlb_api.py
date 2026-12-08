@@ -15,6 +15,7 @@ import httpx
 
 from padres_analytics.config import MLB_STATS_API_BASE, PADRES_TEAM_ID
 from padres_analytics.ingest.runs import record_run
+from padres_analytics.storage.coverage import expected_through
 
 if TYPE_CHECKING:
     import duckdb
@@ -908,6 +909,7 @@ class MlbStatsClient:
         team_id: int = PADRES_TEAM_ID,
         season: int | None = None,
         roster_type: str = "40Man",
+        on: date | None = None,
     ) -> list[dict[str, Any]]:
         """Fetch a team's roster.
 
@@ -915,6 +917,8 @@ class MlbStatsClient:
             team_id: MLB team ID.
             season: 4-digit year. Defaults to current season.
             roster_type: e.g. ``"40Man"``, ``"active"``, ``"fullRoster"``.
+            on: The roster as it stood on this date. Without it a finished
+                season answers with today's roster.
 
         Returns:
             List of dicts: player_id, player_name, position_code, position_name,
@@ -923,6 +927,8 @@ class MlbStatsClient:
         params: dict[str, Any] = {"rosterType": roster_type}
         if season:
             params["season"] = season
+        if on:
+            params["date"] = on.isoformat()
         data = self._get(f"teams/{team_id}/roster", **params)
         results = []
         for entry in data.get("roster", []):
@@ -953,8 +959,10 @@ def ingest_roster(
     season: int,
     team_id: int = PADRES_TEAM_ID,
     roster_type: str = "40Man",
+    *,
+    live: bool = False,
 ) -> int:
-    """Fetch a live team roster and write it to main.team_rosters.
+    """Fetch a team roster and write it to main.team_rosters.
 
     Creates the table if absent and replaces the (team, season, roster_type)
     snapshot. The scan engine prefers this real roster over the simulated
@@ -965,10 +973,17 @@ def ingest_roster(
         season: 4-digit year.
         team_id: MLB team ID (default Padres).
         roster_type: Roster type to fetch.
+        live: Fetch today's roster and file it under ``season``. Otherwise a
+            finished season gets the roster as of its last game.
 
     Returns:
         Rows written.
+
+    Raises:
+        MlbApiError: If the API returns an empty roster.
     """
+    today = date.today()
+    end = today if live else expected_through(conn, season, today)
     conn.execute(
         """
         CREATE TABLE IF NOT EXISTS team_rosters (
@@ -990,7 +1005,11 @@ def ingest_roster(
     source = f"mlb-stats-api/roster/{team_id}/{season}"
     with record_run(conn, source, note=roster_type) as _run:
         with MlbStatsClient() as client:
-            players = client.roster(team_id, season, roster_type)
+            players = client.roster(
+                team_id, None if live else season, roster_type, end if end < today else None
+            )
+        if not players:  # never wipe a stored roster with an empty answer
+            raise MlbApiError(f"empty {roster_type} roster for team {team_id}, season {season}")
         conn.execute(
             "DELETE FROM team_rosters WHERE team_id = ? AND season = ? AND roster_type = ?",
             [team_id, season, roster_type],

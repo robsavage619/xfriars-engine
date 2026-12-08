@@ -202,7 +202,26 @@ def _franchise_members(conn: duckdb.DuckDBPyConnection) -> tuple[set[int], set[s
     return ids, names
 
 
-def available_roster_ids(conn: duckdb.DuckDBPyConnection) -> list[int]:
+def _available(conn: duckdb.DuckDBPyConnection, season: int | None) -> list[int]:
+    """Active or unknown-status ids on the season's roster.
+
+    Degrades with the table: fixtures may lack the status or season column.
+    """
+    cols = {str(r[1]) for r in conn.execute("PRAGMA table_info('team_rosters')").fetchall()}
+    where = ["TRUE"]
+    params: list[int] = []
+    if "status" in cols:
+        where.append("(status IS NULL OR status ILIKE 'Active')")
+    if season is not None and "season" in cols:
+        where.append("season = ?")
+        params.append(season)
+    rows = conn.execute(
+        f"SELECT player_id FROM team_rosters WHERE {' AND '.join(where)}", params
+    ).fetchall()
+    return [int(r[0]) for r in rows]
+
+
+def available_roster_ids(conn: duckdb.DuckDBPyConnection, season: int | None = None) -> list[int]:
     """Roster player ids that are currently AVAILABLE — never feature a player who's out.
 
     Filters on ``team_rosters.status`` to drop the injured list, minors
@@ -210,36 +229,26 @@ def available_roster_ids(conn: duckdb.DuckDBPyConnection) -> list[int]:
     Degrades to the full roster when the status column isn't present (test fixtures).
     """
     try:
-        rows = conn.execute(
-            "SELECT player_id FROM team_rosters WHERE status IS NULL OR status ILIKE 'Active'"
-        ).fetchall()
-    except duckdb.BinderException:
-        rows = conn.execute("SELECT player_id FROM team_rosters").fetchall()
+        return _available(conn, season)
     except duckdb.CatalogException:
         return []  # no roster table at all
-    return [r[0] for r in rows]
 
 
-def available_subset(conn: duckdb.DuckDBPyConnection, ids: set[int]) -> set[int]:
+def available_subset(
+    conn: duckdb.DuckDBPyConnection, ids: set[int], season: int | None = None
+) -> set[int]:
     """Restrict ``ids`` to players whose roster status is active/unknown.
 
     Returns the subset still available — including the empty set when everyone is
     out (the all-injured case must not silently fall back to the full roster).
-    Degrades to the full input only when the status column itself is absent.
+    Degrades to the full input only when there is no roster table.
     """
     if not ids:
         return set()
-    placeholders = ",".join("?" * len(ids))
     try:
-        rows = conn.execute(
-            f"SELECT player_id FROM team_rosters "
-            f"WHERE player_id IN ({placeholders}) "
-            f"AND (status IS NULL OR status ILIKE 'Active')",
-            list(ids),
-        ).fetchall()
-    except Exception:  # no status column / no table — can't filter, don't over-drop
+        return ids & set(_available(conn, season))
+    except duckdb.CatalogException:
         return ids
-    return {int(r[0]) for r in rows}
 
 
 def available_padre_ids(conn: duckdb.DuckDBPyConnection, season: int) -> set[int]:
@@ -259,7 +268,7 @@ def available_padre_ids(conn: duckdb.DuckDBPyConnection, season: int) -> set[int
     """
     roster = padre_ids_roster(conn, season)
     if roster:
-        return available_subset(conn, roster)
+        return available_subset(conn, roster, season)
     return padre_ids(conn, season)
 
 

@@ -268,7 +268,7 @@ class _Ctx:
 
 
 def _context(conn: duckdb.DuckDBPyConnection, season: int, as_of: date) -> _Ctx | None:
-    ids = available_roster_ids(conn)
+    ids = available_roster_ids(conn, season)
     if not ids:
         return None
     lg = conn.execute(

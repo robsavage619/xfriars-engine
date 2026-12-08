@@ -8,13 +8,12 @@ flaky single source can't abort the whole refresh.
 from __future__ import annotations
 
 import logging
+from datetime import date
 from typing import TYPE_CHECKING, NamedTuple
 
 from padres_analytics.config import PADRES_TEAM_ID
 
 if TYPE_CHECKING:
-    from datetime import date
-
     import duckdb
 
 logger = logging.getLogger(__name__)
@@ -56,9 +55,11 @@ def run_sync(conn: duckdb.DuckDBPyConnection, season: int) -> list[StepResult]:
     from padres_analytics.ingest.statcast import ingest_statcast
 
     steps = [
-        ("roster", lambda c: ingest_roster(c, season)),
         ("standings", lambda c: ingest_standings(c, season)),
         ("gamebox", lambda c: ingest_gamebox(c, season)),
+        # After the box scores: they say whether the season is over.
+        ("roster", lambda c: ingest_roster(c, season)),
+        ("current-roster", lambda c: _current_roster(c, season)),
         ("schedule", lambda c: ingest_schedule(c, season)),
         ("statcast", lambda c: ingest_statcast(c, season)),
         ("player-seasons", lambda c: ingest_player_seasons(c, season - 6, season)),
@@ -144,3 +145,14 @@ def _league_events(conn: duckdb.DuckDBPyConnection, season: int) -> str:
         rows += tally["rows"]
         failed += tally["failed"]
     return _checked({"rows": rows, "failed": failed})
+
+
+def _current_roster(conn: duckdb.DuckDBPyConnection, season: int) -> str:
+    """After the season, file today's 40-man under the next one."""
+    from padres_analytics.ingest.mlb_api import ingest_roster
+    from padres_analytics.storage.coverage import default_season, expected_through
+
+    today = date.today()
+    if season != default_season(today) or expected_through(conn, season, today) >= today:
+        return "not needed"
+    return str(ingest_roster(conn, season + 1, live=True))

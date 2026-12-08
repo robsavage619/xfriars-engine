@@ -26,7 +26,7 @@ from padres_analytics.detect.hypothesis.window import (
 from padres_analytics.detect.registry import ScanConfig
 from padres_analytics.detect.scanner import _build_candidate, _Hit, _run_metric, lenses_over_rows
 from padres_analytics.detect.sql import available_padre_ids, max_year
-from padres_analytics.storage.coverage import CONTRACT, CoverageReport, audit
+from padres_analytics.storage.coverage import CONTRACT, CoverageReport, audit, default_season
 
 if TYPE_CHECKING:
     import duckdb
@@ -217,9 +217,10 @@ class HypothesisScanDetector:
             )
             return []
 
-        padres = available_padre_ids(conn, as_of.year)
+        season = default_season(as_of)
+        padres = available_padre_ids(conn, season)
         if not padres:
-            store.log_outcome(conn, spec, as_of, "no_data", reason=f"no roster for {as_of.year}")
+            store.log_outcome(conn, spec, as_of, "no_data", reason=f"no roster for {season}")
             return []
 
         # A window that closes before the table's latest data is a staleness

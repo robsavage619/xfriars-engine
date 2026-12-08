@@ -268,7 +268,7 @@ def _movers(
 
 def _flags(conn: duckdb.DuckDBPyConnection, season: int) -> list[Lead]:
     """Every individual flag, unmerged: OPS-vs-career, luck, movers, tails, team."""
-    ids = available_roster_ids(conn)
+    ids = available_roster_ids(conn, season)
     if not ids:
         return []
     ph = ",".join("?" * len(ids))

@@ -603,9 +603,10 @@ def ingest_roster_events(conn: duckdb.DuckDBPyConnection, season: int) -> dict[s
         """
         SELECT player_id, player_name, position_code
         FROM team_rosters
-        WHERE status IS NULL OR status ILIKE 'Active'
+        WHERE (status IS NULL OR status ILIKE 'Active') AND season = ?
         ORDER BY position_code, player_name
-        """
+        """,
+        [season],
     ).fetchall()
     batters = [(int(pid), name) for pid, name, pos in rows if pos != "P"]
     pitchers = [(int(pid), name) for pid, name, pos in rows if pos == "P"]

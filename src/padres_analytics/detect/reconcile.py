@@ -53,7 +53,7 @@ def _league_xwoba(conn: duckdb.DuckDBPyConnection, season: int) -> float | None:
 def _reconcile_team(
     conn: duckdb.DuckDBPyConnection, season: int, sm: dict[str, float]
 ) -> list[str]:
-    ids = available_roster_ids(conn)
+    ids = available_roster_ids(conn, season)
     if not ids:
         return ["team_luck: no roster to reconcile against"]
     ph = ",".join("?" * len(ids))
@@ -462,7 +462,7 @@ def check_coherence(
     Returns:
         One complaint per incoherence, empty when the board hangs together.
     """
-    ids = available_roster_ids(conn)
+    ids = available_roster_ids(conn, season)
     if not ids:
         return []
 

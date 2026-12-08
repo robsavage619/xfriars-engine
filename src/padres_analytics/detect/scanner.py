@@ -52,6 +52,7 @@ from padres_analytics.detect.sql import (
     max_year,
     resolve_table,
 )
+from padres_analytics.storage.coverage import default_season
 
 if TYPE_CHECKING:
     import duckdb
@@ -1095,9 +1096,10 @@ class GenericScanner:
                 logger.info("scan: %d split-contrast candidate(s)", len(contrast_candidates))
 
         # Career baselines: the same player against his own past, not the league.
-        season_padres = available_padre_ids(conn, as_of.year)
+        season = default_season(as_of)
+        season_padres = available_padre_ids(conn, season)
         if season_padres:
-            shift_candidates = _scan_career_shifts(conn, as_of.year, season_padres, as_of)
+            shift_candidates = _scan_career_shifts(conn, season, season_padres, as_of)
             logger.info("scan: %d career-shift candidate(s)", len(shift_candidates))
             contrast_candidates = [*contrast_candidates, *shift_candidates]
 
