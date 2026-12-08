@@ -27,7 +27,7 @@ this way. Everything below is the depth behind it.
 | Doc | Read it for |
 |---|---|
 | [DECISIONS.md](../DECISIONS.md) | 16 ADRs with a table of contents |
-| [GAP_PLAN.md](GAP_PLAN.md) | The December 2026 audit and the six-phase plan to close what it found |
+| [GAP_PLAN.md](GAP_PLAN.md) | The December 2026 audit and the eight-phase plan to close what it found |
 | [archive/](archive/) | Superseded documents, kept for history |
 
 ## Published output

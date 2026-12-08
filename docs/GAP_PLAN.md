@@ -39,10 +39,10 @@ About half a day.
 
 | Gap | Evidence | Fix | Done when |
 |---|---|---|---|
-| No transactions feed | No ingest command. 79 Padres moves since October 1 went unseen | `pad ingest transactions` into one table keyed on transaction id | The Duran trade is one row. The feed returns it four times, once per player |
+| Transactions are four weeks stale | The attached trades database has a `transactions` table through 2026-11-12. It misses the December 1 moves. This repo has no ingest command for it | Refresh that table, or add `pad ingest transactions` keyed on transaction id. Pick one | The Duran trade is one row. The feed returns it four times, once per player |
 | Roster is 13 players short and 17 over | Diff against the live 40-man | Roster refresh in sync | Stored roster equals the live 40-man |
 | No pitching lines for other clubs | `player_season_pitching` is Padres only | League pitching ingest, at least for acquired players | Bieber, Abreu and Romero have 2026 rows |
-| No contract terms | The MLB feed carries the move and no dollars | A hand-entered table for now | `dollar_per_war` can price a signing |
+| Contract terms stop before December | The attached trades database has `spotrac_player_contracts` through the 2026 season. The new signings are not in it | Refresh it from the trades project | `dollar_per_war` can price a December signing |
 
 ## Phase 3: close the loops that have never run
 
@@ -121,6 +121,95 @@ league training set. Add one only if the cards show the need.
 ABS challenges and swing path are real gaps too. They are new data sources and
 belong in a later phase.
 
+## Phase 7: a public site
+
+A static site in its own repo and on its own domain. It reads JSON the engine
+exports and never computes a stat.
+
+The first page waits for three things: phase 1 is done, the July 18 calls are
+logged and graded as predictions, and a JSON exporter exists whose output
+passes the digit audit and the scope guard. The exporter is new work. Type,
+layout and interactions can be designed earlier against labelled sample values.
+
+| Layer | Pick | Reason |
+|---|---|---|
+| Framework | Astro with React islands | The same pair the Studio and the owner's other site already use |
+| Page handoffs | Astro view transitions | A card can expand into its story page, and animation turns off for reduced-motion users |
+| Interface motion | Motion | Shared-element layout animation and scroll-linked values |
+| Scroll stories | GSAP | Free for commercial use since April 2025. Used only for scroll-driven pieces |
+| Numbers | NumberFlow | Digits roll from one value to the next |
+| Charts | D3 modules with hand-written SVG | The marks are drawn for this site |
+| Chart morphs | flubber, `d3-interpolate-path` | One for filled shapes, one for lines |
+
+Left out for now: smooth-scroll libraries, a database in the browser, WebGL,
+and prebuilt animated component packs. Motion and GSAP overlap, so measure the
+first page's bundle and drop one if it is not earning its weight.
+
+Five interactions set the feel of the site:
+
+1. A headline number rolls from its July 18 value to its final value.
+2. A card on the home page expands into its story page.
+3. A chart morphs from first half to second half on scroll.
+4. A spray chart is scrubbed by date, with dots landing in order.
+5. Focus or hover on any mark shows the play behind it, by keyboard too.
+
+Build one finished page first, on a phone, under a budget the build can fail:
+about 150 KB of script, 60 frames per second, and reduced motion honored. Then
+the home page, player pages and a method page. The per-game archive follows
+phase 6.
+
+### Marks and likenesses
+
+None of this is legal advice, and a lawyer should review it before launch.
+
+- Team and player names appear in plain text only.
+- No player headshots and no team logos, on cards or on the site. Decided
+  2026-12-08. Today 11 source files, 3 card templates and 2 tests use them,
+  and `data/mlb_assets` caches them.
+- No club wordmark, mascot or uniform imagery.
+- A plain statement that the site is not affiliated with the club or the
+  league, and a domain without the team name.
+- The brand name and its wordmark go to the lawyer together. The wordmark is
+  bright gold, louder than the hairline gold the style guide allows.
+- Cards rendered before this rule stay off the site.
+
+## Phase 8: one piece, two readers
+
+Sized with Phase 7, since most of it is what the Phase 7 site's pages hold.
+
+Every piece is written at three depths, and the reader stops where they like.
+A casual fan gets a plain verdict, one number and where it ranks. A curious fan
+gets what the stat means and what average looks like. A stats reader gets the
+sample size, the control and the query. On X that is the card, the first reply
+and the link. On the site it is the story page, with the three stacked.
+
+`build_caption`, `first_reply`, `glossary.explain` and `facts_json` already
+produce most of this. `glossary.explain("xwoba", 0.314)` returns a clean
+two-sentence gloss. `glossary.explain("ops", 0.612)` returns nothing.
+
+| Piece | What it is | Done when |
+|---|---|---|
+| 8a. Glossary coverage | A gloss for every metric a card can show | A test fails when a registry metric has no glossary entry. OPS has one |
+| 8b. Three depths in the export | The Phase 7 JSON exporter carries the verdict, the gloss and the proof for each card | A story page shows sample size and source without a second fetch |
+| 8c. Cutting room | A page of candidates the engine declined to post, with the reason for each, built from the `pad boring` reject reasons | The page lists the current rejects and regenerates on each run |
+| 8d. Percentile bars on player pages | The Phase 7 player pages show percentile bars from `statcast_batter_percentile_ranks` | Every player on the 40-man with data has bars |
+
+Nothing here has been tested on readers, because the account has no engagement
+data. The measure is how many readers go from the verdict to the proof, per
+post, once `post_metrics` has rows. Prior art for the cutting room page has not
+been searched.
+
+## Ideas checked and set aside
+
+- A Padres front-office ledger. rosternomics.com already grades every trade
+  since 1985 and keeps a current Preller page. Its own method page reports that
+  the side projected to win a deal ends up ahead 53% of the time. Those figures
+  were not reproduced here.
+- A per-game manager scorecard. Deferred. Intent and reliever availability are
+  not in public data, and the league-control rule applies. Only the batter,
+  pitcher or catcher can call an ABS challenge, so challenges belong on a
+  player card.
+
 ## Other gaps from the outlet survey
 
 - No email channel or feed.
@@ -135,8 +224,11 @@ belong in a later phase.
 3. Phase 3
 4. Phase 5
 5. Phase 6
+6. Phase 7
+7. Phase 8
 
-Phase 4 runs alongside.
+Phase 4 runs alongside. Removing headshots and team logos from the cards can
+happen at any point and does not depend on the data.
 
 ## Open questions
 
