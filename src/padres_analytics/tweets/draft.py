@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING
 
 from pydantic import ValidationError
 
+from padres_analytics.detect.base import outdated_by
 from padres_analytics.detect.candidates import ChartDataset, SpatialDataset, TablePayload
 from padres_analytics.render.cards import render
 from padres_analytics.tweets.models import TweetDraft
@@ -94,6 +95,9 @@ def ingest_draft(
     facts_raw, prov_raw, payload_kind, _claim_scope = row
     facts_json = json.loads(facts_raw) if isinstance(facts_raw, str) else facts_raw
     prov_json = json.loads(prov_raw) if isinstance(prov_raw, str) else prov_raw
+
+    if reason := outdated_by(conn, draft.candidate_id):
+        raise DraftIngestError(reason)
 
     # 3 — Digit audit
     offenders = digit_audit(draft.text, facts_json)
@@ -218,7 +222,9 @@ def transition(
         StateTransitionError: If draft not found, the transition is illegal, or
             approval is attempted without a current referee clearance.
     """
-    row = conn.execute("SELECT status FROM tweet_drafts WHERE draft_id = ?", [draft_id]).fetchone()
+    row = conn.execute(
+        "SELECT status, candidate_id FROM tweet_drafts WHERE draft_id = ?", [draft_id]
+    ).fetchone()
     if row is None:
         raise StateTransitionError(f"Draft {draft_id!r} not found.")
 
@@ -229,6 +235,9 @@ def transition(
             f"Cannot transition draft {draft_id} from {current!r} to {new_status!r}. "
             f"Allowed from {current!r}: {sorted(allowed) or 'none (terminal)'}"
         )
+
+    if new_status == "approved" and (reason := outdated_by(conn, row[1])):
+        raise StateTransitionError(reason)
 
     if new_status == "approved" and not skip_review:
         _require_referee_clearance(conn, draft_id)

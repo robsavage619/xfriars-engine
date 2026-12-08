@@ -7,6 +7,7 @@ import shutil
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from padres_analytics.detect.base import outdated_by
 from padres_analytics.tweets.draft import StateTransitionError, transition
 
 if TYPE_CHECKING:
@@ -96,6 +97,9 @@ def post(
 
     if status != "approved":
         raise PostError(f"Draft {draft_id!r} is in status {status!r}; must be 'approved' to post.")
+
+    if reason := outdated_by(conn, candidate_id):
+        raise PostError(reason)
 
     # Duplicate guard — check if this candidate was already posted
     already = conn.execute(

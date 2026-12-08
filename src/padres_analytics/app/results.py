@@ -121,11 +121,19 @@ def _archive(payload: dict[str, Any], kind: str, inbox: Path) -> Path:
 def _ingest_draft_payload(
     conn: duckdb.DuckDBPyConnection, payload: dict[str, Any], inbox: Path, cards_dir: Path
 ) -> GateResult:
-    """Run a pasted TweetDraft through the existing ingest gates."""
+    """Run a pasted TweetDraft through the existing ingest gates.
+
+    The AI-tell audit is advisory, as it is for ``daily`` captions: it reports on
+    the pasted (already humanized) text and never rewrites or rejects it.
+    """
+    from padres_analytics.caption import tell_audit
     from padres_analytics.tweets.draft import DraftIngestError, ingest_draft
 
     payload.setdefault("model", "claude-studio-handoff")
     saved = _archive(payload, "draft", inbox)
+
+    tells = tell_audit(str(payload.get("text", "")))
+    tell_gate = {"name": "ai_tells", "ok": not tells, "detail": "; ".join(tells) or "passed"}
 
     gates: list[dict[str, Any]] = []
     try:
@@ -148,6 +156,7 @@ def _ingest_draft_payload(
             else "ingest"
         )
         gates.append({"name": gate, "ok": False, "detail": message})
+        gates.append(tell_gate)
         return GateResult(
             kind="draft",
             accepted=False,
@@ -157,6 +166,7 @@ def _ingest_draft_payload(
         )
     except Exception as exc:
         gates.append({"name": "render", "ok": False, "detail": str(exc)})
+        gates.append(tell_gate)
         return GateResult(
             kind="draft",
             accepted=False,
@@ -167,10 +177,12 @@ def _ingest_draft_payload(
 
     for name in ("schema", "digit_audit", "scope_guard", "render", "verification"):
         gates.append({"name": name, "ok": True, "detail": "passed"})
+    gates.append(tell_gate)
+    flag = " Fix the AI tells before posting." if tells else ""
     return GateResult(
         kind="draft",
         accepted=True,
-        summary=f"Draft {draft_id} verified and waiting on the referee.",
+        summary=f"Draft {draft_id} verified and waiting on the referee.{flag}",
         gates=gates,
         draft_id=draft_id,
         saved_to=str(saved),

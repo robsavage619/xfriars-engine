@@ -21,10 +21,14 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
+from typing import TYPE_CHECKING
 
 import duckdb
 
 from padres_analytics.config import PADRES_TEAM_ID
+
+if TYPE_CHECKING:
+    from padres_analytics.detect.angles import StoryAngle
 
 # Days a table may trail before it counts as stale. Longer than the All-Star break.
 STALE_AFTER = timedelta(days=5)
@@ -49,6 +53,22 @@ CONTACT_TREND = "contact-trend"  # within-season EV/xwOBA-on-contact trend
 APPROACH_TREND = "approach-trend"  # pitch-level chase/whiff trend (decision change)
 SWING_PATH_CHANGE = "swing-path-change"  # bat-tracking delta vs a prior baseline
 PARK_NEUTRAL = "park-neutral"  # rate comparison adjusted for ballpark run environment
+TEAM_RESULTS = "team-results"  # record and run ledger from stored games
+PITCHING_LUCK = "pitching-luck"  # ERA vs FIP, season aggregate
+
+# What each story lens (detect.angles) must have before its claim can be made.
+LENS_NEEDS: dict[str, tuple[str, ...]] = {
+    "team_luck": (SEASON_LUCK,),
+    "manager_case": (SEASON_LUCK, TEAM_RESULTS),
+    "manager_history": (TEAM_RESULTS,),
+    "player_luck": (SEASON_LUCK,),
+    "approach_outlier": (APPROACH_STATE,),
+    "power_outlier": (SWING_PATH_STATE,),
+    "change": (GAME_TREND,),
+    "contact_change": (CONTACT_TREND,),
+    "pitcher_luck": (PITCHING_LUCK,),
+    "league_control": (GAME_TREND,),
+}
 
 
 @dataclass(frozen=True)
@@ -110,7 +130,7 @@ CONTRACT: tuple[DomainSpec, ...] = (
         needs_current=True,
         needs_baseline=False,
         min_players=0,
-        supports=(),
+        supports=(TEAM_RESULTS,),
     ),
     DomainSpec(
         "Season pitching",
@@ -119,7 +139,7 @@ CONTRACT: tuple[DomainSpec, ...] = (
         needs_current=True,
         needs_baseline=False,
         min_players=10,
-        supports=(),
+        supports=(PITCHING_LUCK,),
     ),
     DomainSpec(
         "Pitch-level (pitcher)",
@@ -393,3 +413,28 @@ def can_support(reports: list[CoverageReport], capability: str) -> tuple[bool, s
         if capability in r.blocks:
             return False, f"{r.domain} blocked: {r.reason}"
     return False, "no domain in the contract underpins this capability"
+
+
+def gate_lenses(
+    conn: duckdb.DuckDBPyConnection, angles: list[StoryAngle], season: int, today: date
+) -> tuple[list[StoryAngle], list[str]]:
+    """Drop angles whose lens the data cannot support, and say which lenses.
+
+    Every unsupported lens is reported, whether or not it produced an angle: an
+    empty table makes a detector return nothing, which reads like a quiet day.
+
+    Returns:
+        The supported angles and one note per unsupported capability.
+    """
+    # A past season is a look back, so date staleness does not apply to it.
+    reports = audit(conn, date.min if season < default_season(today) else today)
+    notes: list[str] = []
+    refused: set[str] = set()
+    for cap in sorted({c for caps in LENS_NEEDS.values() for c in caps}):
+        ok, why = can_support(reports, cap)
+        if ok:
+            continue
+        lenses = [key for key, caps in LENS_NEEDS.items() if cap in caps]
+        refused.update(lenses)
+        notes.append(f"Coverage: {cap} unsupported ({why}). Refused: {', '.join(lenses)}.")
+    return [a for a in angles if a.key not in refused], notes

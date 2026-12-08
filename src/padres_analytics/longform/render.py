@@ -23,6 +23,8 @@ import markdown
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 from markupsafe import Markup, escape
 
+from padres_analytics.tweets.verify import digit_audit
+
 from .figures import CHART_KINDS, render_chart
 from .models import Article, ArticleError, Figure, load_article
 
@@ -37,6 +39,9 @@ _JINJA_ENV = Environment(
 _MD_EXTENSIONS = ["tables", "footnotes", "attr_list", "sane_lists", "smarty", "md_in_html"]
 _FIGURE_RE = re.compile(r"^\[\[figure:([\w-]+)\]\]\s*$", re.MULTILINE)
 _WORDS_PER_MINUTE = 230
+# Digits that are markup rather than claims: shortcodes, link targets, footnote
+# marks and ordered-list numbers.
+_NON_PROSE_RE = re.compile(r"\[\[figure:[\w-]+\]\]|\]\([^)]*\)|\[\^\w+\]|^\s*\d+\.\s", re.MULTILINE)
 
 
 @dataclass(frozen=True)
@@ -115,6 +120,25 @@ def _reading_minutes(body_md: str) -> int:
     return max(1, round(words / _WORDS_PER_MINUTE))
 
 
+def _audit_digits(article: Article) -> None:
+    """Abort if the prose cites a number that no figure or ``facts`` entry holds.
+
+    Raises:
+        ArticleError: Listing the unbacked number tokens.
+    """
+    prose = "\n".join([article.title, article.subtitle, article.dek, article.body_md])
+    facts = {
+        "figures": [f.model_dump(mode="json", exclude={"id", "src"}) for f in article.figures],
+        "facts": article.facts,
+    }
+    offenders = digit_audit(_NON_PROSE_RE.sub(" ", prose), facts)
+    if offenders:
+        raise ArticleError(
+            f"digit audit failed for {article.slug!r}: {list(dict.fromkeys(offenders))} "
+            "are in the prose but not in any figure or the 'facts' frontmatter list"
+        )
+
+
 def render_article(
     article: Article,
     src_dir: Path,
@@ -133,8 +157,10 @@ def render_article(
         A :class:`RenderResult`.
 
     Raises:
-        ArticleError: On unresolved figure references or missing image sources.
+        ArticleError: On unresolved figure references, missing image sources, or a
+            number in the prose that fails the digit audit.
     """
+    _audit_digits(article)
     out_dir = out_root / article.slug
     out_dir.mkdir(parents=True, exist_ok=True)
     figures = article.figures_by_id

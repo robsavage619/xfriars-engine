@@ -158,3 +158,20 @@ def test_new_article_rejects_clash(tmp_path: Path) -> None:
     new_article(tmp_path, "dup", "Dup", "2026-06-21")
     with pytest.raises(ValueError, match="already exists"):
         new_article(tmp_path, "dup", "Dup", "2026-06-21")
+
+
+def test_a_prose_number_with_no_figure_behind_it_aborts_the_render(tmp_path: Path) -> None:
+    text = _FRONTMATTER.replace("Closing thought.", "He is worth 9.9 wins, up from 3.8.")
+    src = _write(tmp_path / "tatis", text)
+    with pytest.raises(ArticleError, match=r"digit audit failed.*\['9\.9'\]"):
+        render_article(load_article(src), src, tmp_path / "out", "https://example.com")
+    assert not (tmp_path / "out").exists()
+
+
+def test_facts_frontmatter_and_markup_digits_pass_the_audit(tmp_path: Path) -> None:
+    text = _FRONTMATTER.replace("tags:", "facts: [.198]\ntags:").replace(
+        "Closing thought.",
+        "He is hitting .198.[^1]\n\n1. See [this](https://x.test/77).\n\n[^1]: ok",
+    )
+    src = _write(tmp_path / "tatis", text)
+    render_article(load_article(src), src, tmp_path / "out", "https://example.com")

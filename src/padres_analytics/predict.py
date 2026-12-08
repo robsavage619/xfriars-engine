@@ -216,11 +216,19 @@ def _stat_value(angle: StoryAngle, key: str) -> float | None:
     return None
 
 
-def _has_open(conn: duckdb.DuckDBPyConnection, detector: str, subject_id: int) -> bool:
+def _already_logged(
+    conn: duckdb.DuckDBPyConnection,
+    detector: str,
+    subject_id: int,
+    season: int,
+    baseline: float,
+    target: float,
+) -> bool:
+    """An open call on this subject, or this exact call already graded."""
     row = conn.execute(
-        "SELECT 1 FROM predictions "
-        "WHERE detector = ? AND subject_id = ? AND outcome = 'open' LIMIT 1",
-        [detector, subject_id],
+        "SELECT 1 FROM predictions WHERE detector = ? AND subject_id = ? "
+        "AND (outcome = 'open' OR (season = ? AND baseline = ? AND target = ?)) LIMIT 1",
+        [detector, subject_id, season, baseline, target],
     ).fetchone()
     return row is not None
 
@@ -236,7 +244,8 @@ def log_predictions(
     """Log the falsifiable angles as open predictions; return how many were written.
 
     Idempotent per subject: a detector with an already-open prediction for the same
-    player is skipped, so re-running on the same board doesn't double-log.
+    player is skipped, as is a graded call whose season, baseline and target are
+    unchanged, so re-running on the same data doesn't double-log.
     """
     _ensure_columns(conn)
     today = as_of or date.today()
@@ -249,7 +258,9 @@ def log_predictions(
             continue
         baseline = _stat_value(angle, grade.baseline_key)
         target = _stat_value(angle, grade.target_key)
-        if baseline is None or target is None or _has_open(conn, angle.key, angle.subject_id):
+        if baseline is None or target is None:
+            continue
+        if _already_logged(conn, angle.key, angle.subject_id, season, baseline, target):
             continue
         expected_dir = "down" if target < baseline else "up"
         conn.execute(

@@ -1293,13 +1293,16 @@ def discover_cmd(
     """
     configure_logging()
     from padres_analytics.detect.angles import discover
+    from padres_analytics.storage.coverage import gate_lenses
     from padres_analytics.storage.db import connect
 
     ref_season = season or _default_season()
     with connect(read_only=True) as conn:
         _require_fresh(conn, ref_season)
-        angles = discover(conn, ref_season)
+        angles, refused = gate_lenses(conn, discover(conn, ref_season), ref_season, _la_today())
 
+    for note in refused:
+        typer.echo(note, err=True)
     if not angles:
         typer.echo("No story clears the significance gates right now.", err=True)
         raise typer.Exit(ERR)
@@ -1445,12 +1448,15 @@ def story_infographic_cmd(
     from padres_analytics.detect.reconcile import ReconcileError, verify_angle
     from padres_analytics.render.cards import RenderError
     from padres_analytics.render.story_infographic import card_stem, render_angle
+    from padres_analytics.storage.coverage import gate_lenses
     from padres_analytics.storage.db import connect
 
     ref_season = season or _default_season()
     with connect(read_only=True) as conn:
         _require_fresh(conn, ref_season)
-        angles = discover(conn, ref_season)
+        angles, refused = gate_lenses(conn, discover(conn, ref_season), ref_season, _la_today())
+        for note in refused:
+            typer.echo(note, err=True)
 
         if angle:
             angles = [a for a in angles if a.key == angle]

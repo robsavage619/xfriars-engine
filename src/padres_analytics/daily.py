@@ -20,10 +20,17 @@ from typing import TYPE_CHECKING, Any
 
 from padres_analytics.board import add_card
 from padres_analytics.caption import build_caption, caption_audit, first_reply
-from padres_analytics.detect.angles import StoryAngle, discover
+from padres_analytics.detect.angles import StoryAngle, _stat_tokens, discover
 from padres_analytics.detect.reconcile import ReconcileError, check_coherence, verify_angle
-from padres_analytics.predict import grade_predictions, log_predictions, scorecard
+from padres_analytics.predict import (
+    gradable_spec,
+    grade_predictions,
+    log_predictions,
+    scorecard,
+)
 from padres_analytics.render.story_infographic import card_stem, render_angle
+from padres_analytics.storage.coverage import expected_through, gate_lenses
+from padres_analytics.tweets.verify import digit_audit
 
 logger = logging.getLogger(__name__)
 
@@ -140,69 +147,41 @@ def _readable_subject(
     return subject
 
 
-def _candidate_leads(conn: duckdb.DuckDBPyConnection, limit: int = 6) -> list[str]:
-    """Surface the day's strongest engine candidates on the Board as leads.
-
-    Everything the scan, hypothesis and study paths produce lands in
-    ``stat_candidates`` — which is a table, not a surface anyone looks at. The
-    Board only ever received the single top story angle, so conjunctions, split
-    contrasts, career shifts and studies were invisible in the one place a human
-    actually reviews work. A detector nobody sees is a detector that may as well
-    not run.
-
-    These are queued as *leads*, not cards: they are ranked observations worth a
-    look, not reconciled and rendered posts. The card lane keeps its meaning.
-    """
+def _queue_leads(conn: duckdb.DuckDBPyConnection, season: int, today: date) -> list[str]:
+    """Put the scout's leads, engine candidates included, on the Board."""
     from padres_analytics.board import add_leads
-    from padres_analytics.detect.leads import Lead
+    from padres_analytics.detect.leads import scout
 
     try:
-        # One row per *subject*, newest wins. candidate_id hashes the payload, so
-        # any re-render or reworded framing mints a new id for the same finding —
-        # without this the Board fills with the same claim in four phrasings.
-        rows = conn.execute(
-            """
-            WITH ranked AS (
-                SELECT candidate_id, detector, subject, facts_json, novelty_score,
-                       ROW_NUMBER() OVER (
-                           PARTITION BY subject ORDER BY ingested_at DESC
-                       ) AS rn
-                FROM stat_candidates
-                WHERE status = 'new'
-                  AND ingested_at >= CURRENT_TIMESTAMP - INTERVAL 2 DAY
-            )
-            SELECT candidate_id, detector, subject, facts_json, novelty_score
-            FROM ranked
-            WHERE rn = 1
-            ORDER BY novelty_score DESC
-            LIMIT ?
-            """,
-            [limit],
-        ).fetchall()
+        add_leads(conn, [], lane="candidates")  # rows the old per-detector writer left
+        n = add_leads(conn, scout(conn, season, as_of=today))
     except Exception as exc:
-        logger.warning("daily: candidate leads unavailable: %s", exc)
-        return [f"Could not read candidates for the Board: {exc}"]
+        logger.warning("daily: leads unavailable: %s", exc)
+        return [f"Could not queue leads on the Board: {exc}"]
+    return [f"Queued {n} lead(s) on the Board."] if n else []
 
-    if not rows:
-        return []
 
-    leads: list[Lead] = []
-    for candidate_id, detector, subject, facts_raw, score in rows:
-        facts = json.loads(facts_raw) if isinstance(facts_raw, str) else (facts_raw or {})
-        headline = facts.get("headline") or facts.get("framing") or subject
-        kind = "conjunction" if "conjunction" in (subject or "") else detector
-        leads.append(
-            Lead(
-                subject=_readable_subject(conn, subject, facts) or candidate_id,
-                kind=kind,
-                headline=str(headline)[:240],
-                explore=f"pad render {candidate_id}  ·  pad review pack {candidate_id} --candidate",
-                interest=float(score),
-            )
-        )
-
-    n = add_leads(conn, leads, lane="candidates")
-    return [f"Queued {n} engine candidate(s) on the Board as leads."] if n else []
+def _log_calls(
+    conn: duckdb.DuckDBPyConnection, angles: list[StoryAngle], season: int, today: date
+) -> tuple[int, list[str]]:
+    """Log every verified falsifiable call, not only the story that gets a card."""
+    # A finished season's numbers cannot move, so a call on them could never resolve.
+    if expected_through(conn, season, today) < today:
+        return 0, [f"Predictions not logged: the {season} season is over."]
+    notes: list[str] = []
+    verified: list[StoryAngle] = []
+    for angle in angles:
+        if gradable_spec(angle.key) is None:
+            continue
+        try:
+            verify_angle(conn, angle)
+        except ReconcileError as exc:
+            notes.append(f"Prediction not logged ({angle.key}): {exc}")
+            continue
+        verified.append(angle)
+    logged = log_predictions(conn, verified, season, as_of=today)
+    notes.append(f"Logged {logged} new prediction(s).")
+    return logged, notes
 
 
 def run_briefing(
@@ -241,19 +220,23 @@ def run_briefing(
         notes.append(f"Learning pass failed (ranking unchanged): {exc}")
 
     notes.extend(_run_hypothesis_cycle(conn, today))
-    notes.extend(_candidate_leads(conn))
+    notes.extend(_queue_leads(conn, season, today))
 
-    angles = discover(conn, season, as_of=today)
+    angles, refused = gate_lenses(conn, discover(conn, season, as_of=today), season, today)
+    notes.extend(refused)
+    logged, log_notes = _log_calls(conn, angles, season, today)
+    notes.extend(log_notes)
+    card = scorecard(conn)  # again, so today's calls count as open
     if not angles:
         notes.append("No story cleared the significance gates today.")
-        return Briefing(None, None, None, None, 0, graded, card, [], notes)
+        return Briefing(None, None, None, None, logged, graded, card, [], notes)
 
     chosen = angles[0]
     try:
         verify_angle(conn, chosen)
     except ReconcileError as exc:
         notes.append(f"Top story ({chosen.key}) failed source verification: {exc}")
-        return Briefing(None, None, None, None, 0, graded, card, [], notes)
+        return Briefing(None, None, None, None, logged, graded, card, [], notes)
 
     # verify_angle proves each claim against source one at a time; it cannot see
     # two individually-correct claims that contradict each other across
@@ -263,11 +246,20 @@ def run_briefing(
     for complaint in check_coherence(conn, angles, season):
         notes.append(f"Coherence: {complaint}")
 
-    image = render_fn(chosen, out_dir, card_stem("daily", chosen, season))
     caption = build_caption(chosen)
+    # Stats and caveats only: auditing against the angle's own prose would pass anything.
+    facts = {
+        "stats": [sorted(_stat_tokens(s)) for s in chosen.stats],
+        "caveats": chosen.caveats,
+    }
+    offenders = digit_audit(caption, facts)
+    if offenders:
+        notes.append(f"Top story ({chosen.key}) failed the caption digit audit: {offenders}")
+        return Briefing(None, None, None, None, logged, graded, card, [], notes)
+
+    image = render_fn(chosen, out_dir, card_stem("daily", chosen, season))
     reply = first_reply(chosen)
     warnings = caption_audit(caption)
-    logged = log_predictions(conn, [chosen], season, as_of=today)
     add_card(conn, chosen, str(image), kind="season_story", reconciled=True, caption=caption)
     notes.append(f"Queued {chosen.key} on the Board for approval.")
     return Briefing(chosen, caption, reply, str(image), logged, graded, card, warnings, notes)

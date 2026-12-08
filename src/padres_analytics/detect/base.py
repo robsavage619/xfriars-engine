@@ -249,6 +249,75 @@ def _settle(
         )
 
 
+def _supersede(
+    conn: duckdb.DuckDBPyConnection, candidate: StatCandidate, batch_ids: set[str]
+) -> None:
+    """Retire older ``new`` cards making the same claim with different figures.
+
+    The claim key is ``(detector, subject)``; ``candidate_id`` hashes the figures,
+    so 206 HR and 213 HR get different ids. Spatial subjects carry no season, so
+    those also match on ``coverage_window``.
+
+    A card with any draft is left as it is: DuckDB refuses to update an indexed
+    column on a row another table references, and a shipped card must not change.
+    """
+    rows = conn.execute(
+        """
+        SELECT candidate_id FROM stat_candidates
+        WHERE detector = ? AND subject = ? AND status = 'new'
+          AND (payload_kind != 'spatial' OR coverage_window = ?)
+        """,
+        [candidate.detector, candidate.subject, candidate.coverage_window],
+    ).fetchall()
+    stale = [r[0] for r in rows if r[0] not in batch_ids]
+    if not stale:
+        return
+
+    drafted = {r[0] for r in conn.execute("SELECT candidate_id FROM tweet_drafts").fetchall()}
+    for old_id in stale:
+        if old_id in drafted:
+            logger.warning(
+                "emit: %s has a draft, left beside newer %s", old_id, candidate.candidate_id
+            )
+            continue
+        conn.execute(
+            "UPDATE stat_candidates SET status = 'superseded' WHERE candidate_id = ?",
+            [old_id],
+        )
+        logger.info("Superseded candidate %s with %s", old_id, candidate.candidate_id)
+
+
+def outdated_by(conn: duckdb.DuckDBPyConnection, candidate_id: str) -> str | None:
+    """Why this candidate's figures can no longer be used, or None if they can.
+
+    Drafted rows cannot be marked superseded (see :func:`_supersede`), so a newer
+    row for the same claim counts as well as the status.
+    """
+    # ponytail: rows within a minute are one batch, which keeps both; a batch id
+    # column would say so exactly.
+    row = conn.execute(
+        """
+        SELECT o.status, n.candidate_id
+        FROM stat_candidates o
+        LEFT JOIN stat_candidates n
+          ON n.detector = o.detector AND n.subject = o.subject
+         AND n.status != 'superseded'
+         AND n.ingested_at > o.ingested_at + INTERVAL 1 MINUTE
+         AND (o.payload_kind != 'spatial' OR n.coverage_window = o.coverage_window)
+        WHERE o.candidate_id = ?
+        ORDER BY n.ingested_at DESC
+        LIMIT 1
+        """,
+        [candidate_id],
+    ).fetchone()
+    if row is None:
+        return None
+    status, newer = row
+    if newer:
+        return f"Candidate {candidate_id} has newer figures in {newer}."
+    return f"Candidate {candidate_id} was superseded." if status == "superseded" else None
+
+
 def emit(
     conn: duckdb.DuckDBPyConnection,
     candidates: list[StatCandidate],
@@ -256,6 +325,9 @@ def emit(
     battery_size: int | None = None,
 ) -> int:
     """Write candidates to stat_candidates, skipping below-threshold and duplicates.
+
+    An emitted claim supersedes older unshipped cards for the same detector and
+    subject (see :func:`_supersede`).
 
     Scores every candidate through :func:`~padres_analytics.detect.interest.score_candidate`
     and stores that as the ranking value, overwriting whatever the detector
@@ -294,6 +366,7 @@ def emit(
     franchise_names = franchise_player_names(conn)
     budget = _open_budget(conn)
     inserted = 0
+    batch_ids = {c.candidate_id for c in candidates}
     unscored: list[str] = []
     charges: list[tuple[str, str, Charge, float]] = []
 
@@ -326,6 +399,16 @@ def emit(
         ).fetchone()
 
         if existing:
+            # A figure that moved back (a stat correction) revives its old row.
+            conn.execute(
+                """
+                UPDATE stat_candidates SET status = 'new'
+                WHERE candidate_id = ? AND status = 'superseded'
+                  AND candidate_id NOT IN (SELECT candidate_id FROM tweet_drafts)
+                """,
+                [c.candidate_id],
+            )
+            _supersede(conn, c, batch_ids)
             logger.debug("Duplicate candidate %s — skipping", c.candidate_id)
             continue
 
@@ -355,6 +438,7 @@ def emit(
                 json.dumps(c.novelty_components) if c.novelty_components else None,
             ],
         )
+        _supersede(conn, c, batch_ids)
         inserted += 1
         logger.info("Emitted candidate %s (%s)", c.candidate_id, c.detector)
 

@@ -335,3 +335,20 @@ def test_a_malformed_spec_is_refused_with_the_schema_error(
             inbox=tmp_path,
             cards_dir=tmp_path,
         )
+
+
+def test_a_pasted_draft_with_an_ai_tell_is_flagged(
+    padres_db: duckdb.DuckDBPyConnection, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Advisory: the draft lands, and the tell is named. Curly apostrophes count."""
+    monkeypatch.setattr("padres_analytics.tweets.draft.ingest_draft", lambda *_: "d1")
+    outcome = results.land(
+        padres_db,
+        json.dumps({"candidate_id": "c", "text": "It\u2019s worth noting Tatis is hot."}),
+        inbox=tmp_path,
+        cards_dir=tmp_path,
+    )
+    gate = next(g for g in outcome.gates if g["name"] == "ai_tells")
+    assert outcome.accepted is True and gate["ok"] is False
+    assert "worth noting" in gate["detail"]
+    assert "AI tells" in outcome.summary

@@ -6,9 +6,11 @@ from datetime import date, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+import pytest
+
 from padres_analytics.board import list_cards
 from padres_analytics.daily import run_briefing
-from padres_analytics.detect.angles import StoryAngle
+from padres_analytics.detect.angles import Stat, StoryAngle
 
 if TYPE_CHECKING:
     import duckdb
@@ -33,6 +35,12 @@ def _league(conn: duckdb.DuckDBPyConnection) -> None:
             "INSERT INTO statcast_batting_expected (player_id, player_name, year, pa, bip, ba, "
             "est_ba, slg, est_slg, woba, est_woba, ingested_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
             [900 + i, f"Lg {i}", 2026, 300, 270, 0.25, 0.25, 0.40, 0.40, 0.320, 0.322, _NOW],
+        )
+    for i in range(10):  # enough players for the coverage gate to back game trends
+        conn.execute(
+            "INSERT INTO player_game_batting (player_id, season, game_date) "
+            "VALUES (?, 2026, '2026-06-30')",
+            [900 + i],
         )
 
 
@@ -108,3 +116,33 @@ def test_an_unresolvable_subject_is_left_alone(padres_db: duckdb.DuckDBPyConnect
 
     subject = "SDP|CONJUNCTION|123456|2026"
     assert _readable_subject(padres_db, subject, {}) == subject
+
+
+def test_a_caption_number_with_no_stat_behind_it_is_never_queued(
+    padres_db: duckdb.DuckDBPyConnection, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    angle = StoryAngle(
+        key="change",
+        subject="Gavin Sheets",
+        title="t",
+        headline="Gavin Sheets is 999 points off his prior form.",
+        thesis="999",  # prose is not evidence
+        direction="down",
+        effect=176,
+        reliability=0.9,
+        interest=1.0,
+        confidence="high",
+        as_of=date(2026, 7, 5),
+        stats=[Stat("chg_delta", 176, "pts", "points of OBP change", 60)],
+    )
+    monkeypatch.setattr("padres_analytics.daily.discover", lambda *_, **__: [angle])
+    monkeypatch.setattr("padres_analytics.daily.verify_angle", lambda *_: None)
+    monkeypatch.setattr("padres_analytics.daily.check_coherence", lambda *_: [])
+    _league(padres_db)
+
+    b = run_briefing(
+        padres_db, 2026, as_of=date(2026, 7, 5), out_dir=Path("/tmp"), render_fn=_stub_render
+    )
+    assert b.story is None and b.caption is None
+    assert any("digit audit" in n and "999" in n for n in b.notes)
+    assert not list_cards(padres_db)

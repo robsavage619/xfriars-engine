@@ -127,6 +127,8 @@ class Article(BaseModel):
     canonical: str | None = None
     body_md: str = ""
     figures: list[Figure] = Field(default_factory=list)
+    # Numbers the prose cites that no figure carries, so the digit audit can see them.
+    facts: list[str | float] = Field(default_factory=list)
 
     @field_validator("date", mode="before")
     @classmethod

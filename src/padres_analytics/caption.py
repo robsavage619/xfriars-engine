@@ -119,6 +119,16 @@ def first_reply(angle: StoryAngle) -> str | None:
     return f"In plain terms: {gloss} (Full methodology + glossary linked here.)"
 
 
+def tell_audit(text: str) -> list[str]:
+    """Flag AI-written tells. Empty means none of the banned phrases appear."""
+    low = text.lower().replace("\u2019", "'")  # chat windows paste curly apostrophes
+    return [
+        f"AI-tell '{tell}' — off-brand for a human analyst voice"
+        for tell in _AI_TELLS
+        if tell in low
+    ]
+
+
 def caption_audit(text: str) -> list[str]:
     """Flag the patterns X demotes (and the brand bans). Empty means it's clean.
 
@@ -137,10 +147,7 @@ def caption_audit(text: str) -> list[str]:
         if phrase in low:
             out.append(f"engagement-bait '{phrase}' — X demotes begging for interactions")
             break
-    for tell in _AI_TELLS:
-        if tell in low:
-            out.append(f"AI-tell '{tell}' — off-brand for a human analyst voice")
-            break
+    out.extend(tell_audit(text))
     if len(text) > MAX_LEN:
         out.append(f"{len(text)} chars — over {MAX_LEN}; tighten so reach isn't clipped")
     return out

@@ -10,10 +10,15 @@ The breadth is the point; the discipline keeps it from being noise — leads onl
 cover **available** players (no IL bats), require an adequate sample, and are
 ranked so the strongest float to the top. The digest seeds a session's context
 and feeds the app's "Leads" lane (click a lead -> ask Claude to build it).
+
+Two sources share the ranking: the engine's open candidates in
+``stat_candidates`` (headline and score read as stored) and the scout's own
+checks below. Both are scored on the ``detect.interest`` scale.
 """
 
 from __future__ import annotations
 
+import json
 import logging
 import statistics
 from dataclasses import dataclass, replace
@@ -29,17 +34,21 @@ from padres_analytics.detect.angles import (
     reliability,
 )
 from padres_analytics.detect.interest import score_signal
+from padres_analytics.storage.coverage import STALE_AFTER, expected_through
 
 _MIN_PA = 100  # adequate sample before a per-player lead is worth raising
 _OPS_LEAD = 0.060  # OPS pts off career to raise a "having an unusual year" lead
 _LUCK_LEAD = 0.025  # |wOBA - xwOBA| to raise a luck lead
 _TAIL = 12  # percentile within this of either tail is an approach/contact lead
+_MAX_CANDIDATES = 10  # strongest engine candidates that join the scout's lane
 
 logger = logging.getLogger(__name__)
 
 # Every kind the scout emits. The Board uses this to tell scout leads from the
 # engine-candidate leads that share its lane.
-SCOUT_KINDS = frozenset({"down_year", "up_year", "luck", "mover", "approach", "contact", "team"})
+SCOUT_KINDS = frozenset(
+    {"down_year", "up_year", "luck", "mover", "approach", "contact", "team", "engine"}
+)
 
 # Savant percentile columns a hitter can move on, with the label a lead prints.
 # arm_strength is left out: it is measured on throws from the position played,
@@ -72,7 +81,7 @@ class Lead:
     """One ranked thing worth exploring — a prompt for Claude, not a finished story."""
 
     subject: str
-    kind: str  # "down_year" | "up_year" | "luck" | "approach" | "contact" | "team"
+    kind: str  # one of SCOUT_KINDS; the daily run's leads use the detector name
     headline: str  # the observation, one line
     explore: str  # a suggested exploration prompt for Claude Code
     interest: float  # 0..1 from detect.interest, the same scale as candidates and angles
@@ -439,6 +448,96 @@ def _flags(conn: duckdb.DuckDBPyConnection, season: int) -> list[Lead]:
     return leads
 
 
+def _candidate_leads(conn: duckdb.DuckDBPyConnection, season: int, today: date) -> list[Lead]:
+    """Open engine candidates for ``season`` as leads, strongest first.
+
+    The newest row per (detector, subject), superseded rows aside, speaks for
+    that claim, so a rejected restatement never brings an older one back and a
+    revived one is still read. A candidate about a
+    player who is not available is dropped. Nothing is recomputed: the headline
+    and score are the stored ones.
+    """
+    rows = conn.execute(
+        """
+        SELECT candidate_id, subject, as_of, facts_json, novelty_score FROM (
+            SELECT * FROM stat_candidates
+            WHERE status != 'superseded'
+            QUALIFY ROW_NUMBER() OVER (
+                PARTITION BY detector, COALESCE(subject, candidate_id)
+                ORDER BY ingested_at DESC, as_of DESC, candidate_id
+            ) = 1
+        )
+        WHERE status = 'new'
+        ORDER BY novelty_score DESC, candidate_id
+        """
+    ).fetchall()
+    if not rows:
+        return []
+    # A claim dated before the data reaches may no longer be true.
+    cutoff = expected_through(conn, season, today) - STALE_AFTER
+
+    available = set(available_roster_ids(conn, season))
+    try:
+        roster = {
+            str(name): int(pid)
+            for pid, name in conn.execute(
+                "SELECT player_id, player_name FROM team_rosters"
+            ).fetchall()
+        }
+    except duckdb.CatalogException:
+        roster = {}
+    names = {pid: name for name, pid in roster.items()}
+    names.update(
+        (int(pid), name)
+        for pid, name in conn.execute(
+            "SELECT player_id, player_name FROM statcast_batting_expected WHERE year = ?",
+            [season],
+        ).fetchall()
+    )
+
+    leads: dict[str, Lead] = {}
+    for candidate_id, key, as_of, raw, score in rows:
+        payload = json.loads(raw)
+        facts = payload.get("facts") or {}
+        # ponytail: a payload with no season field is dated by as_of, so one
+        # emitted after New Year drops out; store a season column if that bites.
+        year = facts.get("metric_year") or facts.get("season") or facts.get("statcast_year")
+        if int(year or as_of.year) != season or as_of < cutoff:
+            continue
+
+        pid = facts.get("padre_player_id") or facts.get("player_id")
+        if pid is None:  # career keys carry the MLBAM id only in the subject
+            pid = next((p for p in (key or "").split("|") if len(p) == 6 and p.isdigit()), None)
+        name = next(
+            (
+                facts[k]
+                for k in ("player_name", "padre_name", "leader_name", "lead_player")
+                if facts.get(k)
+            ),
+            None,
+        )
+        if pid is None and name:
+            pid = roster.get(name, 0)  # a named player off the roster is not available
+        if pid is None:  # "leader" is a prospect or a rival club unless rostered
+            pid = roster.get(facts.get("leader", ""))
+        if pid is not None and int(pid) not in available:
+            continue
+
+        headline = payload.get("headline") or payload.get("framing")
+        if not headline:
+            logger.warning("scout: candidate %s has no headline, skipped", candidate_id)
+            continue
+        player = _short(names.get(int(pid)) or name) if pid is not None else ""
+        subject = player or str(payload.get("title") or "Padres")
+        explore = f"Dive candidate {candidate_id}: does the claim still hold?"
+        if subject in leads:
+            head = leads[subject]
+            leads[subject] = replace(head, explore=f"{head.explore} Also: {headline}.")
+        elif len(leads) < _MAX_CANDIDATES:
+            leads[subject] = Lead(subject, "engine", str(headline), explore, float(score))
+    return list(leads.values())
+
+
 def scout(conn: duckdb.DuckDBPyConnection, season: int, *, as_of: date | None = None) -> list[Lead]:
     """Cast the net: one ranked lead per subject, strongest flag first.
 
@@ -446,12 +545,13 @@ def scout(conn: duckdb.DuckDBPyConnection, season: int, *, as_of: date | None = 
     to dig into, not three, so the weaker flags ride along in ``explore``.
     """
     merged: dict[str, Lead] = {}
-    for lead in sorted(_flags(conn, season), key=lambda x: x.interest, reverse=True):
+    found = _candidate_leads(conn, season, as_of or date.today()) + _flags(conn, season)
+    for lead in sorted(found, key=lambda x: x.interest, reverse=True):
         head = merged.get(lead.subject)
         if head is None:
             merged[lead.subject] = lead
         else:
-            also = lead.headline.split(": ", 1)[-1]
+            also = lead.headline.removeprefix(f"{lead.subject}: ")
             merged[lead.subject] = replace(head, explore=f"{head.explore} Also: {also}.")
     return list(merged.values())
 

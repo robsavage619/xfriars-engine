@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from datetime import date, datetime
 from typing import TYPE_CHECKING
 
@@ -184,3 +185,73 @@ def test_mover_lead_is_about_change_not_standing(padres_db) -> None:
     assert "whiff rate percentile 81 to 40" in movers[0].headline
     assert "sprint speed" not in movers[0].headline
     assert 0.0 < movers[0].interest <= 1.0
+
+
+def _candidate(
+    conn,
+    cid: str,
+    subject: str,
+    facts: dict,
+    *,
+    score: float = 0.9,
+    status: str = "new",
+    day: int = 1,
+    headline: str = "",
+) -> None:
+    conn.execute(
+        "INSERT INTO stat_candidates (candidate_id, detector, subject, as_of, payload_kind, "
+        "facts_json, provenance_json, coverage_window, claim_scope, novelty_score, status, "
+        "ingested_at) VALUES (?, 'd', ?, ?, 'dataset', ?, '[]', 'w', 's', ?, ?, ?)",
+        [
+            cid,
+            subject,
+            date(2026, 6, day),
+            json.dumps({"headline": headline or cid, "title": subject, "facts": facts}),
+            score,
+            status,
+            datetime(2026, 6, day),
+        ],
+    )
+
+
+def test_scout_reads_open_current_season_candidates(padres_db) -> None:
+    _setup(padres_db)
+    star = {"padre_player_id": 1, "metric_year": 2026}
+    _candidate(padres_db, "old", "claim", star, day=1)
+    _candidate(padres_db, "current", "claim", star, day=2, score=0.99, headline="Star has 213")
+    _candidate(padres_db, "team", "SDP|race", {"season": 2026}, score=0.5)
+    # A moved-back figure revives the older row; the newer one is superseded.
+    _candidate(padres_db, "revived", "back", {}, day=1, score=0.4)
+    _candidate(padres_db, "undone", "back", {}, day=2, status="superseded")
+    # None of these may surface.
+    _candidate(padres_db, "was-open", "gone", {}, day=1)
+    _candidate(padres_db, "turned-down", "gone", {}, day=2, status="rejected")
+    _candidate(padres_db, "replaced", "x", {}, status="superseded")
+    _candidate(padres_db, "last-year", "y", {"season": 2025})
+    _candidate(padres_db, "injured-id", "z", {"player_id": 2})
+    _candidate(padres_db, "injured-key", "SDP|career_hr|000002|2026", {})
+    _candidate(padres_db, "injured-name", "w", {"lead_player": "Hurt, Guy"})
+    _candidate(padres_db, "departed", "v", {"player_name": "Gone Player"})
+
+    leads = scout(padres_db, 2026, as_of=date(2026, 6, 2))
+
+    top = leads[0]
+    assert (top.subject, top.kind, top.headline, top.interest) == (
+        "Down",
+        "engine",
+        "Star has 213",
+        0.99,
+    )
+    assert "candidate current" in top.explore
+    assert "pts wOBA vs expected" in top.explore  # the scout's own flag rides along
+    assert [x.headline for x in leads if x.kind == "engine"] == ["Star has 213", "team", "revived"]
+    assert {x.kind for x in leads} <= SCOUT_KINDS
+
+
+def test_scout_drops_claims_older_than_the_data(padres_db) -> None:
+    _setup(padres_db)
+    _candidate(padres_db, "stale", "SDP|race", {"season": 2026}, day=1)
+
+    leads = scout(padres_db, 2026, as_of=date(2026, 6, 20))
+
+    assert not [x for x in leads if x.kind == "engine"]
