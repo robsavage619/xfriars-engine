@@ -35,7 +35,7 @@ figures:
     kind: bar
     title: "EXAMPLE — replace with a real figure"
     caption: "Placeholder data. Delete this figure once you add your own."
-    source: "FanGraphs"
+    source: "Sample data, replace"
     x: [Tatis, Machado, Bogaerts, Cronenworth]
     y: [3.8, 3.1, 2.4, 1.6]
     highlight: Tatis

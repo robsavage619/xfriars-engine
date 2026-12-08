@@ -115,6 +115,13 @@
     <footer class="article-foot">
       {% if article.tags %}<div class="tags">{% for tag in article.tags %}<span>{{ tag }}</span>{% endfor %}</div>{% endif %}
       <p class="tag" style="margin-top:18px"><span class="friars">@xFriars</span> · San Diego Baseball Intelligence</p>
+      <p>Data: MLB Stats API, Baseball Savant (MLB Advanced Media), Baseball-Reference. Full credits:
+        <a href="https://github.com/robsavage619/xfriars/blob/main/CREDITS.md">github.com/robsavage619/xfriars</a>.
+        Not affiliated with or endorsed by MLB or the San Diego Padres.</p>
+      {% if 'Retrosheet' in body_html %}
+      <p>The information used here was obtained free of charge from and is copyrighted by Retrosheet.
+        Interested parties may contact Retrosheet at 20 Sunset Rd., Newark, DE 19711.</p>
+      {% endif %}
     </footer>
   </div>
 </body>

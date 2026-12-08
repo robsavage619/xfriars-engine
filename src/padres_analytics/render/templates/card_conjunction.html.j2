@@ -112,7 +112,7 @@ html, body { width: 540px; height: 675px; overflow: hidden; background: {{ paper
   <div class="chart-area" id="chart-area"></div>
 
   <div class="footer">
-    <span class="source">Source: {{ source }}{% if population_label %} · {{ population_label }}{% endif %}</span>
+    <span class="source">Source: {{ source }}{% if population_label %} · {{ population_label }}{% endif %}{% if photo %} · Headshot: MLB{% endif %}</span>
     <span class="tagline"><span style="color:{{ brown_dim }};font-weight:600">@xFriars</span></span>
   </div>
 </div>

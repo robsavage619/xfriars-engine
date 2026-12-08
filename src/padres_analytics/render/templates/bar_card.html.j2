@@ -150,7 +150,7 @@ html, body {
   <div class="chart-area" id="chart-area"></div>
 
   <div class="footer">
-    <span class="source">Source: {{ source }} · through {{ as_of }}</span>
+    <span class="source">Source: {{ source }} · through {{ as_of }}{% if bar_rows | selectattr('logo') | list %} · Team logos: MLB{% endif %}</span>
     <span class="tagline"><span style="color:{{ brown_dim }};font-weight:600">@xFriars</span></span>
   </div>
 

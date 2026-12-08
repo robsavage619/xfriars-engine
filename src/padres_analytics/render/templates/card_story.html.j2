@@ -110,7 +110,7 @@ html, body { width: 540px; height: 675px; overflow: hidden; background: {{ paper
   {% if narrative %}<div class="narrative">{{ narrative }}</div>{% endif %}
 
   <div class="footer">
-    <span class="source">Source: {{ source }}</span>
+    <span class="source">Source: {{ source }}{% if blocks | selectattr('photo') | list %} · Headshots: MLB{% endif %}</span>
     <span class="tagline"><span style="color:{{ brown_dim }};font-weight:600">@xFriars</span></span>
   </div>
 </div>

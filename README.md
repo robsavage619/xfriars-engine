@@ -251,17 +251,9 @@ Full index: [docs/README.md](docs/README.md).
 copyrighted by Retrosheet. Interested parties may contact Retrosheet at
 20 Sunset Rd., Newark, DE 19711.
 
-**MLB Stats API:** Used on an unofficial, non-commercial basis per
-[MLB's API usage policy](https://gdx.mlb.com/components/copyright.txt).
-Not affiliated with or endorsed by Major League Baseball.
-
-**Baseball Reference / Sports Reference:** Historical WAR sourced from
-[Baseball-Reference.com](https://www.baseball-reference.com). Non-commercial
-research and cross-validation only.
-
-**Baseball Savant / Statcast:** Statcast data from
-[baseballsavant.mlb.com](https://baseballsavant.mlb.com), made available by
-MLB Advanced Media.
+Data also comes from the MLB Stats API, Baseball Savant, Baseball-Reference and
+Spotrac. Player headshots and team logos are MLB's. [CREDITS.md](CREDITS.md)
+lists every source, method, font and library.
 
 None of these sources endorse this project. No data files are included in this
 repository.

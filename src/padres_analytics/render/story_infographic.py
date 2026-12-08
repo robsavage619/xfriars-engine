@@ -533,7 +533,9 @@ def compose(angle: StoryAngle) -> str:
 
     # footer
     c.line(_ML, y - 12, _W - _MR, y - 12, _HAIR)
-    c.text(_ML, y, f"SOURCE: {angle.source.upper()} · THROUGH {angle.as_of}", 8, _MUTED, ls=0.5)
+    images = " · HEADSHOT: MLB" if angle.headshot else ""
+    credit = f"SOURCE: {angle.source.upper()} · THROUGH {angle.as_of}{images}"
+    c.text(_ML, y, credit, 8, _MUTED, ls=0.5)
     handle = f'<tspan fill="{BROWN}" font-weight="700">@xFriars</tspan>'
     c.parts.append(
         f'<text x="{_W - _MR}" y="{y:.1f}" text-anchor="end" font-size="9" fill="{_MUTED}">'

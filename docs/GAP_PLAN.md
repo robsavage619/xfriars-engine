@@ -121,7 +121,24 @@ league training set. Add one only if the cards show the need.
 ABS challenges and swing path are real gaps too. They are new data sources and
 belong in a later phase.
 
-## Phase 7: a public site
+## Phase 7: better content from the Studio
+
+About two days, after phases 1 to 3.
+
+The Studio runs the pipeline. Little in the plan so far makes what comes out of
+it more interesting.
+
+| Piece | What it is | Done when |
+|---|---|---|
+| 7a. One ranked queue | The Desk and Triage rank from `stat_candidates` by surprise, relevance and reliability, and show why each lead ranks | The top lead names its three scores, and a shipped or rejected claim does not come back |
+| 7b. Richer prompts | Dive and draft prompts carry the league comparison, sample size, caveats, past posts on the same player and the one voice source from phase 3 | A draft prompt for any lead holds all of these with no hand copying |
+| 7c. Learn from rejections | Rejecting a draft asks for a reason, and `pad learn` reads it | A reason recorded in the Studio changes the next ranking |
+| 7d. Source line on every draft | Each draft shows the data sources and through date behind its numbers | A draft with no source cannot be approved |
+
+The check is the share of queued leads that get shipped. Nothing measures it
+today.
+
+## Phase 8: a public site
 
 A static site in its own repo and on its own domain. It reads JSON the engine
 exports and never computes a stat.
@@ -175,9 +192,9 @@ None of this is legal advice, and a lawyer should review it before launch.
 - The brand name and its wordmark go to the lawyer together. The wordmark is
   bright gold, louder than the hairline gold the style guide allows.
 
-## Phase 8: one piece, two readers
+## Phase 9: one piece, two readers
 
-Sized with Phase 7, since most of it is what the Phase 7 site's pages hold.
+Sized with Phase 8, since most of it is what the Phase 8 site's pages hold.
 
 Every piece is written at three depths, and the reader stops where they like.
 A casual fan gets a plain verdict, one number and where it ranks. A curious fan
@@ -191,15 +208,30 @@ two-sentence gloss. `glossary.explain("ops", 0.612)` returns nothing.
 
 | Piece | What it is | Done when |
 |---|---|---|
-| 8a. Glossary coverage | A gloss for every metric a card can show | A test fails when a registry metric has no glossary entry. OPS has one |
-| 8b. Three depths in the export | The Phase 7 JSON exporter carries the verdict, the gloss and the proof for each card | A story page shows sample size and source without a second fetch |
-| 8c. Cutting room | A page of candidates the engine declined to post, with the reason for each, built from the `pad boring` reject reasons | The page lists the current rejects and regenerates on each run |
-| 8d. Percentile bars on player pages | The Phase 7 player pages show percentile bars from `statcast_batter_percentile_ranks` | Every player on the 40-man with data has bars |
+| 9a. Glossary coverage | A gloss for every metric a card can show | A test fails when a registry metric has no glossary entry. OPS has one |
+| 9b. Three depths in the export | The Phase 8 JSON exporter carries the verdict, the gloss and the proof for each card | A story page shows sample size and source without a second fetch |
+| 9c. Cutting room | A page of candidates the engine declined to post, with the reason for each, built from the `pad boring` reject reasons | The page lists the current rejects and regenerates on each run |
+| 9d. Percentile bars on player pages | The Phase 8 player pages show percentile bars from `statcast_batter_percentile_ranks` | Every player on the 40-man with data has bars |
 
 Nothing here has been tested on readers, because the account has no engagement
 data. The measure is how many readers go from the verdict to the proof, per
 post, once `post_metrics` has rows. Prior art for the cutting room page has not
 been searched.
+
+## Source credits
+
+[CREDITS.md](../CREDITS.md) is the full list. Cards print their data source, and
+cards with MLB headshots or logos say so. A new data source, image, font or
+method is added there in the same change.
+
+Still open:
+
+- The font and D3 and Plot license texts are not shipped beside the files. Their
+  licenses ask for that.
+- `BebasNeue-Regular.ttf` is a saved web page, not a font, and nothing renders
+  with it. Delete it.
+- The public site prints the data sources and the Retrosheet notice on every
+  page.
 
 ## Ideas checked and set aside
 
@@ -228,6 +260,7 @@ been searched.
 5. Phase 6
 6. Phase 7
 7. Phase 8
+8. Phase 9
 
 Phase 4 runs alongside. A flag that turns off headshots and team logos can be
 built at any point and does not depend on the data.
