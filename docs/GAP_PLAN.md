@@ -163,15 +163,17 @@ phase 6.
 None of this is legal advice, and a lawyer should review it before launch.
 
 - Team and player names appear in plain text only.
-- No player headshots and no team logos, on cards or on the site. Decided
-  2026-12-08. Today 11 source files, 3 card templates and 2 tests use them,
-  and `data/mlb_assets` caches them.
+- Player headshots and team logos stay on cards and the site for now. Decided
+  2026-12-08, reversing the same day's call to drop them. Both come from MLB's
+  image server and no license covers them, so this is an accepted risk. If a
+  takedown notice or a strike arrives, remove them everywhere the same day.
+  Today 11 source files, 3 card templates and 2 tests use them, and
+  `data/mlb_assets` caches them, so removal means a flag that turns both off.
 - No club wordmark, mascot or uniform imagery.
 - A plain statement that the site is not affiliated with the club or the
   league, and a domain without the team name.
 - The brand name and its wordmark go to the lawyer together. The wordmark is
   bright gold, louder than the hairline gold the style guide allows.
-- Cards rendered before this rule stay off the site.
 
 ## Phase 8: one piece, two readers
 
@@ -227,8 +229,8 @@ been searched.
 6. Phase 7
 7. Phase 8
 
-Phase 4 runs alongside. Removing headshots and team logos from the cards can
-happen at any point and does not depend on the data.
+Phase 4 runs alongside. A flag that turns off headshots and team logos can be
+built at any point and does not depend on the data.
 
 ## Open questions
 
