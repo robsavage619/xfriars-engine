@@ -7,6 +7,7 @@ import logging
 import sys
 from datetime import date
 from pathlib import Path
+from typing import TYPE_CHECKING
 from zoneinfo import ZoneInfo
 
 import typer
@@ -43,6 +44,9 @@ app.add_typer(learn_app, name="learn")
 study_app = typer.Typer(help="Deep-dive studies — decompose a finding into a frozen dossier.")
 app.add_typer(study_app, name="study")
 
+if TYPE_CHECKING:
+    import duckdb
+
 logger = logging.getLogger(__name__)
 
 _TZ = ZoneInfo("America/Los_Angeles")
@@ -57,6 +61,23 @@ def _la_today() -> date:
     from datetime import datetime
 
     return datetime.now(_TZ).date()
+
+
+def _default_season() -> int:
+    from padres_analytics.storage.coverage import default_season
+
+    return default_season(_la_today())
+
+
+def _require_fresh(conn: duckdb.DuckDBPyConnection, season: int) -> None:
+    """Exit with the gate code when the data is too old for a present-tense story."""
+    from padres_analytics.storage.coverage import StaleDataError, require_fresh
+
+    try:
+        require_fresh(conn, season, _la_today())
+    except StaleDataError as exc:
+        typer.echo(f"Error: {exc}", err=True)
+        raise typer.Exit(GATE) from exc
 
 
 # Detector modules that self-register on import. Loaded via importlib so the
@@ -538,7 +559,9 @@ def post(
 
 @ingest_app.command("leaders")
 def ingest_leaders_cmd(
-    season: int = typer.Option(0, "--season", help="Season year. Defaults to current year."),
+    season: int = typer.Option(
+        0, "--season", help="Season year. Defaults to the latest season started."
+    ),
     limit: int = typer.Option(25, "--limit", help="Leaders per stat type (1-100)."),
 ) -> None:
     """Fetch MLB leaderboards from the Stats API and store in mlb_leaders."""
@@ -546,7 +569,7 @@ def ingest_leaders_cmd(
     from padres_analytics.ingest.mlb_api import ingest_leaders
     from padres_analytics.storage.db import connect
 
-    ref_season = season or _la_today().year
+    ref_season = season or _default_season()
     typer.echo(f"Ingesting MLB leaders for season {ref_season} (limit={limit}) …")
 
     with connect() as conn:
@@ -564,7 +587,9 @@ def ingest_leaders_cmd(
 
 @ingest_app.command("gamebox")
 def ingest_gamebox_cmd(
-    season: int = typer.Option(0, "--season", help="Season year. Defaults to current year."),
+    season: int = typer.Option(
+        0, "--season", help="Season year. Defaults to the latest season started."
+    ),
 ) -> None:
     """Fetch the team's final-game scores and upsert them into game_box.
 
@@ -576,7 +601,7 @@ def ingest_gamebox_cmd(
     from padres_analytics.storage.db import connect
     from padres_analytics.storage.schemas import initialize
 
-    ref_season = season or _la_today().year
+    ref_season = season or _default_season()
     typer.echo(f"Ingesting game box scores for season {ref_season} …")
 
     with connect() as conn:
@@ -592,7 +617,9 @@ def ingest_gamebox_cmd(
 
 @ingest_app.command("schedule")
 def ingest_schedule_cmd(
-    season: int = typer.Option(0, "--season", help="Season year. Defaults to current year."),
+    season: int = typer.Option(
+        0, "--season", help="Season year. Defaults to the latest season started."
+    ),
 ) -> None:
     """Fetch every league game's venue and score into game_schedule.
 
@@ -605,7 +632,7 @@ def ingest_schedule_cmd(
     from padres_analytics.storage.db import connect
     from padres_analytics.storage.schemas import initialize
 
-    ref_season = season or _la_today().year
+    ref_season = season or _default_season()
     typer.echo(f"Ingesting league schedule + venues for season {ref_season} …")
 
     with connect() as conn:
@@ -621,14 +648,16 @@ def ingest_schedule_cmd(
 
 @ingest_app.command("park-factors")
 def park_factors_cmd(
-    season: int = typer.Option(0, "--season", help="Season year. Defaults to current year."),
+    season: int = typer.Option(
+        0, "--season", help="Season year. Defaults to the latest season started."
+    ),
 ) -> None:
     """Show each park's run environment, shrunk toward neutral."""
     configure_logging()
     from padres_analytics.detect.park import compute_park_factors
     from padres_analytics.storage.db import connect
 
-    ref_season = season or _la_today().year
+    ref_season = season or _default_season()
     with connect(read_only=True) as conn:
         factors = compute_park_factors(conn, ref_season)
 
@@ -653,7 +682,9 @@ def park_factors_cmd(
 
 @ingest_app.command("statcast")
 def ingest_statcast_cmd(
-    season: int = typer.Option(0, "--season", help="Season year. Defaults to current year."),
+    season: int = typer.Option(
+        0, "--season", help="Season year. Defaults to the latest season started."
+    ),
 ) -> None:
     """Fetch Statcast data from Baseball Savant and store in padres.db.
 
@@ -666,7 +697,7 @@ def ingest_statcast_cmd(
     from padres_analytics.storage.db import connect
     from padres_analytics.storage.schemas import initialize
 
-    ref_season = season or _la_today().year
+    ref_season = season or _default_season()
     typer.echo(f"Ingesting Statcast data for season {ref_season} from Baseball Savant …")
 
     with connect() as conn:
@@ -685,7 +716,9 @@ def ingest_statcast_cmd(
 @ingest_app.command("batted-balls")
 def ingest_batted_balls_cmd(
     player: int = typer.Option(..., "--player", help="MLBAM batter id."),
-    season: int = typer.Option(0, "--season", help="Season year. Defaults to current year."),
+    season: int = typer.Option(
+        0, "--season", help="Season year. Defaults to the latest season started."
+    ),
 ) -> None:
     """Fetch one hitter's event-level batted balls (hc_x/hc_y) for spray charts."""
     configure_logging()
@@ -693,7 +726,7 @@ def ingest_batted_balls_cmd(
     from padres_analytics.storage.db import connect
     from padres_analytics.storage.schemas import initialize
 
-    ref_season = season or _la_today().year
+    ref_season = season or _default_season()
     typer.echo(f"Ingesting batted balls for player {player}, season {ref_season} …")
 
     with connect() as conn:
@@ -710,7 +743,9 @@ def ingest_batted_balls_cmd(
 @ingest_app.command("batter-pitches")
 def ingest_batter_pitches_cmd(
     player: int = typer.Option(..., "--player", help="MLBAM batter id."),
-    season: int = typer.Option(0, "--season", help="Season year. Defaults to current year."),
+    season: int = typer.Option(
+        0, "--season", help="Season year. Defaults to the latest season started."
+    ),
 ) -> None:
     """Fetch every pitch a hitter faced (run value, attack zone, bat tracking)."""
     configure_logging()
@@ -718,7 +753,7 @@ def ingest_batter_pitches_cmd(
     from padres_analytics.storage.db import connect
     from padres_analytics.storage.schemas import initialize
 
-    ref_season = season or _la_today().year
+    ref_season = season or _default_season()
     typer.echo(f"Ingesting faced pitches for batter {player}, season {ref_season} …")
 
     with connect() as conn:
@@ -735,7 +770,9 @@ def ingest_batter_pitches_cmd(
 @ingest_app.command("pitches")
 def ingest_pitches_cmd(
     player: int = typer.Option(..., "--player", help="MLBAM pitcher id."),
-    season: int = typer.Option(0, "--season", help="Season year. Defaults to current year."),
+    season: int = typer.Option(
+        0, "--season", help="Season year. Defaults to the latest season started."
+    ),
 ) -> None:
     """Fetch one pitcher's event-level pitches (movement/location) for arsenal cards."""
     configure_logging()
@@ -743,7 +780,7 @@ def ingest_pitches_cmd(
     from padres_analytics.storage.db import connect
     from padres_analytics.storage.schemas import initialize
 
-    ref_season = season or _la_today().year
+    ref_season = season or _default_season()
     typer.echo(f"Ingesting pitches for pitcher {player}, season {ref_season} …")
 
     with connect() as conn:
@@ -759,7 +796,9 @@ def ingest_pitches_cmd(
 
 @ingest_app.command("all-events")
 def ingest_all_events_cmd(
-    season: int = typer.Option(0, "--season", help="Season year. Defaults to current year."),
+    season: int = typer.Option(
+        0, "--season", help="Season year. Defaults to the latest season started."
+    ),
 ) -> None:
     """Ingest event-level data for the whole active roster (batted balls + pitches)."""
     configure_logging()
@@ -767,7 +806,7 @@ def ingest_all_events_cmd(
     from padres_analytics.storage.db import connect
     from padres_analytics.storage.schemas import initialize
 
-    ref_season = season or _la_today().year
+    ref_season = season or _default_season()
     typer.echo(f"Ingesting roster-wide events for season {ref_season} …")
 
     with connect() as conn:
@@ -823,7 +862,9 @@ def metrics_record_cmd(
 
 @predictions_app.command("log")
 def predictions_log_cmd(
-    season: int = typer.Option(0, "--season", help="Season year. Defaults to current year."),
+    season: int = typer.Option(
+        0, "--season", help="Season year. Defaults to the latest season started."
+    ),
     horizon: int = typer.Option(30, "--horizon", help="Days until a call comes due."),
 ) -> None:
     """Log today's falsifiable luck calls as open, dated predictions."""
@@ -832,8 +873,9 @@ def predictions_log_cmd(
     from padres_analytics.predict import log_predictions
     from padres_analytics.storage.db import connect
 
-    ref_season = season or _la_today().year
+    ref_season = season or _default_season()
     with connect() as conn:
+        _require_fresh(conn, ref_season)
         angles = discover(conn, ref_season, as_of=_la_today())
         n = log_predictions(conn, angles, ref_season, as_of=_la_today(), horizon_days=horizon)
     typer.echo(f"Logged {n} prediction(s), due in {horizon} days.")
@@ -896,7 +938,9 @@ def predictions_scorecard_cmd() -> None:
 
 @ingest_app.command("league-windows")
 def ingest_league_windows_cmd(
-    season: int = typer.Option(0, "--season", help="Season year. Defaults to current year."),
+    season: int = typer.Option(
+        0, "--season", help="Season year. Defaults to the latest season started."
+    ),
     days: int = typer.Option(25, "--days", help="Length of each calendar window in days."),
 ) -> None:
     """Ingest the non-team league cohort for two calendar windows (league-control control)."""
@@ -905,7 +949,7 @@ def ingest_league_windows_cmd(
     from padres_analytics.storage.db import connect
     from padres_analytics.storage.schemas import initialize
 
-    ref_season = season or _la_today().year
+    ref_season = season or _default_season()
     as_of = _la_today()
     typer.echo(f"Ingesting league windows ({days}d) ending {as_of}, season {ref_season} …")
 
@@ -923,7 +967,9 @@ def ingest_league_windows_cmd(
 @app.command()
 def spray(
     player: int = typer.Option(..., "--player", help="MLBAM batter id."),
-    season: int = typer.Option(0, "--season", help="Season year. Defaults to current year."),
+    season: int = typer.Option(
+        0, "--season", help="Season year. Defaults to the latest season started."
+    ),
     vs_hand: str = typer.Option("", "--vs", help="Filter pitcher hand: R or L (blank = all)."),
 ) -> None:
     """Render a spray-chart card from stored batted balls to the cards dir."""
@@ -933,7 +979,7 @@ def spray(
     from padres_analytics.render.cards import render as render_card
     from padres_analytics.storage.db import connect
 
-    ref_season = season or _la_today().year
+    ref_season = season or _default_season()
     hand = vs_hand.upper() or None
 
     with connect(read_only=True) as conn:
@@ -960,7 +1006,9 @@ def spray(
 @app.command()
 def hotcold(
     player: int = typer.Option(..., "--player", help="MLBAM batter id."),
-    season: int = typer.Option(0, "--season", help="Season year. Defaults to current year."),
+    season: int = typer.Option(
+        0, "--season", help="Season year. Defaults to the latest season started."
+    ),
 ) -> None:
     """Render a hot/cold zone card (xwOBA on contact by zone) from stored batted balls."""
     configure_logging()
@@ -969,7 +1017,7 @@ def hotcold(
     from padres_analytics.render.cards import render as render_card
     from padres_analytics.storage.db import connect
 
-    ref_season = season or _la_today().year
+    ref_season = season or _default_season()
     with connect(read_only=True) as conn:
         dataset = build_hot_cold(conn, player, ref_season)
 
@@ -994,7 +1042,9 @@ def hotcold(
 @app.command()
 def rolling(
     player: int = typer.Option(..., "--player", help="MLBAM batter id."),
-    season: int = typer.Option(0, "--season", help="Season year. Defaults to current year."),
+    season: int = typer.Option(
+        0, "--season", help="Season year. Defaults to the latest season started."
+    ),
 ) -> None:
     """Render a rolling-xwOBA (form) card from stored batted balls."""
     configure_logging()
@@ -1003,7 +1053,7 @@ def rolling(
     from padres_analytics.render.cards import render as render_card
     from padres_analytics.storage.db import connect
 
-    ref_season = season or _la_today().year
+    ref_season = season or _default_season()
     with connect(read_only=True) as conn:
         dataset = build_rolling(conn, player, ref_season)
 
@@ -1026,7 +1076,9 @@ def rolling(
 @app.command()
 def swingtake(
     player: int = typer.Option(..., "--player", help="MLBAM batter id."),
-    season: int = typer.Option(0, "--season", help="Season year. Defaults to current year."),
+    season: int = typer.Option(
+        0, "--season", help="Season year. Defaults to the latest season started."
+    ),
 ) -> None:
     """Render a swing/take run-value card from stored faced pitches."""
     configure_logging()
@@ -1035,7 +1087,7 @@ def swingtake(
     from padres_analytics.render.cards import render as render_card
     from padres_analytics.storage.db import connect
 
-    ref_season = season or _la_today().year
+    ref_season = season or _default_season()
     with connect(read_only=True) as conn:
         dataset = build_swing_take(conn, player, ref_season)
 
@@ -1060,7 +1112,9 @@ def swingtake(
 @app.command()
 def batspeed(
     player: int = typer.Option(..., "--player", help="MLBAM batter id."),
-    season: int = typer.Option(0, "--season", help="Season year. Defaults to current year."),
+    season: int = typer.Option(
+        0, "--season", help="Season year. Defaults to the latest season started."
+    ),
 ) -> None:
     """Render a bat-speed (bat-tracking) distribution card from stored faced pitches."""
     configure_logging()
@@ -1069,7 +1123,7 @@ def batspeed(
     from padres_analytics.render.cards import render as render_card
     from padres_analytics.storage.db import connect
 
-    ref_season = season or _la_today().year
+    ref_season = season or _default_season()
     with connect(read_only=True) as conn:
         dataset = build_bat_speed(conn, player, ref_season)
 
@@ -1094,7 +1148,9 @@ def batspeed(
 def spatial_card_cmd(
     card: str = typer.Option(..., "--card", help="Spatial card name, e.g. spray, arsenal, zone."),
     player: int = typer.Option(..., "--player", help="MLBAM player id."),
-    season: int = typer.Option(0, "--season", help="Season year. Defaults to current year."),
+    season: int = typer.Option(
+        0, "--season", help="Season year. Defaults to the latest season started."
+    ),
 ) -> None:
     """Emit a spatial card as a stat candidate so the draft pipeline can post it."""
     configure_logging()
@@ -1108,7 +1164,7 @@ def spatial_card_cmd(
         )
         raise typer.Exit(ERR)
 
-    ref_season = season or _la_today().year
+    ref_season = season or _default_season()
     with connect() as conn:
         candidate = emit_spatial_candidate(conn, card, player, ref_season)
         if candidate is None:
@@ -1164,7 +1220,9 @@ def spatial_suggest_cmd(
 @app.command()
 def story(
     kind: str = typer.Option("funk", "--kind", help="Story type. Currently: funk."),
-    season: int = typer.Option(0, "--season", help="Season year. Defaults to current year."),
+    season: int = typer.Option(
+        0, "--season", help="Season year. Defaults to the latest season started."
+    ),
 ) -> None:
     """Render a composed story-card infographic (e.g. the current funk)."""
     configure_logging()
@@ -1173,13 +1231,14 @@ def story(
     from padres_analytics.render.cards import render as render_card
     from padres_analytics.storage.db import connect
 
-    ref_season = season or _la_today().year
+    ref_season = season or _default_season()
     builders = {"funk": build_funk_story}
     if kind not in builders:
         typer.echo(f"Unknown story {kind!r}. Available: {', '.join(builders)}", err=True)
         raise typer.Exit(ERR)
 
     with connect(read_only=True) as conn:
+        _require_fresh(conn, ref_season)
         card = builders[kind](conn, ref_season)
 
     if card is None:
@@ -1201,7 +1260,9 @@ def story(
 
 @app.command("discover")
 def discover_cmd(
-    season: int = typer.Option(0, "--season", help="Season year. Defaults to current year."),
+    season: int = typer.Option(
+        0, "--season", help="Season year. Defaults to the latest season started."
+    ),
 ) -> None:
     """Scan every lens and print the defensible story angles, strongest first.
 
@@ -1212,8 +1273,9 @@ def discover_cmd(
     from padres_analytics.detect.angles import discover
     from padres_analytics.storage.db import connect
 
-    ref_season = season or _la_today().year
+    ref_season = season or _default_season()
     with connect(read_only=True) as conn:
+        _require_fresh(conn, ref_season)
         angles = discover(conn, ref_season)
 
     if not angles:
@@ -1232,7 +1294,9 @@ def discover_cmd(
 
 @app.command("daily")
 def daily_cmd(
-    season: int = typer.Option(0, "--season", help="Season year. Defaults to current year."),
+    season: int = typer.Option(
+        0, "--season", help="Season year. Defaults to the latest season started."
+    ),
 ) -> None:
     """The daily briefing — grade due calls, find today's story, render + caption + queue it.
 
@@ -1245,9 +1309,10 @@ def daily_cmd(
     from padres_analytics.storage.db import connect
     from padres_analytics.storage.schemas import initialize
 
-    yr = season or _la_today().year
+    yr = season or _default_season()
     with connect() as conn:
         initialize(conn)
+        _require_fresh(conn, yr)
         b = run_briefing(conn, yr, as_of=_la_today(), out_dir=CARDS_DIR)
 
     g = b.graded
@@ -1278,7 +1343,9 @@ def daily_cmd(
 
 @app.command("sync")
 def sync_cmd(
-    season: int = typer.Option(0, "--season", help="Season year. Defaults to current year."),
+    season: int = typer.Option(
+        0, "--season", help="Season year. Defaults to the latest season started."
+    ),
 ) -> None:
     """Refresh the DB — roster (w/ status), standings, Statcast, seasons, game logs.
 
@@ -1290,7 +1357,7 @@ def sync_cmd(
     from padres_analytics.storage.db import connect
     from padres_analytics.storage.schemas import initialize
 
-    yr = season or _la_today().year
+    yr = season or _default_season()
     with connect() as conn:
         initialize(conn)
         results = run_sync(conn, yr)
@@ -1308,7 +1375,9 @@ def sync_cmd(
 
 @app.command("scout")
 def scout_cmd(
-    season: int = typer.Option(0, "--season", help="Season year. Defaults to current year."),
+    season: int = typer.Option(
+        0, "--season", help="Season year. Defaults to the latest season started."
+    ),
     out: str = typer.Option("data/leads.md", "--out", help="Where to write the leads digest."),
 ) -> None:
     """Scout for leads — a broad, ranked digest of what's worth exploring (not finished stories)."""
@@ -1320,7 +1389,7 @@ def scout_cmd(
     from padres_analytics.storage.db import connect
     from padres_analytics.storage.schemas import initialize
 
-    ref_season = season or _la_today().year
+    ref_season = season or _default_season()
     today = _la_today()
     with connect() as conn:
         initialize(conn)
@@ -1337,7 +1406,9 @@ def scout_cmd(
 
 @app.command("story")
 def story_infographic_cmd(
-    season: int = typer.Option(0, "--season", help="Season year. Defaults to current year."),
+    season: int = typer.Option(
+        0, "--season", help="Season year. Defaults to the latest season started."
+    ),
     angle: str = typer.Option(
         "", "--angle", help="Force an angle key (team_luck, player_luck, ...). Default: strongest."
     ),
@@ -1354,8 +1425,9 @@ def story_infographic_cmd(
     from padres_analytics.render.story_infographic import card_stem, render_angle
     from padres_analytics.storage.db import connect
 
-    ref_season = season or _la_today().year
+    ref_season = season or _default_season()
     with connect(read_only=True) as conn:
+        _require_fresh(conn, ref_season)
         angles = discover(conn, ref_season)
 
         if angle:
@@ -1586,7 +1658,9 @@ def live_card_cmd(
 @app.command()
 def hr_spray(
     player: int = typer.Option(..., "--player", help="MLBAM batter id."),
-    season: int = typer.Option(0, "--season", help="Season year. Defaults to current year."),
+    season: int = typer.Option(
+        0, "--season", help="Season year. Defaults to the latest season started."
+    ),
 ) -> None:
     """Render a home-run spray card (landing spots + true distance) from stored events."""
     configure_logging()
@@ -1595,7 +1669,7 @@ def hr_spray(
     from padres_analytics.render.cards import render as render_card
     from padres_analytics.storage.db import connect
 
-    ref_season = season or _la_today().year
+    ref_season = season or _default_season()
     with connect(read_only=True) as conn:
         dataset = build_hr_spray(conn, player, ref_season)
 
@@ -1619,7 +1693,9 @@ def hr_spray(
 @app.command()
 def launch(
     player: int = typer.Option(..., "--player", help="MLBAM batter id."),
-    season: int = typer.Option(0, "--season", help="Season year. Defaults to current year."),
+    season: int = typer.Option(
+        0, "--season", help="Season year. Defaults to the latest season started."
+    ),
 ) -> None:
     """Render a launch-angle / exit-velo card from stored batted balls."""
     configure_logging()
@@ -1628,7 +1704,7 @@ def launch(
     from padres_analytics.render.cards import render as render_card
     from padres_analytics.storage.db import connect
 
-    ref_season = season or _la_today().year
+    ref_season = season or _default_season()
     with connect(read_only=True) as conn:
         dataset = build_launch(conn, player, ref_season)
 
@@ -1652,7 +1728,9 @@ def launch(
 @app.command()
 def arsenal(
     player: int = typer.Option(..., "--player", help="MLBAM pitcher id."),
-    season: int = typer.Option(0, "--season", help="Season year. Defaults to current year."),
+    season: int = typer.Option(
+        0, "--season", help="Season year. Defaults to the latest season started."
+    ),
 ) -> None:
     """Render a pitch-movement (arsenal) card from stored pitches."""
     configure_logging()
@@ -1661,7 +1739,7 @@ def arsenal(
     from padres_analytics.render.cards import render as render_card
     from padres_analytics.storage.db import connect
 
-    ref_season = season or _la_today().year
+    ref_season = season or _default_season()
     with connect(read_only=True) as conn:
         dataset = build_arsenal(conn, player, ref_season)
 
@@ -1685,7 +1763,9 @@ def arsenal(
 @app.command()
 def zone(
     player: int = typer.Option(..., "--player", help="MLBAM pitcher id."),
-    season: int = typer.Option(0, "--season", help="Season year. Defaults to current year."),
+    season: int = typer.Option(
+        0, "--season", help="Season year. Defaults to the latest season started."
+    ),
     pitch: str = typer.Option("", "--pitch", help="Restrict to one pitch type, e.g. SL."),
 ) -> None:
     """Render a pitch-location density (zone) card from stored pitches."""
@@ -1695,7 +1775,7 @@ def zone(
     from padres_analytics.render.cards import render as render_card
     from padres_analytics.storage.db import connect
 
-    ref_season = season or _la_today().year
+    ref_season = season or _default_season()
     pt = pitch.upper() or None
 
     with connect(read_only=True) as conn:
@@ -1722,7 +1802,9 @@ def zone(
 @app.command()
 def release(
     player: int = typer.Option(..., "--player", help="MLBAM pitcher id."),
-    season: int = typer.Option(0, "--season", help="Season year. Defaults to current year."),
+    season: int = typer.Option(
+        0, "--season", help="Season year. Defaults to the latest season started."
+    ),
 ) -> None:
     """Render a release-point card from stored pitches."""
     configure_logging()
@@ -1731,7 +1813,7 @@ def release(
     from padres_analytics.render.cards import render as render_card
     from padres_analytics.storage.db import connect
 
-    ref_season = season or _la_today().year
+    ref_season = season or _default_season()
     with connect(read_only=True) as conn:
         dataset = build_release(conn, player, ref_season)
 
@@ -1757,7 +1839,9 @@ def release(
 
 @ingest_app.command("standings")
 def ingest_standings_cmd(
-    season: int = typer.Option(0, "--season", help="Season year. Defaults to current year."),
+    season: int = typer.Option(
+        0, "--season", help="Season year. Defaults to the latest season started."
+    ),
 ) -> None:
     """Fetch live MLB standings from the Stats API into main.standings.
 
@@ -1768,7 +1852,7 @@ def ingest_standings_cmd(
     from padres_analytics.ingest.mlb_api import ingest_standings
     from padres_analytics.storage.db import connect
 
-    ref_season = season or _la_today().year
+    ref_season = season or _default_season()
     typer.echo(f"Ingesting MLB standings for season {ref_season} …")
 
     with connect() as conn:
@@ -1798,7 +1882,7 @@ def ingest_history_cmd(
     from padres_analytics.ingest.mlb_api import ingest_pitcher_seasons, ingest_player_seasons
     from padres_analytics.storage.db import connect
 
-    ref_end = end or _la_today().year
+    ref_end = end or _default_season()
     typer.echo(f"Ingesting Padres player-season history {start}-{ref_end} …")
 
     with connect() as conn:
@@ -1817,14 +1901,16 @@ def ingest_history_cmd(
 
 @ingest_app.command("milb")
 def ingest_milb_cmd(
-    season: int = typer.Option(0, "--season", help="Season year. Defaults to current year."),
+    season: int = typer.Option(
+        0, "--season", help="Season year. Defaults to the latest season started."
+    ),
 ) -> None:
     """Ingest real minor-league hitting across the Padres' affiliates (farm/prospect watch)."""
     configure_logging()
     from padres_analytics.ingest.mlb_api import ingest_milb
     from padres_analytics.storage.db import connect
 
-    ref_season = season or _la_today().year
+    ref_season = season or _default_season()
     typer.echo(f"Ingesting Padres MiLB stats for {ref_season} …")
     with connect() as conn:
         try:
@@ -1840,14 +1926,16 @@ def ingest_milb_cmd(
 
 @ingest_app.command("gamelogs")
 def ingest_gamelogs_cmd(
-    season: int = typer.Option(0, "--season", help="Season year. Defaults to current year."),
+    season: int = typer.Option(
+        0, "--season", help="Season year. Defaults to the latest season started."
+    ),
 ) -> None:
     """Ingest current-season per-game hitting logs (powers active-streak gems)."""
     configure_logging()
     from padres_analytics.ingest.mlb_api import ingest_game_logs
     from padres_analytics.storage.db import connect
 
-    ref_season = season or _la_today().year
+    ref_season = season or _default_season()
     typer.echo(f"Ingesting Padres game logs for {ref_season} …")
     with connect() as conn:
         try:
@@ -1863,7 +1951,9 @@ def ingest_gamelogs_cmd(
 
 @ingest_app.command("roster")
 def ingest_roster_cmd(
-    season: int = typer.Option(0, "--season", help="Season year. Defaults to current year."),
+    season: int = typer.Option(
+        0, "--season", help="Season year. Defaults to the latest season started."
+    ),
     roster_type: str = typer.Option("40Man", "--type", help="Roster type (40Man, active, …)."),
 ) -> None:
     """Fetch the live Padres roster into main.team_rosters.
@@ -1875,7 +1965,7 @@ def ingest_roster_cmd(
     from padres_analytics.ingest.mlb_api import ingest_roster
     from padres_analytics.storage.db import connect
 
-    ref_season = season or _la_today().year
+    ref_season = season or _default_season()
     typer.echo(f"Ingesting Padres {roster_type} roster for season {ref_season} …")
 
     with connect() as conn:
@@ -2772,7 +2862,7 @@ def ingest_league_events_cmd(
     from padres_analytics.storage.db import connect
     from padres_analytics.storage.schemas import initialize
 
-    ref_season = season or _la_today().year
+    ref_season = season or _default_season()
     cutoff = None if force else (date.fromisoformat(fresh_through) if fresh_through else None)
 
     groups = list(LEAGUE_GROUPS) if group == "all" else [group]
@@ -2828,7 +2918,7 @@ def ingest_league_seasons_cmd(
     from padres_analytics.storage.db import connect
     from padres_analytics.storage.schemas import initialize
 
-    ref_end = end or _la_today().year
+    ref_end = end or _default_season()
     typer.echo(f"League player seasons: {start}-{ref_end}, {delay}s between teams …")
 
     with connect() as conn:

@@ -969,7 +969,9 @@ def land_result(body: PastedResult) -> dict[str, Any]:
 def _current_year() -> int:
     import datetime as _dt
 
-    return _dt.datetime.now(_dt.UTC).astimezone().year
+    from padres_analytics.storage.coverage import default_season
+
+    return default_season(_dt.datetime.now(_dt.UTC).astimezone().date())
 
 
 def _start_job(job: str, worker_for: Callable[[int], chains.Worker], season: int) -> dict[str, Any]:
@@ -1037,7 +1039,7 @@ def action_scout(season: int = 0) -> dict[str, Any]:
     from padres_analytics.detect.leads import scout
 
     today = _dt.datetime.now(_dt.UTC).astimezone().date()
-    yr = season or today.year
+    yr = season or _current_year()
     conn = _rw()
     try:
         leads = scout(conn, yr, as_of=today)

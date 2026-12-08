@@ -201,7 +201,7 @@ def test_park_capability_backs_once_the_schedule_is_ingested(
     current = padres_db.execute("SELECT MAX(year) FROM statcast_batting_expected").fetchone()
     season = int(current[0]) if current and current[0] else 2026
     _games(padres_db, _PADRES, home_runs=7, road_runs=10, season=season)
-    ok, _ = can_support(audit(padres_db), PARK_NEUTRAL)
+    ok, _ = can_support(audit(padres_db, date(season, 6, 2)), PARK_NEUTRAL)
     assert ok
 
 

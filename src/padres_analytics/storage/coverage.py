@@ -20,9 +20,24 @@ Read-only: nothing here mutates the database.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime, timedelta
 
 import duckdb
+
+from padres_analytics.config import PADRES_TEAM_ID
+
+# Days a table may trail before it counts as stale. Longer than the All-Star break.
+STALE_AFTER = timedelta(days=5)
+
+
+class StaleDataError(RuntimeError):
+    """The stored data is too old to support a present-tense story."""
+
+
+def default_season(today: date) -> int:
+    """The season a command means when none is given: last year until late March."""
+    return today.year if (today.month, today.day) >= (3, 20) else today.year - 1
+
 
 # Analytical capabilities a claim can require. The gate is keyed on these.
 CAREER_BASELINE = "career-baseline"  # multi-season aggregate comparison
@@ -87,6 +102,33 @@ CONTRACT: tuple[DomainSpec, ...] = (
         needs_baseline=True,
         min_players=100,
         supports=(APPROACH_STATE, SWING_PATH_STATE),
+    ),
+    DomainSpec(
+        "Team results",
+        "game_box",
+        "game",
+        needs_current=True,
+        needs_baseline=False,
+        min_players=0,
+        supports=(),
+    ),
+    DomainSpec(
+        "Season pitching",
+        "player_season_pitching",
+        "season-agg",
+        needs_current=True,
+        needs_baseline=False,
+        min_players=10,
+        supports=(),
+    ),
+    DomainSpec(
+        "Pitch-level (pitcher)",
+        "statcast_pitches",
+        "pitch",
+        needs_current=True,
+        needs_baseline=False,
+        min_players=10,
+        supports=(),
     ),
     DomainSpec(
         "Game batting",
@@ -185,7 +227,42 @@ def _current_season(conn: duckdb.DuckDBPyConnection) -> int:
     return best or date.today().year
 
 
-def _inspect(conn: duckdb.DuckDBPyConnection, spec: DomainSpec, current: int) -> CoverageReport:
+def expected_through(conn: duckdb.DuckDBPyConnection, season: int, today: date) -> date:
+    """The date current data should reach.
+
+    Today while the season runs. Once every game of the season is stored, its
+    final game, so a finished season does not read as stale all winter.
+    """
+    try:
+        played = conn.execute(
+            "SELECT wins + losses FROM standings WHERE season = ? AND team_id = ?",
+            [season, PADRES_TEAM_ID],
+        ).fetchone()
+        stored = conn.execute(
+            "SELECT COUNT(*), MAX(game_date) FROM game_box WHERE year(game_date) = ?",
+            [season],
+        ).fetchone()
+    except duckdb.Error:
+        return today
+    # 160, not 162: a cancelled game must not leave a finished season stale.
+    if played and stored and played[0] >= 160 and stored[0] >= played[0]:
+        return stored[1]
+    return today
+
+
+def _as_of(conn: duckdb.DuckDBPyConnection, table: str, cols: list[str]) -> date | None:
+    """How far a table reaches: its last game, else when it was last pulled."""
+    for col in ("game_date", "ingested_at", "fetched_at"):
+        if col in cols:
+            row = conn.execute(f"SELECT MAX({col}) FROM {table}").fetchone()
+            value = row[0] if row else None
+            return value.date() if isinstance(value, datetime) else value
+    return None
+
+
+def _inspect(
+    conn: duckdb.DuckDBPyConnection, spec: DomainSpec, current: int, expected: date
+) -> CoverageReport:
     cols = _columns(conn, spec.table)
     if not cols:
         return CoverageReport(
@@ -227,6 +304,9 @@ def _inspect(conn: duckdb.DuckDBPyConnection, spec: DomainSpec, current: int) ->
     n_players = _count(conn, f"SELECT COUNT(DISTINCT {id_col}) FROM {spec.table}") if id_col else 0
 
     status, reason = _classify(spec, current, rows, seasons, n_players)
+    as_of = _as_of(conn, spec.table, cols)
+    if status != "EMPTY" and spec.needs_current and as_of and expected - as_of > STALE_AFTER:
+        status, reason = "STALE", f"data through {as_of}, expected {expected}"
     has_baseline = len(seasons) >= 2
     backed: list[str] = []
     blocked: list[str] = []
@@ -271,10 +351,28 @@ def _classify(
     return "OK", "current and adequately populated"
 
 
-def audit(conn: duckdb.DuckDBPyConnection) -> list[CoverageReport]:
+def audit(conn: duckdb.DuckDBPyConnection, today: date | None = None) -> list[CoverageReport]:
     """Inspect every contracted domain against the live database."""
     current = _current_season(conn)
-    return [_inspect(conn, spec, current) for spec in CONTRACT]
+    expected = expected_through(conn, current, today or date.today())
+    return [_inspect(conn, spec, current, expected) for spec in CONTRACT]
+
+
+def require_fresh(conn: duckdb.DuckDBPyConnection, season: int, today: date) -> None:
+    """Refuse present-tense work on stale data.
+
+    Past seasons pass: a look back is not a present-tense claim.
+
+    Raises:
+        StaleDataError: If the season has no data or a contracted domain is stale.
+    """
+    if season < default_season(today):
+        return
+    if season > _current_season(conn):
+        raise StaleDataError(f"No data for {season}. Run `pad sync`.")
+    stale = [f"{r.table} ({r.reason})" for r in audit(conn, today) if r.status == "STALE"]
+    if stale:
+        raise StaleDataError(f"Data is stale. Run `pad sync`. {'; '.join(stale)}")
 
 
 def can_support(reports: list[CoverageReport], capability: str) -> tuple[bool, str]:

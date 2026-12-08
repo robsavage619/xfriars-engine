@@ -107,7 +107,7 @@ class HypothesisScanDetector:
             logger.info("hypothesis: queue empty")
             return []
 
-        reports = audit(conn)
+        reports = audit(conn, as_of)
         out: list[StatCandidate] = []
         for spec in specs:
             try:

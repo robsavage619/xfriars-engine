@@ -51,6 +51,16 @@ def resolve_table(conn: duckdb.DuckDBPyConnection, name: str) -> str:
     return f"hist.{name}"
 
 
+def regular_season_sql(conn: duckdb.DuckDBPyConnection, table: str) -> str:
+    """Condition that keeps spring training and playoff rows out of season numbers.
+
+    Event tables hold every game type. Tables without the column hold only
+    regular-season rows.
+    """
+    cols = {str(r[1]).lower() for r in conn.execute(f"PRAGMA table_info('{table}')").fetchall()}
+    return "COALESCE(game_type, 'R') = 'R'" if "game_type" in cols else "TRUE"
+
+
 def max_year(conn: duckdb.DuckDBPyConnection, table: str) -> int | None:
     """Return the maximum season in a table, checking main. then hist.
 

@@ -14,7 +14,7 @@ from datetime import date, timedelta
 from typing import TYPE_CHECKING
 
 from padres_analytics.detect.hypothesis.spec import HypothesisSpec
-from padres_analytics.detect.sql import fmt_name, resolve_table
+from padres_analytics.detect.sql import fmt_name, regular_season_sql, resolve_table
 
 if TYPE_CHECKING:
     import duckdb
@@ -93,6 +93,7 @@ def fetch_window_rows(
         SELECT {id_col}, ANY_VALUE({name_col}), {agg}({spec.value_col})
         FROM {src}
         WHERE {date_col} BETWEEN ? AND ?
+          AND {regular_season_sql(conn, src)}
           AND {spec.value_col} IS NOT NULL {where}
         GROUP BY {id_col}
         HAVING COUNT(*) >= ?

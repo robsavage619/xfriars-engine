@@ -20,7 +20,7 @@ from typing import TYPE_CHECKING, Literal
 
 from padres_analytics.detect.registry import MetricSpec
 from padres_analytics.detect.splits import SplitSpec, render_predicate
-from padres_analytics.detect.sql import fmt_name, resolve_table
+from padres_analytics.detect.sql import fmt_name, regular_season_sql, resolve_table
 
 if TYPE_CHECKING:
     import duckdb
@@ -192,7 +192,7 @@ def fetch_agg_rows(
     floor = min_opportunities or max(10, metric.stabilization_n // 5)
     order = "DESC" if metric.direction == "higher" else "ASC"
 
-    where = [f"season = {int(year)}"]
+    where = [f"season = {int(year)}", regular_season_sql(conn, src)]
     if split is not None:
         where.append(render_predicate(split))
     where_sql = " AND ".join(where)

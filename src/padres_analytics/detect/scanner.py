@@ -756,7 +756,7 @@ def _scan_career_shifts(
     from padres_analytics.storage.coverage import CAREER_BASELINE, audit, can_support
 
     try:
-        supported, reason = can_support(audit(conn), CAREER_BASELINE)
+        supported, reason = can_support(audit(conn, as_of), CAREER_BASELINE)
     except Exception as exc:  # coverage machinery absent (fixtures) — don't block
         logger.debug("scan: coverage check unavailable for career shifts: %s", exc)
         supported, reason = True, ""

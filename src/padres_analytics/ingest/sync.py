@@ -10,7 +10,11 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING, NamedTuple
 
+from padres_analytics.config import PADRES_TEAM_ID
+
 if TYPE_CHECKING:
+    from datetime import date
+
     import duckdb
 
 logger = logging.getLogger(__name__)
@@ -25,11 +29,12 @@ class StepResult(NamedTuple):
 
 
 def run_sync(conn: duckdb.DuckDBPyConnection, season: int) -> list[StepResult]:
-    """Refresh roster, standings, game box, Statcast, player seasons, and game logs.
+    """Refresh every table the engine reads, so they all reach the same date.
 
-    Order matters: seasons are pulled before game logs (logs read the season
-    hitter list). The roster pull carries IL status, which keeps the availability
-    filter accurate.
+    Order matters: seasons are pulled before game logs and events (both read the
+    season's player list), and team events before the league fill, which then
+    skips them. The roster pull carries IL status, which keeps the availability
+    filter accurate. The league fill is throttled and takes a long time.
 
     Args:
         conn: Write connection to padres.db (already initialized).
@@ -41,8 +46,11 @@ def run_sync(conn: duckdb.DuckDBPyConnection, season: int) -> list[StepResult]:
     from padres_analytics.ingest.mlb_api import (
         ingest_game_logs,
         ingest_gamebox,
+        ingest_league_player_seasons,
+        ingest_pitcher_seasons,
         ingest_player_seasons,
         ingest_roster,
+        ingest_schedule,
         ingest_standings,
     )
     from padres_analytics.ingest.statcast import ingest_statcast
@@ -51,16 +59,88 @@ def run_sync(conn: duckdb.DuckDBPyConnection, season: int) -> list[StepResult]:
         ("roster", lambda c: ingest_roster(c, season)),
         ("standings", lambda c: ingest_standings(c, season)),
         ("gamebox", lambda c: ingest_gamebox(c, season)),
+        ("schedule", lambda c: ingest_schedule(c, season)),
         ("statcast", lambda c: ingest_statcast(c, season)),
         ("player-seasons", lambda c: ingest_player_seasons(c, season - 6, season)),
+        ("pitcher-seasons", lambda c: ingest_pitcher_seasons(c, season - 6, season)),
+        (
+            "league-seasons",
+            lambda c: _checked(ingest_league_player_seasons(c, season, season)),
+        ),
         ("game-logs", lambda c: ingest_game_logs(c, season)),
+        ("league-windows", lambda c: _league_windows(c, season)),
+        ("team-events", lambda c: _team_events(c, season)),
+        ("league-events", lambda c: _league_events(c, season)),
     ]
     results: list[StepResult] = []
     for name, fn in steps:
         try:
             n = fn(conn)
-            results.append(StepResult(name, True, str(n) if isinstance(n, int) else "ok"))
+            detail = str(n) if isinstance(n, (int, str)) else "ok"
+            results.append(StepResult(name, True, detail))
         except Exception as exc:
             logger.warning("sync step %s failed: %s", name, exc)
             results.append(StepResult(name, False, str(exc)))
     return results
+
+
+def _last_game(conn: duckdb.DuckDBPyConnection, season: int) -> date:
+    row = conn.execute(
+        "SELECT MAX(game_date) FROM game_schedule WHERE season = ?", [season]
+    ).fetchone()
+    if not row or row[0] is None:
+        raise RuntimeError(f"no completed games stored for {season}")
+    return row[0]
+
+
+def _checked(tally: dict[str, int]) -> str:
+    """Turn a partial failure into a failed step."""
+    if tally["failed"]:
+        raise RuntimeError(f"{tally['failed']} failed: {tally}")
+    return str(tally["rows"])
+
+
+def _league_windows(conn: duckdb.DuckDBPyConnection, season: int) -> int:
+    from padres_analytics.ingest.mlb_api import ingest_league_windows
+
+    # Anchored to the last game: windows ending "today" are empty all winter.
+    return ingest_league_windows(conn, season, _last_game(conn, season))
+
+
+def _team_events(conn: duckdb.DuckDBPyConnection, season: int) -> str:
+    """Event data for everyone who played for the team, not just today's roster."""
+    from padres_analytics.ingest.statcast_events import (
+        ingest_batted_balls_for,
+        ingest_batter_pitches_for,
+        ingest_pitches_for,
+    )
+
+    def players(table: str, extra: str) -> list[tuple[int, str | None]]:
+        return conn.execute(
+            f"SELECT player_id, MAX(player_name) FROM {table} "
+            f"WHERE season = ? AND team_id = ? {extra} GROUP BY player_id",
+            [season, PADRES_TEAM_ID],
+        ).fetchall()
+
+    batters = players("player_season_batting", "AND ab > 0")
+    pitchers = players("player_season_pitching", "")
+    tallies = [
+        ingest_batted_balls_for(conn, season, batters),
+        ingest_batter_pitches_for(conn, season, batters),
+        ingest_pitches_for(conn, season, pitchers),
+    ]
+    rows = sum(sum(t.values()) for t in tallies)
+    empty = sorted({name for t in tallies for name, n in t.items() if not n})
+    return f"{rows} rows" + (f"; no data for {', '.join(empty)}" if empty else "")
+
+
+def _league_events(conn: duckdb.DuckDBPyConnection, season: int) -> str:
+    from padres_analytics.ingest.statcast_events import LEAGUE_GROUPS, ingest_league_events
+
+    last = _last_game(conn, season)
+    rows = failed = 0
+    for group in LEAGUE_GROUPS:
+        tally = ingest_league_events(conn, season, group, fresh_through=last)
+        rows += tally["rows"]
+        failed += tally["failed"]
+    return _checked({"rows": rows, "failed": failed})

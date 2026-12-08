@@ -119,6 +119,7 @@ def discovery_worker(season: int) -> Worker:
     def worker(reporter: JobReporter) -> None:
         from padres_analytics.config import CARDS_DIR
         from padres_analytics.daily import run_briefing
+        from padres_analytics.storage.coverage import require_fresh
         from padres_analytics.storage.db import attach_trades, connect
         from padres_analytics.storage.schemas import initialize
 
@@ -137,6 +138,7 @@ def discovery_worker(season: int) -> Worker:
             briefing_note = {"text": ""}
 
             def _briefing() -> str:
+                require_fresh(conn, season, ref_date)
                 briefing = run_briefing(conn, season, as_of=ref_date, out_dir=CARDS_DIR)
                 if briefing.story is None:
                     briefing_note["text"] = "No story cleared the significance gates."

@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+from datetime import date
+
 import duckdb
+import pytest
 
 from padres_analytics.storage.coverage import (
     APPROACH_TREND,
@@ -11,9 +14,12 @@ from padres_analytics.storage.coverage import (
     SWING_PATH_CHANGE,
     CoverageReport,
     DomainSpec,
+    StaleDataError,
     _classify,
     audit,
     can_support,
+    default_season,
+    require_fresh,
 )
 
 
@@ -91,3 +97,31 @@ def test_can_support_unknown_capability() -> None:
     ok, why = can_support([], SWING_PATH_CHANGE)
     assert ok is False
     assert "no domain" in why
+
+
+# ── staleness by date ────────────────────────────────────────────────────────
+
+
+def _season(wins: int, losses: int, games: int, last: date) -> duckdb.DuckDBPyConnection:
+    conn = duckdb.connect()
+    conn.execute("CREATE TABLE standings (season INT, team_id INT, wins INT, losses INT)")
+    conn.execute("INSERT INTO standings VALUES (2026, 135, ?, ?)", [wins, losses])
+    conn.execute("CREATE TABLE game_box (game_date DATE)")
+    conn.executemany("INSERT INTO game_box VALUES (?)", [[last]] * games)
+    return conn
+
+
+def test_a_finished_season_is_not_stale_in_winter() -> None:
+    conn = _season(91, 71, 162, date(2026, 9, 27))
+    require_fresh(conn, 2026, date(2027, 1, 1))
+
+
+def test_a_season_that_stopped_syncing_is_stale() -> None:
+    conn = _season(50, 48, 98, date(2026, 7, 18))
+    with pytest.raises(StaleDataError):
+        require_fresh(conn, 2026, date(2026, 12, 8))
+
+
+def test_default_season_rolls_over_at_opening_day() -> None:
+    assert default_season(date(2027, 1, 1)) == 2026
+    assert default_season(date(2027, 4, 1)) == 2027

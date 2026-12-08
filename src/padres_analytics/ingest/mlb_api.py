@@ -1270,6 +1270,9 @@ def ingest_league_windows(
                 except MlbApiError as exc:
                     logger.error("league_windows %s failed: %s", label, exc)
                     continue
+                if not rows:  # an off-season window must not wipe the stored cohort
+                    logger.warning("league_windows %s: no rows, keeping stored data", label)
+                    continue
                 conn.execute(
                     "DELETE FROM league_window_batting WHERE season = ? AND window_label = ?",
                     [season, label],
