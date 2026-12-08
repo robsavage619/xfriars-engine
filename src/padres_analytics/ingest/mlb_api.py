@@ -366,6 +366,47 @@ class MlbStatsClient:
         logger.info("game_scores: team=%d season=%s -> %d finals", team_id, season, len(games))
         return games
 
+    def transactions(self, team_id: int, start: date, end: date) -> list[dict[str, Any]]:
+        """A team's transactions, one entry per transaction.
+
+        The feed returns one row per player, so a four-player trade arrives four
+        times under one id.
+
+        Args:
+            team_id: MLB team id.
+            start: First date, inclusive.
+            end: Last date, inclusive.
+
+        Returns:
+            Dicts with transaction_id, date, type_code, type_desc, description,
+            player_ids and player_names.
+        """
+        data = self._get(
+            "transactions",
+            teamId=team_id,
+            startDate=start.isoformat(),
+            endDate=end.isoformat(),
+        )
+        merged: dict[int, dict[str, Any]] = {}
+        for t in data.get("transactions", []):
+            row = merged.setdefault(
+                t["id"],
+                {
+                    "transaction_id": t["id"],
+                    "date": t.get("date"),
+                    "type_code": t.get("typeCode"),
+                    "type_desc": t.get("typeDesc"),
+                    "description": t.get("description"),
+                    "player_ids": [],
+                    "player_names": [],
+                },
+            )
+            person = t.get("person") or {}
+            if person.get("id") and person["id"] not in row["player_ids"]:
+                row["player_ids"].append(person["id"])
+                row["player_names"].append(person.get("fullName"))
+        return list(merged.values())
+
     # ── Live (GUMBO) ──────────────────────────────────────────────────────
 
     def live_games(self, date: str, team_id: int = PADRES_TEAM_ID) -> list[dict[str, Any]]:
@@ -1038,6 +1079,60 @@ def ingest_roster(
             )
     logger.info("ingest_roster: team=%d season=%d wrote %d players", team_id, season, len(players))
     return len(players)
+
+
+def ingest_transactions(
+    conn: duckdb.DuckDBPyConnection,
+    start: date,
+    end: date,
+    team_id: int = PADRES_TEAM_ID,
+) -> int:
+    """Store a team's transactions in main.mlb_transactions, keyed on id.
+
+    Args:
+        conn: Write-mode padres.db connection.
+        start: First date, inclusive.
+        end: Last date, inclusive.
+        team_id: MLB team id.
+
+    Returns:
+        Transactions written.
+    """
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS mlb_transactions (
+            transaction_id INTEGER PRIMARY KEY, team_id INTEGER NOT NULL,
+            transaction_date DATE, type_code VARCHAR, type_desc VARCHAR,
+            description VARCHAR, player_ids INTEGER[], player_names VARCHAR[],
+            ingested_at TIMESTAMP DEFAULT now()
+        )
+        """
+    )
+    with record_run(conn, f"mlb-stats-api/transactions/{team_id}") as run:
+        with MlbStatsClient() as client:
+            rows = client.transactions(team_id, start, end)
+        for r in rows:
+            conn.execute(
+                """
+                INSERT OR REPLACE INTO mlb_transactions (
+                    transaction_id, team_id, transaction_date, type_code,
+                    type_desc, description, player_ids, player_names
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                [
+                    r["transaction_id"],
+                    team_id,
+                    r["date"],
+                    r["type_code"],
+                    r["type_desc"],
+                    r["description"],
+                    r["player_ids"],
+                    r["player_names"],
+                ],
+            )
+        run["rows_written"] = len(rows)
+    logger.info("ingest_transactions: %s..%s wrote %d", start, end, len(rows))
+    return len(rows)
 
 
 def ingest_player_seasons(
@@ -1827,4 +1922,35 @@ def ingest_league_player_seasons(
         time.sleep(delay_seconds)
 
     logger.info("league player seasons complete: %s", tally)
+    return tally
+
+
+def ingest_league_pitcher_seasons(
+    conn: duckdb.DuckDBPyConnection,
+    season: int,
+    *,
+    delay_seconds: float = 1.0,
+) -> dict[str, int]:
+    """Ingest one season of pitching for every team.
+
+    Players acquired over the winter pitched elsewhere, so a Padres-only table
+    has no line for them.
+
+    Args:
+        conn: Write-mode padres.db connection.
+        season: Season year.
+        delay_seconds: Pause between teams.
+
+    Returns:
+        ``{"teams": n, "failed": n, "rows": n}``.
+    """
+    tally = {"teams": 0, "failed": 0, "rows": 0}
+    for team_id in league_team_ids(conn):
+        try:
+            tally["rows"] += ingest_pitcher_seasons(conn, season, season, team_id)
+            tally["teams"] += 1
+        except Exception as exc:  # one club's outage must not cost the others
+            logger.error("league pitcher seasons: team=%d failed: %s", team_id, exc)
+            tally["failed"] += 1
+        time.sleep(delay_seconds)
     return tally

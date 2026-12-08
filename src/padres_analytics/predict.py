@@ -36,6 +36,8 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from typing import TYPE_CHECKING
 
+from padres_analytics.config import PADRES_TEAM_ID
+
 if TYPE_CHECKING:
     import duckdb
 
@@ -97,6 +99,7 @@ class GradableSpec:
     column: str
     id_col: str
     season_col: str
+    team_col: str | None = None  # set when a player can have a row per club
 
 
 # Backwards-compatible alias for the previous private name.
@@ -120,6 +123,7 @@ _GRADABLE: dict[str, GradableSpec] = {
         column="era",
         id_col="player_id",
         season_col="season",
+        team_col="team_id",
     ),
     "player_luck": _Grade(
         baseline_key="p_woba",
@@ -279,9 +283,10 @@ def log_predictions(
 def _remeasure(
     conn: duckdb.DuckDBPyConnection, grade: _Grade, subject_id: int, season: int
 ) -> float | None:
+    team = f" AND {grade.team_col} = {PADRES_TEAM_ID}" if grade.team_col else ""
     row = conn.execute(
         f"SELECT {grade.column} FROM {grade.table} "
-        f"WHERE {grade.id_col} = ? AND {grade.season_col} = ? LIMIT 1",
+        f"WHERE {grade.id_col} = ? AND {grade.season_col} = ?{team} LIMIT 1",
         [subject_id, season],
     ).fetchone()
     if row is None or row[0] is None:

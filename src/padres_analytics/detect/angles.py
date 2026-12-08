@@ -28,6 +28,7 @@ from datetime import date
 
 import duckdb
 
+from padres_analytics.config import PADRES_TEAM_ID
 from padres_analytics.detect.interest import score_signal
 from padres_analytics.detect.park import (
     ParkFactor,
@@ -286,8 +287,6 @@ def _context(conn: duckdb.DuckDBPyConnection, season: int, as_of: date) -> _Ctx 
         [season],
     ).fetchone()
     league_ev = float(ev_row[0]) if ev_row and ev_row[0] else 88.5
-    from padres_analytics.config import PADRES_TEAM_ID
-
     park = compute_park_factors(conn, season).get(PADRES_TEAM_ID)
     sd_row = conn.execute(
         "SELECT STDDEV_POP(woba - est_woba) * 1000 FROM statcast_batting_expected "
@@ -433,8 +432,6 @@ def _game_ledger(ctx: _Ctx) -> tuple[int, int, int, int, int, int] | None:
     Returns ``(wins, losses, runs_for, runs_against, close_w, close_l)`` over
     completed games, or ``None`` when fewer than the minimum games have a score.
     """
-    from padres_analytics.config import PADRES_TEAM_ID
-
     rows = ctx.conn.execute(
         "SELECT home_team_id, away_team_id, home_score, away_score FROM game_box "
         "WHERE home_score IS NOT NULL AND away_score IS NOT NULL"
@@ -469,10 +466,10 @@ def _staff_line(ctx: _Ctx) -> str:
         f"""
         SELECT player_name, era, saves, CAST(ip AS DOUBLE) ip_n
         FROM player_season_pitching
-        WHERE player_id IN ({ph}) AND season = ? AND era IS NOT NULL
+        WHERE player_id IN ({ph}) AND season = ? AND era IS NOT NULL AND team_id = ?
         ORDER BY ip_n DESC
         """,
-        [*ctx.ids, ctx.season],
+        [*ctx.ids, ctx.season, PADRES_TEAM_ID],
     ).fetchall()
     if not rows:
         return ""
@@ -1244,14 +1241,15 @@ _PITCHER_BF_PRIOR = 300  # batters-faced prior for the reliability weight on the
 def _era_fip_sd(ctx: _Ctx) -> float:
     """Spread of ERA minus FIP across Padres pitcher-seasons on file.
 
-    ``player_season_pitching`` holds San Diego staffs only, so this is franchise
-    history standing in for the league. 0.0 (unmeasured) under 30 pitcher-seasons.
+    Scoped to San Diego rows: franchise history standing in for the league.
+    0.0 (unmeasured) under 30 pitcher-seasons.
     """
     from padres_analytics.ingest.mlb_api import innings_to_outs
 
     rows = ctx.conn.execute(
         "SELECT ip, era, so, bb, hr, hbp FROM player_season_pitching "
-        "WHERE hr IS NOT NULL AND era IS NOT NULL"
+        "WHERE hr IS NOT NULL AND era IS NOT NULL AND team_id = ?",
+        [PADRES_TEAM_ID],
     ).fetchall()
     gaps: list[float] = []
     for ip, era, so, bb, hr, hbp in rows:
@@ -1289,9 +1287,9 @@ def detect_pitcher_luck(ctx: _Ctx) -> StoryAngle | None:
         f"""
         SELECT player_id, player_name, ip, era, so, bb, hr, hbp, tbf
         FROM player_season_pitching
-        WHERE player_id IN ({ph}) AND season = ? AND hr IS NOT NULL
+        WHERE player_id IN ({ph}) AND season = ? AND hr IS NOT NULL AND team_id = ?
         """,
-        [*ctx.ids, ctx.season],
+        [*ctx.ids, ctx.season, PADRES_TEAM_ID],
     ).fetchall()
     best: tuple[float, tuple] | None = None
     for pid, name, ip, era, so, bb, hr, hbp, tbf in rows:

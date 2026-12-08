@@ -45,12 +45,14 @@ def run_sync(conn: duckdb.DuckDBPyConnection, season: int) -> list[StepResult]:
     from padres_analytics.ingest.mlb_api import (
         ingest_game_logs,
         ingest_gamebox,
+        ingest_league_pitcher_seasons,
         ingest_league_player_seasons,
         ingest_pitcher_seasons,
         ingest_player_seasons,
         ingest_roster,
         ingest_schedule,
         ingest_standings,
+        ingest_transactions,
     )
     from padres_analytics.ingest.statcast import ingest_statcast
 
@@ -60,6 +62,8 @@ def run_sync(conn: duckdb.DuckDBPyConnection, season: int) -> list[StepResult]:
         # After the box scores: they say whether the season is over.
         ("roster", lambda c: ingest_roster(c, season)),
         ("current-roster", lambda c: _current_roster(c, season)),
+        # Through today, not the season's end: the winter moves are the news.
+        ("transactions", lambda c: ingest_transactions(c, date(season, 1, 1), date.today())),
         ("schedule", lambda c: ingest_schedule(c, season)),
         ("statcast", lambda c: ingest_statcast(c, season)),
         ("player-seasons", lambda c: ingest_player_seasons(c, season - 6, season)),
@@ -67,6 +71,10 @@ def run_sync(conn: duckdb.DuckDBPyConnection, season: int) -> list[StepResult]:
         (
             "league-seasons",
             lambda c: _checked(ingest_league_player_seasons(c, season, season)),
+        ),
+        (
+            "league-pitching",
+            lambda c: _checked(ingest_league_pitcher_seasons(c, season)),
         ),
         ("game-logs", lambda c: ingest_game_logs(c, season)),
         ("league-windows", lambda c: _league_windows(c, season)),

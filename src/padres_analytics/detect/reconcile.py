@@ -20,6 +20,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from padres_analytics.config import PADRES_TEAM_ID
 from padres_analytics.detect.angles import StoryAngle, available_roster_ids, regress
 
 if TYPE_CHECKING:
@@ -167,8 +168,8 @@ def _reconcile_pitcher(
 
     row = conn.execute(
         "SELECT ip, era, so, bb, hr, hbp FROM player_season_pitching "
-        "WHERE player_id = ? AND season = ?",
-        [pid, season],
+        "WHERE player_id = ? AND season = ? AND team_id = ?",
+        [pid, season, PADRES_TEAM_ID],
     ).fetchone()
     const_row = conn.execute(
         "SELECT fip_const FROM league_pitching_constants WHERE season = ?", [season]
@@ -199,7 +200,6 @@ def _reconcile_manager(
     Record and Pythagorean are re-walked from ``game_box``; team wOBA/xwOBA are
     recomputed in pure Python from the per-player Savant rows (Path B).
     """
-    from padres_analytics.config import PADRES_TEAM_ID
     from padres_analytics.detect.angles import _pythagorean
 
     rows = conn.execute(
@@ -245,7 +245,6 @@ def _reconcile_manager_history(
     the citation itself standing in for source re-derivation. Only the Padres' own
     record is re-derived from ``game_box`` (Path B).
     """
-    from padres_analytics.config import PADRES_TEAM_ID
     from padres_analytics.detect.manager_history import COHORT
 
     rows = conn.execute(

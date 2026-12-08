@@ -57,7 +57,7 @@ def _non_gradable_angle() -> StoryAngle:
 def _season_pitching(conn: duckdb.DuckDBPyConnection, pid: int, era: str) -> None:
     conn.execute(
         "CREATE TABLE IF NOT EXISTS player_season_pitching (player_id INTEGER, season INTEGER, "
-        "era VARCHAR)"
+        "era VARCHAR, team_id INTEGER DEFAULT 135)"
     )
     conn.execute(
         "INSERT INTO player_season_pitching (player_id, season, era) VALUES (?, 2026, ?)",

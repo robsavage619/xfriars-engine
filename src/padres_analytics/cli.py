@@ -615,6 +615,28 @@ def ingest_gamebox_cmd(
     typer.echo(f"Done. {n} games written to game_box.")
 
 
+@ingest_app.command("transactions")
+def ingest_transactions_cmd(
+    since: str = typer.Option("", "--since", help="First date, YYYY-MM-DD. Defaults to Jan 1."),
+) -> None:
+    """Fetch Padres transactions into mlb_transactions, one row per move."""
+    configure_logging()
+    from padres_analytics.ingest.mlb_api import ingest_transactions
+    from padres_analytics.storage.db import connect
+    from padres_analytics.storage.schemas import initialize
+
+    start = date.fromisoformat(since) if since else date(_default_season(), 1, 1)
+    with connect() as conn:
+        initialize(conn)
+        try:
+            n = ingest_transactions(conn, start, _la_today())
+        except Exception as exc:
+            typer.echo(f"Error: {exc}", err=True)
+            raise typer.Exit(ERR) from exc
+
+    typer.echo(f"Done. {n} transactions since {start}.")
+
+
 @ingest_app.command("schedule")
 def ingest_schedule_cmd(
     season: int = typer.Option(

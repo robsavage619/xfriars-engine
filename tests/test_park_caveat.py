@@ -296,7 +296,7 @@ def _pitching(conn: duckdb.DuckDBPyConnection, pid: int, name: str, **kw) -> Non
     conn.execute(
         "CREATE TABLE IF NOT EXISTS player_season_pitching (player_id INTEGER, player_name "
         "VARCHAR, season INTEGER, ip VARCHAR, era VARCHAR, so INTEGER, bb INTEGER, hr INTEGER, "
-        "hbp INTEGER, tbf INTEGER)"
+        "hbp INTEGER, tbf INTEGER, team_id INTEGER DEFAULT 135)"
     )
     conn.execute(
         "INSERT INTO player_season_pitching (player_id, player_name, season, ip, era, so, bb, "
