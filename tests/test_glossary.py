@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from padres_analytics.detect.registry import load_registry
 from padres_analytics.glossary import GLOSSARY, explain, tier
 
 
@@ -38,4 +39,17 @@ def test_every_term_glosses_cleanly() -> None:
     """No term is jargon-defined-with-jargon: the plain text avoids the stat's own name."""
     for slug, term in GLOSSARY.items():
         text = explain(slug, term.elite)
-        assert text is not None and term.name in text and "elite" in text
+        assert text is not None and term.name in text
+        assert ("elite" in text) is term.ranked
+
+
+def test_every_registry_metric_has_an_entry() -> None:
+    """A metric the scan can put on a card must be explainable."""
+    missing = [m.id for m in load_registry().metrics if m.id not in GLOSSARY]
+    assert missing == []
+
+
+def test_new_scales_read_correctly() -> None:
+    assert "At 30.2 ft/s that's elite" in (explain("sprint_speed", 30.2) or "")
+    assert "Here it is -.025." in (explain("xwoba_gap", -0.025) or "")
+    assert "At .612 that's below average" in (explain("ops", 0.612) or "")

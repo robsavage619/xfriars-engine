@@ -204,10 +204,12 @@ is logged for exactly this reason. Marginal FDR is a weaker guarantee than FDR.
 
 **Coverage is uneven below the aggregate level.** Statcast granular data is
 thinner than the season aggregates imply, which silently blocks trend and
-inflection stories that look supportable from a leaderboard. No park adjustment
-exists beyond disclosure in the luck lenses ([ADR-016](DECISIONS.md)). There is
-no manager data and no team-level run differential, so those questions are out
-of coverage rather than merely unanswered.
+inflection stories that look supportable from a leaderboard. Park factors come
+from the stored schedule. A scan metric can ask to be park-adjusted, though none
+in the public example registry does, and the luck lenses state the park's share
+without changing the headline number ([ADR-016](DECISIONS.md)). Manager data is
+one cited, hand-checked list of first-year managers who inherited playoff teams,
+so other manager questions are out of coverage rather than merely unanswered.
 
 **Not a turn-key tool.** The private half (tuned detectors, historical corpus,
 voice model, interest weights) is what makes the public half coherent. Without

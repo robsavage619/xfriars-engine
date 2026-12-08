@@ -228,8 +228,6 @@ Still open:
 
 - The font and D3 and Plot license texts are not shipped beside the files. Their
   licenses ask for that.
-- `BebasNeue-Regular.ttf` is a saved web page, not a font, and nothing renders
-  with it. Delete it.
 - The public site prints the data sources and the Retrosheet notice on every
   page.
 

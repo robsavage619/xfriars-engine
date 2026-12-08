@@ -26,7 +26,9 @@ class Term:
         average: League-average reference value.
         elite: Roughly the value that reads as elite.
         higher_is_better: Direction of "good".
-        scale: How the value is written ("rate3" = .371, "pct" = 12%, "runs" = 3.20).
+        scale: How the value is written ("rate3" = .371, "pct" = 12%, "runs" = 3.20,
+            "speed" = 29.1 ft/s, "gap" = +.025).
+        ranked: False for a stat where neither direction is good, such as a luck gap.
     """
 
     name: str
@@ -35,6 +37,7 @@ class Term:
     elite: float
     higher_is_better: bool
     scale: str = "rate3"
+    ranked: bool = True
 
 
 # Keyed by a stable metric slug. Anchors are league rules of thumb, not gates.
@@ -120,7 +123,35 @@ GLOSSARY: dict[str, Term] = {
         False,
         scale="pct",
     ),
+    "ops": Term(
+        "OPS",
+        "on-base percentage plus slugging, a quick read on how often a hitter reaches "
+        "base and how much power comes with it",
+        0.720,
+        0.900,
+        True,
+    ),
+    "sprint_speed": Term(
+        "sprint speed",
+        "how fast a player runs at full effort, in feet per second",
+        27.0,
+        30.0,
+        True,
+        scale="speed",
+    ),
+    "xwoba_gap": Term(
+        "xwOBA-wOBA gap",
+        "expected wOBA minus actual wOBA. Above zero, the results have been worse than "
+        "the contact deserved; below zero, better",
+        0.0,
+        0.0,
+        True,
+        scale="gap",
+        ranked=False,
+    ),
 }
+# The scan registry calls Barrel% "barrel_rate".
+GLOSSARY["barrel_rate"] = GLOSSARY["barrel_pct"]
 
 
 def _fmt(value: float, scale: str) -> str:
@@ -128,17 +159,21 @@ def _fmt(value: float, scale: str) -> str:
         return f"{value:.3f}".lstrip("0") or "0"
     if scale == "pct":
         return f"{value:.0f}%"
+    if scale == "speed":
+        return f"{value:.1f} ft/s"
+    if scale == "gap":
+        return f"{value:+.3f}".replace("0.", ".", 1)
     return f"{value:.2f}"  # runs
 
 
 def tier(metric: str, value: float) -> str | None:
     """Where a value sits on the league scale: elite / above / below average / poor.
 
-    Returns ``None`` for an unknown metric. Direction-aware (lower is better for
+    Returns ``None`` for an unknown or unranked metric. Direction-aware (lower is better for
     ERA, FIP, chase, K%).
     """
     term = GLOSSARY.get(metric)
-    if term is None:
+    if term is None or not term.ranked:
         return None
     midpoint = (term.average + term.elite) / 2
     if term.higher_is_better:
@@ -169,6 +204,8 @@ def explain(metric: str, value: float | None = None) -> str | None:
         return None
     if value is None:
         return f"{term.name} is {term.plain}."
+    if not term.ranked:
+        return f"{term.name} is {term.plain}. Here it is {_fmt(value, term.scale)}."
     rank = tier(metric, value)
     avg = _fmt(term.average, term.scale)
     return (
