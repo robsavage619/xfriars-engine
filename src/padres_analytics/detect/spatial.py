@@ -108,7 +108,7 @@ def build_spray(
     n = len(points)
     pull_rate = pull / n if n else 0.0
     hand = {"R": "vs RHP", "L": "vs LHP"}.get(vs_hand or "", "vs all pitchers")
-    note = f"Pull rate {pull_rate:.0%} · shift-era (post-2023); spray shows tendency, not outcomes"
+    note = "Shift-era (post-2023); spray shows tendency, not outcomes"
     if n < _SPRAY_FLOOR:
         note = f"Small sample ({n} BBE) — illustrative, not predictive · {note}"
 
@@ -128,6 +128,12 @@ def build_spray(
         headline=f"{name} {season} spray ({n} BBE)",
         claim_scope=f"{season} season",
         player_id=player_id,
+        hero={
+            "value": f"{pull_rate:.0%}",
+            "label": "Pull rate",
+            "context": f"{'left' if stand == 'R' else 'right'} field",
+            "side": "left" if stand == "R" else "right",
+        },
     )
 
 

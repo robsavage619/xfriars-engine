@@ -41,6 +41,10 @@ html, body { width: 540px; height: 675px; overflow: hidden; background: {{ paper
   display: flex; align-items: flex-start; justify-content: space-between; flex-shrink: 0;
 }
 .header-left { width: 330px; }
+.hero { position: absolute; left: 30px; top: 122px; z-index: 1; display: flex; align-items: flex-start; gap: 12px; }
+.hero .num { font-family: "Big Shoulders Display", sans-serif; font-weight: 800; font-size: 92px; line-height: 0.85; color: {{ ink }}; }
+.hero .lab { padding-top: 10px; font-size: 12px; font-weight: 600; letter-spacing: 0.18em; text-transform: uppercase; color: {{ brown_dim }}; }
+.hero .ctx { font-family: "Caveat", cursive; font-size: 19px; color: {{ text_muted }}; letter-spacing: 0; text-transform: none; font-weight: 600; }
 .kicker {
   font-weight: 600; font-size: 12px; color: {{ brown_dim }};
   letter-spacing: 0.26em; text-transform: uppercase; margin-bottom: 6px;
@@ -103,6 +107,7 @@ html, body { width: 540px; height: 675px; overflow: hidden; background: {{ paper
     </div>
   </div>
 
+  {% if hero %}<div class="hero"><span class="num">{{ hero.value }}</span><span class="lab">{{ hero.label }}<br><span class="ctx">to {{ hero.context }}</span></span></div>{% endif %}
   <div class="chart-area" id="chart-area"></div>
 
   <div class="legend">
@@ -183,6 +188,13 @@ html, body { width: 540px; height: 675px; overflow: hidden; background: {{ paper
     n.setAttribute("font-family", "Caveat"); n.setAttribute("font-size", 20); n.setAttribute("font-weight", 700);
     n.setAttribute("fill", BROWN); n.setAttribute("opacity", 0.75);
   });
+  {% if hero %}
+  // Pen arrow from the headline number toward the pull side of the field.
+  const left = {{ hero.side | tojson }} === "left";
+  const sx = left ? 44 : 300, sy = left ? -2 : -20, ax = left ? 36 : W - 36, ay = 92;
+  put(rc.curve([[sx, sy], [(sx + ax) / 2 + (left ? -10 : 10), (sy + ay) / 2], [ax, ay]], { roughness: 1, stroke: BROWN, strokeWidth: 1.8, seed: 51 }));
+  put(rc.linearPath([[ax - 9, ay - 14], [ax, ay], [ax + 9, ay - 14]], { roughness: 0.6, stroke: BROWN, strokeWidth: 1.8, seed: 52 }));
+  {% endif %}
   pts.forEach((d, i) => {
     const r = hr(d) ? 5.5 : (d.kind === "out" ? 2.8 : 3.6), col = FILLS[d.kind] || FILLS.out;
     const dot = put(rc.circle(px(d.x), py(d.y), r * 2, { roughness: 0.5, maxRandomnessOffset: 0.4, seed: 100 + i,
