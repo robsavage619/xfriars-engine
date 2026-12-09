@@ -1,0 +1,45 @@
+<script src="file://{{ roughjs }}"></script>
+<style>
+@font-face { font-family: "Caveat"; src: url("file://{{ caveat_ttf }}") format("truetype"); font-weight: 400 700; }
+</style>
+<script>
+// Redraws a finished d3/Plot SVG as pen strokes. Endpoints and centres stay on their data
+// positions (preserveVertices), so only the line wobbles; DRIFT_CHECK enforces that in cards.py.
+window.sketchify = function (svg, bump = 3) {
+  const rc = rough.svg(svg);
+  let seed = 7;
+  svg.querySelectorAll("circle,line,rect,path").forEach(el => {
+    if (el.closest("defs,clipPath,mask") || el.closest("[data-keep]")) return;
+    const s = getComputedStyle(el);
+    if (s.display === "none" || s.visibility === "hidden" || +s.opacity === 0) return;
+    const hasFill = s.fill && s.fill !== "none", sw = parseFloat(s.strokeWidth) || 0;
+    const hasStroke = s.stroke && s.stroke !== "none" && sw > 0;
+    if (!hasFill && !hasStroke) return;
+    const op = { roughness: 0.55, bowing: 0.8, maxRandomnessOffset: 0.4, preserveVertices: true,
+      seed: seed++, stroke: hasStroke ? s.stroke : "none", strokeWidth: sw || 1,
+      fill: hasFill ? s.fill : undefined, fillStyle: "solid" };
+    if (s.strokeDasharray && s.strokeDasharray !== "none")
+      op.strokeLineDash = s.strokeDasharray.split(/[ ,]+/).map(parseFloat);
+    const a = n => +el.getAttribute(n), bb = el.getBBox(), t = el.tagName;
+    let node;
+    if (t === "circle") node = rc.circle(a("cx"), a("cy"), 2 * a("r"), op);
+    else if (t === "line") node = rc.line(a("x1"), a("y1"), a("x2"), a("y2"), op);
+    else if (t === "rect") node = rc.rectangle(a("x"), a("y"), a("width"), a("height"), op);
+    else node = rc.path(el.getAttribute("d"), op);
+    if (t === "circle") node.dataset.expect = a("cx") + "," + a("cy");
+    else node.dataset.box = [bb.x, bb.y, bb.width, bb.height].join(",");
+    const o = (+s.opacity) * (hasFill && !hasStroke ? +s.fillOpacity : 1);
+    if (o < 1) node.setAttribute("opacity", o);
+    ["clip-path", "mask"].forEach(k => el.hasAttribute(k) && node.setAttribute(k, el.getAttribute(k)));
+    el.parentNode.insertBefore(node, el);
+    el.remove();
+  });
+  svg.querySelectorAll("text").forEach(el => {
+    const fs = parseFloat(getComputedStyle(el).fontSize);
+    if (fs > 16) return;
+    el.setAttribute("font-family", "Caveat");
+    el.setAttribute("font-size", fs + bump);
+    el.setAttribute("letter-spacing", "0");
+  });
+};
+</script>

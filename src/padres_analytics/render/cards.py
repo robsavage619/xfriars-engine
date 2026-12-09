@@ -298,8 +298,6 @@ DRIFT_CHECK = """() => {
   return out.slice(0, 5);
 }"""
 
-_HANDDRAWN_CARDS = frozenset({"spray", "batspeed"})
-
 
 def html_to_png(
     html: str, out_path: Path, viewport_w: int, viewport_h: int, check: str | None = None
@@ -540,7 +538,7 @@ def _render_spatial(dataset: SpatialDataset, out_path: Path) -> str:
         team_logo=None if photo else _padres_logo(),
         **_token_kwargs(),
     )
-    check = DRIFT_CHECK if dataset.card in _HANDDRAWN_CARDS else None
+    check = DRIFT_CHECK
     _html_to_png(html, out_path, CARD_VIEWPORT_W, CARD_VIEWPORT_H, check)
     return dataset.card
 

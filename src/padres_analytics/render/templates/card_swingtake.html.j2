@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <script src="file://{{ d3_js }}"></script>
+{% include "_sketch.html.j2" %}
 <style>
 @font-face {
   font-family: "Big Shoulders Display";
@@ -160,6 +161,7 @@ html, body { width: 540px; height: 675px; overflow: hidden; background: {{ paper
     ttl.style.whiteSpace = "nowrap";
     while (ttl.scrollWidth > hbox.clientWidth && fs > 20) ttl.style.fontSize = --fs + "px";
   });
+  sketchify(document.querySelector("#chart-area svg"));
 
   document.getElementById("chart-ready").style.display = "block";
 })();
