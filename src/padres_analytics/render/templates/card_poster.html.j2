@@ -111,14 +111,15 @@ html, body { width: 540px; height: 675px; overflow: hidden; background: {{ paper
 .card.compact .takeaway { font-size: 30px; }
 .pbar { display: grid; grid-template-columns: 160px 308px; column-gap: 12px; align-items: center; }
 .pbar .pl { font-size: 14px; font-weight: 600; color: {{ ink }}; text-align: right; white-space: nowrap; }
-.pbar.me .pl { font-family: "Big Shoulders Display", sans-serif; font-weight: 800; font-size: 17px; letter-spacing: 0.02em; text-transform: uppercase; }
+.pbar.me .pl { font-weight: 700; }
 .pbar svg { display: block; overflow: visible; }
 .pbar.head .pl { font-size: 10px; font-weight: 700; letter-spacing: 0.14em; color: {{ brown_dim }}; text-transform: uppercase; }
 
 /* Phone sizes: the card is read at about 0.75x, so the small type steps up on percentile cards. */
 .card.compact .pbar .pl { font-size: 17px; }
-.card.compact .pbar.me .pl { font-size: 20px; }
-.card.compact .pbar.head .pl { font-size: 12px; line-height: 15px; }
+.card.compact .pbar.me .pl { font-size: 18px; }
+.card.compact .pbar.head .pl { font-size: 13px; line-height: 16px; color: {{ ink }}; }
+.unit { margin-top: 10px; font-size: 15px; line-height: 19px; font-weight: 600; color: {{ ink }}; }
 .card.compact .who { font-size: 17px; }
 .kicker.nowrap .seg { white-space: nowrap; }
 .card.compact .source { font-size: 13px; letter-spacing: 0.02em; color: {{ ink_soft }}; }
@@ -338,6 +339,10 @@ html, body { width: 540px; height: 675px; overflow: hidden; background: {{ paper
   const TX = 15, TW = 278;   // track starts 15px in so a circle on 0 or 100 does not leave the svg
   if (P.pct) {
     const ft0 = document.querySelector(".footer"), bnd0 = document.querySelector(".band");
+    // The hero says "98th"; this says of what. Skipped when the pill leaves no room before the headline.
+    const pill0 = document.querySelector(".pill");
+    if (pill0 && bnd0.getBoundingClientRect().top - pill0.getBoundingClientRect().bottom >= 46)
+      pill0.insertAdjacentElement("afterend", el("div", "unit", "percentile among MLB hitters"));
     const n = P.ticker.length, top0 = bnd0.offsetTop + bnd0.offsetHeight + 14;
     // Rings win over glosses: the glosses stay only while the rows keep a ring the numerals can fill.
     const rowFor = g => Math.floor((ft0.offsetTop - top0 - 30 - g - (g ? 8 : 12)) / n);
@@ -350,7 +355,7 @@ html, body { width: 540px; height: 675px; overflow: hidden; background: {{ paper
     const hl = el("span", "pl"); hl.append("MLB percentile", document.createElement("br"), "higher is better"); head.append(hl);
     const hs = sv("svg", { width: 308, height: 30 });
     [[0, "0"], [50, "50 = avg"], [100, "100"]].forEach(([v, t]) => {
-      const x = sv("text", { x: TX + TW * v / 100, y: 25, "text-anchor": "middle", "font-size": 12, "font-weight": 700, fill: "{{ brown_dim }}", "font-family": "Space Grotesk" });
+      const x = sv("text", { x: TX + TW * v / 100, y: 25, "text-anchor": "middle", "font-size": 12, "font-weight": 700, fill: "{{ ink_soft }}", "font-family": "Space Grotesk" });
       x.textContent = t; hs.append(x);
     });
     head.append(hs); tk.append(head);
@@ -395,7 +400,7 @@ html, body { width: 540px; height: 675px; overflow: hidden; background: {{ paper
     const top = head.top - cr.top, bot = rows[rows.length - 1].getBoundingClientRect().bottom - cr.top;
     const NOTE = "#7A5206", ov = sv("svg", { width: cr.width, height: cr.height });
     ov.style.cssText = "position:absolute;left:0;top:0;pointer-events:none;overflow:visible;z-index:5;mix-blend-mode:multiply";
-    ov.append(sv("rect", { x: x0, y: top, width: x1 - x0, height: bot - top, fill: NOTE, opacity: 0.13 }));
+    ov.append(sv("rect", { x: x0, y: top, width: x1 - x0, height: bot - top, fill: NOTE, opacity: 0.2 }));
     card.append(ov);
     const pen = sv("svg", { width: cr.width, height: cr.height });
     pen.style.cssText = "position:absolute;left:0;top:0;pointer-events:none;overflow:visible;z-index:6";
@@ -416,10 +421,10 @@ html, body { width: 540px; height: 675px; overflow: hidden; background: {{ paper
       return;
     }
     const hl = document.querySelector(".takeaway"), rg = document.createRange(); rg.selectNodeContents(hl);
-    const hr = [...rg.getClientRects()].pop(), cx = Math.min(mid, cr.width - 30 - w / 2), y = top - 16;
+    const hr = [...rg.getClientRects()].pop(), cx = Math.min(x0 + 6, cr.width - 30 - w / 2), y = top - 16;
     if (hr && hr.right - cr.left > cx - w / 2 - 6 && hr.bottom - cr.top > y - 26) { ov.remove(); pen.remove(); return; }
     t.setAttribute("x", cx); t.setAttribute("y", y);
-    const stem = sv("path", { d: `M ${mid} ${y + 9} L ${mid} ${top + 6}`, fill: "none", stroke: NOTE, "stroke-width": 2.5, "stroke-linecap": "round" });
+    const stem = sv("path", { d: `M ${cx} ${y + 9} L ${cx} ${top + 6}`, fill: "none", stroke: NOTE, "stroke-width": 2.5, "stroke-linecap": "round" });
     pen.append(stem);
   };
 
