@@ -347,10 +347,11 @@ html, body { width: 540px; height: 675px; overflow: hidden; background: {{ paper
     // Rings win over glosses: the glosses stay only while the rows keep a ring the numerals can fill.
     const rowFor = g => Math.floor((ft0.offsetTop - top0 - 30 - g - (g ? 8 : 12)) / n);
     const gh = () => (P.gloss.length ? P.gloss.length * 17 + 10 : 0);
-    if (P.gloss.length && rowFor(gh()) < 32) P.gloss = [];
+    // xwOBA's gloss is first in the list, so it is the last one dropped.
+    while (P.gloss.length && rowFor(gh()) < 34) P.gloss = P.gloss.slice(0, -1);
     const glossH = gh();
-    const rowH = Math.max(22, Math.min(40, rowFor(glossH)));
-    const d = Math.min(32, rowH - 4);
+    const rowH = Math.max(22, Math.min(44, rowFor(glossH)));
+    const d = Math.min(38, rowH - 4);
     const head = el("div", "pbar head");
     const hl = el("span", "pl"); hl.append("MLB percentile", document.createElement("br"), "higher is better"); head.append(hl);
     const hs = sv("svg", { width: 308, height: 30 });
@@ -370,12 +371,12 @@ html, body { width: 540px; height: 675px; overflow: hidden; background: {{ paper
       const c = sv("circle", { cx, cy, r: (r.pct >= 100 ? Math.max(d, 28) : d) / 2, fill, stroke: r.hot || (P.note && r.pct >= 90) ? "{{ ink }}" : "{{ paper }}", "stroke-width": r.hot ? 2.5 : P.note && r.pct >= 90 ? 1.5 : 2 });
       c.setAttribute("data-pct", r.pct); c.setAttribute("data-fill", fill); svg.append(c);
       const t = sv("text", { x: cx, y: cy, "text-anchor": "middle", "dominant-baseline": "central", fill: onFill(fill),
-        "font-family": "Space Grotesk", "font-weight": 700, "font-size": r.pct >= 100 ? 13 : Math.min(d >= 30 ? 16 : d >= 28 ? 15 : d >= 24 ? 13 : 12, Math.floor(d * 0.55)) });
+        "font-family": "Space Grotesk", "font-weight": 700, "font-size": Math.floor(d * (r.pct >= 100 ? 0.46 : 0.58)) });
       t.textContent = r.pct; svg.append(t);
       row.append(el("span", "pl", r.label), svg);
       tk.append(row);
     });
-    // A long label (Strikeout Avoidance) shrinks to fit its column instead of running into the track.
+    // A long label shrinks to fit its column instead of running into the track.
     tk.querySelectorAll(".pbar:not(.head) .pl").forEach(pl => {
       const rg = document.createRange(); rg.selectNodeContents(pl);
       let fs = parseFloat(getComputedStyle(pl).fontSize);

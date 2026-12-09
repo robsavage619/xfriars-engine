@@ -217,7 +217,6 @@ def explain(metric: str, value: float | None = None) -> str | None:
 # One-line glosses for card row labels, most jargon first. No digits: card text is digit-audited.
 SHORT_GLOSS: dict[str, str] = {
     "xwOBA": "what the contact should be worth, luck removed",
-    "K-Control": "how rarely strikeouts end the at-bat",
     "xSLG": "expected power, from the quality of contact",
     "Barrel %": "share of balls hit at the ideal speed and angle",
     "Whiff %": "share of swings that miss",

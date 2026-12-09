@@ -221,9 +221,9 @@ def test_jargon_rows_get_a_plain_gloss_and_plain_rows_do_not() -> None:
         Column(key="metric", label="Metric", role="dimension"),
         Column(key="percentile", label="Pctl", role="measure"),
     ]
-    rows = [["Exit Velo", 90.0], ["K-Control", 57.0], ["xwOBA", 74.0], ["Sprint Speed", 61.0]]
+    rows = [["Exit Velo", 90.0], ["Barrel %", 57.0], ["xwOBA", 74.0], ["Sprint Speed", 61.0]]
     spec = poster_spec(_ds(columns=cols, rows=rows), "slider")
-    assert [g.split(":")[0] for g in spec["gloss"]] == ["xwOBA", "K-Control"]
+    assert [g.split(":")[0] for g in spec["gloss"]] == ["xwOBA", "Barrel %"]
     assert poster_spec(_ds(columns=cols, rows=[["Exit Velo", 90.0]]), "slider")["gloss"] == []
 
 
