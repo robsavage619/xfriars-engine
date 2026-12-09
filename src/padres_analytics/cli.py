@@ -277,6 +277,11 @@ def draft_ingest(
             raise typer.Exit(ERR) from exc
 
     typer.echo(f"Draft {draft_id} ingested and verified.")
+    from padres_analytics.app.results import advisory_gates
+
+    for gate in advisory_gates(json.loads(file.read_text(encoding="utf-8"))):
+        if not gate["ok"]:
+            typer.echo(f"Warning ({gate['name']}): {gate['detail']}", err=True)
     typer.echo(f"Card: {CARDS_DIR / (draft_id + '.png')!s}")
     typer.echo(f"Run 'pad queue' to review, then 'pad draft approve {draft_id}'.")
 

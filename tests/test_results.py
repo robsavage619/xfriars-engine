@@ -352,3 +352,45 @@ def test_a_pasted_draft_with_an_ai_tell_is_flagged(
     assert outcome.accepted is True and gate["ok"] is False
     assert "worth noting" in gate["detail"]
     assert "AI tells" in outcome.summary
+
+
+@pytest.mark.parametrize(("humanized", "ok"), [(None, False), (False, False), (True, True)])
+def test_a_draft_not_marked_humanized_is_flagged(
+    humanized: bool | None,
+    ok: bool,
+    padres_db: duckdb.DuckDBPyConnection,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Humanize first, audit second: unmarked copy lands, flagged to go round again."""
+    monkeypatch.setattr("padres_analytics.tweets.draft.ingest_draft", lambda *_: "d1")
+    payload: dict[str, object] = {"candidate_id": "c", "text": "Tatis is hitting it hard."}
+    if humanized is not None:
+        payload["humanized"] = humanized
+    outcome = results.land(padres_db, json.dumps(payload), inbox=tmp_path, cards_dir=tmp_path)
+
+    gate = next(g for g in outcome.gates if g["name"] == "humanizer")
+    assert outcome.accepted is True and gate["ok"] is ok
+    assert ("Humanize" in outcome.summary) is not ok
+
+
+def test_cli_draft_ingest_warns_on_unhumanized_copy_and_tells(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from contextlib import nullcontext
+
+    from typer.testing import CliRunner
+
+    from padres_analytics import cli
+
+    monkeypatch.setattr("padres_analytics.storage.db.connect", lambda **k: nullcontext(None))
+    monkeypatch.setattr("padres_analytics.storage.db.attach_trades", lambda *_: None)
+    monkeypatch.setattr("padres_analytics.tweets.draft.ingest_draft", lambda *_: "d1")
+    draft = tmp_path / "d.json"
+    draft.write_text(json.dumps({"candidate_id": "c", "text": "It's worth noting Tatis."}))
+
+    result = CliRunner().invoke(cli.app, ["draft", "ingest", "--file", str(draft)])
+
+    assert result.exit_code == 0
+    assert "Warning (humanizer)" in result.output
+    assert "Warning (ai_tells)" in result.output

@@ -118,22 +118,43 @@ def _archive(payload: dict[str, Any], kind: str, inbox: Path) -> Path:
     return path
 
 
+def advisory_gates(payload: dict[str, Any]) -> list[dict[str, Any]]:
+    """Copy checks that flag and never reject: humanize-first order and AI tells.
+
+    The humanizer is a skill, not code, so the order is checked by declaration: a
+    draft must say it was humanized before it reaches the digit audit. Copy
+    humanized after the audit has passed was never audited in its final form.
+    """
+    from padres_analytics.caption import tell_audit
+
+    tells = tell_audit(str(payload.get("text", "")))
+    humanized = payload.get("humanized") is True
+    return [
+        {
+            "name": "humanizer",
+            "ok": humanized,
+            "detail": "passed"
+            if humanized
+            else "not marked humanized: run the humanizer on the text, set "
+            '"humanized": true and paste it again, so the digit audit sees the final copy',
+        },
+        {"name": "ai_tells", "ok": not tells, "detail": "; ".join(tells) or "passed"},
+    ]
+
+
 def _ingest_draft_payload(
     conn: duckdb.DuckDBPyConnection, payload: dict[str, Any], inbox: Path, cards_dir: Path
 ) -> GateResult:
     """Run a pasted TweetDraft through the existing ingest gates.
 
-    The AI-tell audit is advisory, as it is for ``daily`` captions: it reports on
-    the pasted (already humanized) text and never rewrites or rejects it.
+    The humanizer and AI-tell checks are advisory, as the tell audit is for
+    ``daily`` captions: they report on the pasted text and never rewrite or reject it.
     """
-    from padres_analytics.caption import tell_audit
     from padres_analytics.tweets.draft import DraftIngestError, ingest_draft
 
     payload.setdefault("model", "claude-studio-handoff")
     saved = _archive(payload, "draft", inbox)
-
-    tells = tell_audit(str(payload.get("text", "")))
-    tell_gate = {"name": "ai_tells", "ok": not tells, "detail": "; ".join(tells) or "passed"}
+    advisory = advisory_gates(payload)
 
     gates: list[dict[str, Any]] = []
     try:
@@ -156,7 +177,7 @@ def _ingest_draft_payload(
             else "ingest"
         )
         gates.append({"name": gate, "ok": False, "detail": message})
-        gates.append(tell_gate)
+        gates.extend(advisory)
         return GateResult(
             kind="draft",
             accepted=False,
@@ -166,7 +187,7 @@ def _ingest_draft_payload(
         )
     except Exception as exc:
         gates.append({"name": "render", "ok": False, "detail": str(exc)})
-        gates.append(tell_gate)
+        gates.extend(advisory)
         return GateResult(
             kind="draft",
             accepted=False,
@@ -177,8 +198,11 @@ def _ingest_draft_payload(
 
     for name in ("schema", "digit_audit", "scope_guard", "render", "verification"):
         gates.append({"name": name, "ok": True, "detail": "passed"})
-    gates.append(tell_gate)
-    flag = " Fix the AI tells before posting." if tells else ""
+    gates.extend(advisory)
+    humanizer, tells = advisory
+    flag = (" Humanize and paste it again." if not humanizer["ok"] else "") + (
+        " Fix the AI tells before posting." if not tells["ok"] else ""
+    )
     return GateResult(
         kind="draft",
         accepted=True,

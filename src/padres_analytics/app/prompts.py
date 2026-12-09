@@ -136,6 +136,12 @@ This is a good outcome and it is recorded as one. An account that publishes only
 what survives is the entire product. Do not manufacture a story to fill the slot."""
 
 
+_HUMANIZE_NOTE = """\
+- "humanized": set true only after the humanizer pass has run over "text". Humanize
+  first: the digit audit runs on the text you return, so a figure the humanizer
+  changes is caught."""
+
+
 _RETURN_PATH = """\
 RETURNING YOUR WORK
 Reply with the JSON object and nothing else — no prose before it, no code fence,
@@ -310,6 +316,7 @@ def draft_prompt(conn: duckdb.DuckDBPyConnection, candidate_id: str) -> PromptSp
         "text": "<the post, 280 characters max, every number from the dossier>",
         "is_projection": False,
         "interesting_judgment": "<one sentence: why this is worth a reader's attention>",
+        "humanized": False,
         "model": MODEL_TAG,
     }
 
@@ -346,6 +353,7 @@ Field notes:
 - "is_projection": true only if the claim is about what WILL happen, not what has.
 - "interesting_judgment": your honest read on why this clears the bar. If you find
   yourself straining to write it, that is the finding telling you to take the exit.
+{_HUMANIZE_NOTE}
 
 {_honest_exit("post")}
 
@@ -409,6 +417,7 @@ facts_json:
         "text": "<the post, 280 characters max>",
         "is_projection": False,
         "interesting_judgment": "<what the dive established that the lead alone did not>",
+        "humanized": False,
         "model": MODEL_TAG,
     }
 
@@ -454,6 +463,8 @@ The "interesting_judgment" field is where the dive pays off: say what you
 established, not what the lead claimed. If you could not link a candidate_id from
 the block above, take the honest exit instead of inventing one — a draft without a
 real candidate_id cannot be verified and will be rejected.
+
+{_HUMANIZE_NOTE}
 
 {_honest_exit("story")}
 

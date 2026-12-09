@@ -19,7 +19,7 @@
 - [x] 4.1 Add the tell audit to draft ingest (advisory: flags and does not reject, `tests/test_results.py`)
 - [x] 4.2 Extend the digit audit to long-form and daily copy (`longform/render.py`, `daily.py`)
 - [x] 4.3 Check each digit against the fact it states (`digit_audit` claim check: a number with a claim word beside it fails when the facts hold it only under other named claims; ordinals are now audited too; `daily` facts keyed by stat; `tests/test_verify.py`; 0 false hits on 307 stored headlines)
-- [ ] 4.4 Enforce humanize first, audit second
+- [x] 4.4 Enforce humanize first, audit second (the humanizer is a skill with no code hook, so the order is checked by declaration: draft and dive contracts carry `"humanized"`, and paste-back and `pad draft ingest` flag unmarked copy, advisory like the tell audit; `advisory_gates`, `tests/test_results.py`. `daily` captions are engine-built and queue on the Board with no humanize step; see 1.2)
 
 ## 5. Voice
 
