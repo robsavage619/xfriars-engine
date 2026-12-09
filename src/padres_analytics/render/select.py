@@ -15,12 +15,13 @@ if TYPE_CHECKING:
 
 # Card types with a template wired today; grows per phase.
 IMPLEMENTED_CARDS: frozenset[str] = frozenset(
-    {"hero", "slider", "scatter", "bar", "conjunction", "poster", "nameplates"}
+    {"hero", "slider", "scatter", "bar", "conjunction", "poster", "nameplates", "pricefan"}
 )
 
 # Full vocabulary the selector may name (templates land across P1-P5).
 KNOWN_CARDS: tuple[str, ...] = (
     "hero",
+    "pricefan",
     "slider",
     "beeswarm",
     "scatter",

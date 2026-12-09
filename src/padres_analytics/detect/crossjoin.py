@@ -141,22 +141,12 @@ class DollarPerWarDetector:
 
         sd_eff_rank = sd_row_raw[4]
 
-        # Show the 10 least-efficient teams (highest $/WAR = worst value).
-        # rows is sorted ASC by m_per_war, so bottom 10 = last 10.
-        # If SD is not in the last 10, replace the 10th row with SD.
-        bottom_10 = list(rows[-10:])
-        if not any(r[0] == _SD_BREF for r in bottom_10):
-            bottom_10[-1] = sd_row_raw  # pragma: no cover — SD is rank 22/29
-
-        # Re-sort by eff_rank ascending so display order is consistent
-        bottom_10_sorted = sorted(bottom_10, key=lambda r: r[4])
-
-        # Bar rows: [team, $/WAR]. SD highlighted. Higher $/WAR = worse value.
+        # Every team: the price fan plots each at (WAR, payroll), so its $/WAR is a slope.
         data_rows: list[list[str | int | float | None]] = [
-            [r[0], round(float(r[3]), 2)] for r in bottom_10_sorted
+            [r[0], float(r[2]), float(r[1]), round(float(r[3]), 2)] for r in rows
         ]
-        sd_idx = next((i for i, r in enumerate(bottom_10_sorted) if r[0] == _SD_BREF), None)
-        highlight = [Mark(row_index=sd_idx, label="Padres")] if sd_idx is not None else []
+        sd_idx = next(i for i, r in enumerate(rows) if r[0] == _SD_BREF)
+        highlight = [Mark(row_index=sd_idx, label="Padres")]
 
         headline = (
             f"In {season}, the Padres spent ${sd_row_raw[3]}M per WAR — "
@@ -165,14 +155,17 @@ class DollarPerWarDetector:
         )
 
         dataset = ChartDataset(
-            title=f"{season} PAYROLL EFFICIENCY",
+            title=f"{season} Padres paid more per WAR than {int(sd_eff_rank) - 1} teams",
             subtitle=(
-                f"$ millions per WAR · lower is better · "
-                f"the {len(data_rows)} least efficient of {total_teams} teams"
+                f"${sd_row_raw[3]}M of payroll per WAR, {_ordinal(int(sd_eff_rank))} of "
+                f"{total_teams} (1st is the cheapest). Each line's slope is a price: "
+                f"the steeper, the pricier the WAR."
             ),
             as_of=as_of,
             columns=[
                 Column(key="team", label="Team", role="dimension"),
+                Column(key="war", label="WAR", role="spatial_x"),
+                Column(key="payroll_m", label="Payroll", role="spatial_y", unit="$M"),
                 Column(
                     key="m_per_war",
                     label="$/WAR",
@@ -185,11 +178,11 @@ class DollarPerWarDetector:
             rows=data_rows,
             highlight=highlight,
             framing=headline,
-            source="Spotrac / Baseball Reference",
+            source="Payroll: Spotrac · WAR: Baseball Reference, positive player WAR summed",
             headline=headline,
             claim_scope="since_2015",
-            population_label=f"MLB teams, {season}",
-            card_hint="bar",
+            population_label=f"{season} payroll",
+            card_hint="pricefan",
             facts={
                 "season": season,
                 "sd_eff_rank": int(sd_eff_rank),
@@ -197,8 +190,7 @@ class DollarPerWarDetector:
                 "sd_payroll_m": float(sd_row_raw[1]),
                 "sd_war": float(sd_row_raw[2]),
                 "sd_m_per_war": float(sd_row_raw[3]),
-                "row_ranks": ",".join(str(int(r[4])) for r in bottom_10_sorted),
-                "_show_all": True,
+                "sd_teams_cheaper": int(sd_eff_rank) - 1,
             },
         )
 

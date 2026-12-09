@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<script src="file://{{ d3_js }}"></script>
+<script src="file://{{ roughjs }}"></script>
+<style>
+@font-face {
+  font-family: "Big Shoulders Display";
+  src: url("file://{{ big_shoulders_ttf }}") format("truetype");
+  font-weight: 400 900;
+}
+@font-face {
+  font-family: "Caveat";
+  src: url("file://{{ caveat_ttf }}") format("truetype");
+  font-weight: 400 700;
+}
+@font-face {
+  font-family: "Space Grotesk";
+  src: url("file://{{ space_grotesk_ttf }}") format("truetype");
+  font-weight: 100 900;
+}
+
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+html, body { width: 540px; height: 675px; overflow: hidden; background: {{ paper }}; }
+
+.paper { position: absolute; inset: 0; z-index: -1; pointer-events: none; mix-blend-mode: overlay;
+  background: url("file://{{ paper_grain }}") 0 0/512px 512px; }
+.card { position: relative; isolation: isolate; width: 540px; height: 675px; display: flex; flex-direction: column; background: {{ paper }}; font-family: "Space Grotesk", sans-serif; color: {{ ink }}; }
+.top-rule { height: 4px; background: {{ brown }}; flex-shrink: 0; }
+
+.header { padding: 22px 30px 0; flex-shrink: 0; }
+.kicker { font-weight: 600; font-size: 11px; color: {{ brown_dim }}; letter-spacing: 0.24em; text-transform: uppercase; margin-bottom: 8px; }
+.title { font-family: "Big Shoulders Display", sans-serif; font-weight: 800; font-size: 44px; line-height: 0.92; color: {{ ink }}; letter-spacing: 0.01em; text-transform: uppercase; }
+.deck { font-size: 14px; font-weight: 500; line-height: 1.35; color: {{ ink }}; margin-top: 10px; padding-top: 9px; border-top: 2px solid {{ ink }}; }
+
+.chart-area { flex: 1; overflow: visible; position: relative; margin-top: 4px; }
+.chart-area svg { overflow: visible; }
+
+.footer { display: flex; justify-content: space-between; align-items: center; padding: 12px 30px 18px; border-top: 1px solid {{ hairline }}; flex-shrink: 0; gap: 14px; }
+.source { font-size: 10px; color: {{ text_muted }}; letter-spacing: 0.1em; text-transform: uppercase; flex: 1 1 auto; min-width: 0; }
+.logo-img { height: 22px; width: auto; flex: 0 0 auto; }
+</style>
+</head>
+<body>
+<div class="card">
+  <div class="paper"></div>
+  <div class="top-rule"></div>
+
+  <div class="header">
+    <div class="kicker">San Diego Padres · {{ population_label }}</div>
+    <div class="title">{{ title }}</div>
+    {% if subtitle %}<div class="deck">{{ subtitle }}</div>{% endif %}
+  </div>
+
+  <div class="chart-area" id="chart-area"></div>
+
+  <div class="footer">
+    <span class="source">Source: {{ source }}</span>
+    <img class="logo-img" src="file://{{ xfriars_logo }}" alt="xFriars">
+  </div>
+</div>
+
+<div id="chart-ready" style="display:none"></div>
+
+<script>
+(function() {
+  // Price fan: every team is a dot at (WAR, payroll); a line from the origin through a
+  // dot has that team's $ per WAR as its slope, so steeper means pricier WAR.
+  const DATA = {{ dataset | safe }};
+  const at = role => DATA.columns.findIndex(c => c.role === role);
+  const iName = at("dimension"), iX = at("spatial_x"), iY = at("spatial_y"), iP = at("measure");
+  const HOT = new Set((DATA.highlight || []).map(h => h.row_index));
+  const TEAMS = DATA.rows.map((r, i) => ({ code: String(r[iName]), war: +r[iX], pay: +r[iY],
+    price: r[iP], hot: HOT.has(i) }));
+  const INK = "{{ ink }}", SOFT = "{{ ink_soft }}", GOLD = "{{ gold }}";
+
+  function draw() {
+    const ttl = document.querySelector(".title");
+
+    const box = document.getElementById("chart-area");
+    const W = box.offsetWidth, H = box.offsetHeight;
+    const m = { t: 18, r: 34, b: 40, l: 62 };
+    const svg = d3.select(box).append("svg").attr("width", W).attr("height", H);
+    const xMax = Math.ceil(d3.max(TEAMS, t => t.war) / 10) * 10;
+    const yMax = Math.ceil(d3.max(TEAMS, t => t.pay) / 50) * 50;
+    const x = d3.scaleLinear([0, xMax], [m.l, W - m.r]);
+    const y = d3.scaleLinear([0, yMax], [H - m.b, m.t]);
+    const rc = rough.svg(svg.node());
+    const sk = { roughness: 0.8, bowing: 0.5, preserveVertices: true };
+    const put = n => svg.node().appendChild(n);
+    const txt = (px, py, s, o = {}) => svg.append("text").attr("x", px).attr("y", py)
+      .attr("font-family", o.font || "Space Grotesk").attr("font-weight", o.weight || 700)
+      .attr("font-size", o.size || 12).attr("fill", o.fill || INK)
+      .attr("text-anchor", o.anchor || "start").attr("dominant-baseline", "central")
+      .attr("paint-order", "stroke").attr("stroke", "{{ paper }}").attr("stroke-width", 3)
+      .attr("stroke-linejoin", "round").text(s);
+
+    // Where a ray of slope k from the origin leaves the plot.
+    const exit = k => { const wx = Math.min(xMax, yMax / k); return [wx, wx * k]; };
+    const hotTeam = TEAMS.find(t => t.hot);
+    const slope = t => t.pay / t.war;
+
+    // Cheaper-WAR wedge: everything under the Padres' line.
+    if (hotTeam) {
+      const [ex, ey] = exit(slope(hotTeam));
+      const pts = [[x(0), y(0)], [x(ex), y(ey)], [x(xMax), y(Math.min(yMax, xMax * slope(hotTeam)))], [x(xMax), y(0)]];
+      put(rc.polygon(pts, { ...sk, stroke: "none", fill: "rgba(201,154,46,0.55)",
+        fillStyle: "hachure", hachureGap: 9, hachureAngle: 60, fillWeight: 1, seed: 5 }));
+    }
+
+    // Axes, hand-drawn, with four plain ticks each.
+    const axis = { ...sk, stroke: "rgba(28,23,20,0.65)", strokeWidth: 1.3 };
+    put(rc.line(x(0), y(0), x(xMax), y(0), { ...axis, seed: 2 }));
+    put(rc.line(x(0), y(0), x(0), y(yMax), { ...axis, seed: 3 }));
+    x.ticks(4).forEach(v => txt(x(v), y(0) + 14, v, { anchor: "middle", weight: 600, size: 11, fill: SOFT }));
+    y.ticks(4).filter(v => v > 0).forEach(v => txt(x(0) - 8, y(v), "$" + v + "M",
+      { anchor: "end", weight: 600, size: 11, fill: SOFT }));
+    txt(x(xMax), y(0) + 30, "WAR →", { anchor: "end", weight: 700, size: 11, fill: SOFT });
+    txt(x(0) - 8, y(yMax) - 2, "PAYROLL", { anchor: "end", weight: 700, size: 10, fill: SOFT });
+
+    // Three price lines: cheapest, the Padres, priciest. Their labels give the slope in words.
+    const byPrice = [...TEAMS].sort((a, b) => a.price - b.price);
+    const rays = [byPrice[0], hotTeam, byPrice[byPrice.length - 1]].filter(Boolean);
+    rays.forEach((t, i) => {
+      const [ex, ey] = exit(slope(t));
+      put(rc.line(x(0), y(0), x(ex), y(ey), { ...sk, roughness: 1, stroke: t.hot ? GOLD : SOFT,
+        strokeWidth: t.hot ? 2.4 : 1.3, strokeLineDash: t.hot ? undefined : [6, 5], seed: 11 + i }));
+      // Label inside the plot, at the line's far end: above it if it leaves the right edge,
+      // beside it if it leaves the top.
+      if (t.hot) return;   // its label sits on the line in the open space left of the Padres' dot
+      const onTop = ey >= yMax - 0.5, below = !onTop && t !== byPrice[byPrice.length - 1];
+      const lx = x(ex) + (onTop ? -8 : -2), ly = y(ey) + (onTop ? 8 : below ? 20 : -13);
+      txt(lx, ly, "$" + Number(t.price).toFixed(2) + (t.hot ? "M" : "M per WAR") + " · " + t.code,
+        { anchor: "end", size: t.hot ? 13 : 11.5, weight: t.hot ? 800 : 700 })
+        .attr("class", "ray-label");
+    });
+
+    // Dots, Padres last so they sit on top.
+    const order = [...TEAMS].sort((a, b) => a.hot - b.hot);
+    order.forEach((t, i) => {
+      const r = t.hot ? 7.5 : 3.6;   // the Padres are a hollow ring, so a team under them still shows
+      const c = rc.circle(x(t.war), y(t.pay), r * 2, { ...sk, roughness: 0.6, stroke: INK,
+        stroke: t.hot ? GOLD : INK, strokeWidth: t.hot ? 3.2 : 1, fill: t.hot ? undefined : INK, fillStyle: "solid", seed: 70 + i });
+      c.classList.add("mark");
+      put(c);
+    });
+
+    if (hotTeam) {
+      const wx = xMax * 0.62;
+      txt(x(wx) - 6, y(wx * slope(hotTeam)) - 14, "$" + Number(hotTeam.price).toFixed(2) + "M · " + hotTeam.code,
+        { anchor: "end", size: 13, weight: 800 });
+    }
+    if (hotTeam) txt(x(xMax * 0.97), y(yMax * 0.07), "cheaper WAR", { font: "Caveat", size: 21, weight: 700, anchor: "end" });
+
+    // Label every dot; try spots around it and keep the first that hits nothing placed.
+    const placed = [...svg.selectAll("text").nodes()].map(n => n.getBBox());
+    const dots = TEAMS.map(t => ({ x: x(t.war), y: y(t.pay), r: t.hot ? 10 : 6.5 }));
+    const hits = b => placed.some(p => b.x < p.x + p.width && p.x < b.x + b.width && b.y < p.y + p.height && p.y < b.y + b.height)
+      || dots.some(d => d.x + d.r > b.x && d.x - d.r < b.x + b.width && d.y + d.r > b.y && d.y - d.r < b.y + b.height)
+      || b.x < 0 || b.x + b.width > W || b.y < 0 || b.y + b.height > H - m.b + 4;
+    const spots = [[8, 0, "start"], [-8, 0, "end"], [0, -11, "middle"], [0, 12, "middle"],
+                   [7, -9, "start"], [-7, -9, "end"], [7, 10, "start"], [-7, 10, "end"],
+                   [14, 0, "start"], [-14, 0, "end"], [0, -20, "middle"], [0, 21, "middle"],
+                   [0, 34, "middle", 1], [0, -34, "middle", 1], [30, 22, "start", 1], [-30, 22, "end", 1],
+                   [30, -22, "start", 1], [-30, -22, "end", 1]];
+    [...TEAMS].sort((a, b) => b.hot - a.hot).forEach(t => {
+      const cx = x(t.war), cy = y(t.pay), r = t.hot ? 8 : 4;
+      for (const [dx, dy, anchor, leader] of spots) {
+        const lx = cx + Math.sign(dx) * r + dx, ly = cy + Math.sign(dy) * r + dy;
+        const n = txt(lx, ly, t.code,
+          { anchor, size: t.hot ? 14 : 11.5, weight: t.hot ? 800 : 700, font: "Space Grotesk" });
+        const b = n.node().getBBox();
+        if (!hits(b)) {
+          placed.push(b);
+          if (leader) {   // crowded dot: a thin leader from the dot's edge to its label
+            const tx = b.x + b.width / 2, ty = dy > 0 ? b.y : b.y + b.height;
+            const len = Math.hypot(tx - cx, ty - cy), ux = (tx - cx) / len, uy = (ty - cy) / len;
+            svg.append("line").attr("x1", cx + ux * (r + 2)).attr("y1", cy + uy * (r + 2))
+              .attr("x2", tx - ux * 2).attr("y2", ty - uy * 2).attr("stroke", SOFT).attr("stroke-width", 1);
+          }
+          return;
+        }
+        n.remove();
+      }
+      const n = txt(cx + r + 4, cy, t.code, { size: 11.5 });   // last resort: the gate will say so
+      placed.push(n.node().getBBox());
+    });
+
+    // Pen note in the open upper-left, arrow to the Padres' dot; "cheaper WAR" inside the wedge.
+    if (hotTeam) {
+      const hx = x(hotTeam.war), hy = y(hotTeam.pay);
+      const nx = x(xMax * 0.06), ny = y(yMax * 0.86);
+      // Deep gold, darkened from the brand gold so handwriting on paper stays readable.
+      const NOTE = "#946508";
+      txt(nx, ny, "$" + hotTeam.pay.toFixed(1) + "M for " + hotTeam.war.toFixed(1) + " WAR",
+        { font: "Caveat", size: 34, weight: 700, fill: NOTE });
+      const pen = { ...sk, roughness: 1.1, stroke: NOTE, strokeWidth: 2.2, seed: 41 };
+      // Come down onto the dot from above so the arrow clears its neighbours.
+      const ax = hx, ay = hy - 13;
+      put(rc.curve([[nx + 70, ny + 20], [hx - 40, ny + 30], [hx - 6, ay - 50], [ax, ay]], pen));
+      put(rc.line(ax, ay, ax - 7, ay - 8, pen));
+      put(rc.line(ax, ay, ax + 6, ay - 8, pen));
+    }
+
+    document.getElementById("chart-ready").style.display = "block";
+  }
+
+  Promise.all(['800 20px "Big Shoulders Display"', '700 15px "Caveat"', '700 12px "Space Grotesk"']
+    .map(f => document.fonts.load(f))).then(draw);
+})();
+</script>
+</body>
+</html>
