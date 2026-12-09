@@ -44,7 +44,8 @@ html, body {
   justify-content: space-between;
   flex-shrink: 0;
 }
-.header-left { display: flex; align-items: center; gap: 16px; min-width: 0; }
+.header-left { display: flex; align-items: center; gap: 16px; min-width: 0; flex: 1; }
+.header-left > div { min-width: 0; flex: 1; }
 .headshot {
   width: 76px; height: 76px; border-radius: 50%; object-fit: cover;
   object-position: center 20%;
@@ -63,6 +64,10 @@ html, body {
 .subtitle {
   font-size: 12px; color: {{ text_muted }}; margin-top: 6px;
   letter-spacing: 0.14em; text-transform: uppercase;
+}
+.takeaway {
+  font-size: 19px; font-weight: 700; color: {{ ink }}; margin-top: 10px; line-height: 1.2;
+  border-left: 3px solid {{ hot }}; padding-left: 9px;
 }
 .header-right { display: flex; flex-direction: column; align-items: flex-end; gap: 5px; flex-shrink: 0; margin-left: 16px; }
 .logo-img { height: 24px; width: auto; }
@@ -93,6 +98,7 @@ html, body {
         <div class="kicker">San Diego Padres · Statcast</div>
         <div class="title">{{ title }}</div>
         {% if subtitle %}<div class="subtitle">{{ subtitle }}</div>{% endif %}
+        {% if framing %}<div class="takeaway">{{ framing }}</div>{% endif %}
       </div>
     </div>
     <div class="header-right">
@@ -113,6 +119,19 @@ html, body {
 
 <script>
 (function() {
+  // Keep the name and subtitle on one line each when a headshot narrows the header.
+  document.fonts.ready.then(() => {
+    [[".title", 28], [".subtitle", 10]].forEach(([selector, floor]) => {
+      const el = document.querySelector(selector);
+      if (!el) return;
+      el.style.whiteSpace = "nowrap";
+      let size = parseFloat(getComputedStyle(el).fontSize);
+      if (el.scrollWidth > el.clientWidth) el.style.letterSpacing = "0.04em";
+      while (el.scrollWidth > el.clientWidth && size > floor) el.style.fontSize = --size + "px";
+      if (el.scrollWidth > el.clientWidth) el.style.whiteSpace = "normal";  // wrap, never clip
+    });
+  });
+
   const DS = {{ dataset | safe }};
   const MARKS = { paper: "{{ paper }}", brown: "{{ brown }}", ink: "{{ ink }}", red: "{{ hot }}" };
 
@@ -130,17 +149,17 @@ html, body {
   // Baseball Savant percentile ramp: cold blue (low), neutral gray, hot red (elite).
   const savant = d3.scaleLinear()
     .domain([0, 50, 100])
-    .range(["#3b6bb5", "#9a9a9a", "#d22d49"])
+    .range(["#3b6bb5", "#8c8c8c", "#d22d49"])
     .clamp(true);
 
   const container = document.getElementById("chart-area");
   const W = container.offsetWidth  || 540;
   const H = container.offsetHeight || 480;
 
-  // One mark per row on a labelled 0-100 scale, best first, measured from the middle.
+  // Savant-style shading: bar length and colour both read as "how good", best first.
   data.sort((a, b) => b.pct - a.pct);
 
-  const PAD = 30, TOP = 58, LABEL_W = 148, VALUE_W = 92;
+  const PAD = 30, TOP = 58, LABEL_W = 148, VALUE_W = 92, BAR = 14, BADGE_W = 66, BADGE_H = 40;
   const x = d3.scaleLinear().domain([0, 100]).range([PAD + LABEL_W, W - PAD - VALUE_W]);
   const rowH = (H - TOP - 6) / data.length;
   const r = Math.min(11, rowH * 0.2);
@@ -155,27 +174,38 @@ html, body {
     { x: px, y: py, "font-size": size, fill: MARKS.ink, "font-family": "Space Grotesk, sans-serif" },
     extra)).text(str);
 
+  // Colour key: the same ramp the bars use.
   const quiet = { fill: "{{ ink_soft }}" };
-  text(x(0), 22, "\u2190 worse", 12, quiet);
-  text(x(100), 22, "better \u2192", 12, Object.assign({ "text-anchor": "end" }, quiet));
-  [[0, "0"], [50, "50 = league middle"], [100, "100"]].forEach(([v, label]) => {
-    text(x(v), 44, label, 12, Object.assign({ "text-anchor": "middle" }, quiet));
-    add("line", { x1: x(v), x2: x(v), y1: TOP - 4, y2: H - 6,
-                  stroke: v === 50 ? "{{ brown }}" : "{{ hairline }}", "stroke-width": v === 50 ? 1.5 : 1 });
-  });
+  const key = svg.append("defs").append("linearGradient").attr("id", "savant-ramp");
+  [0, 50, 100].forEach(v => key.append("stop").attr("offset", v + "%").attr("stop-color", savant(v)));
+  text(x(0), 22, "worse", 12, quiet);
+  add("rect", { x: x(0) + 48, y: 14, width: x(100) - x(0) - 96, height: 8, rx: 4,
+                fill: "url(#savant-ramp)" });
+  text(x(100), 22, "better", 12, Object.assign({ "text-anchor": "end" }, quiet));
+  [[0, "0"], [50, "50 = league middle"], [100, "100"]].forEach(([v, label]) =>
+    text(x(v), 44, label, 12, Object.assign({ "text-anchor": "middle" }, quiet)));
+  add("line", { x1: x(50), x2: x(50), y1: TOP - 4, y2: H - 6, stroke: "{{ brown }}",
+                "stroke-width": 1.5 });
 
   data.forEach((d, i) => {
     const cy = TOP + i * rowH + rowH / 2;
     text(PAD, cy + (d.raw ? -2 : 6), d.label, 17, { "font-weight": 600 });
     if (d.raw) text(PAD, cy + 18, d.raw, 15, quiet);
-    add("rect", { x: Math.min(x(50), x(d.pct)), y: cy - 3, width: Math.abs(x(d.pct) - x(50)),
-                  height: 6, fill: savant(d.pct) });
+    const track = { x: x(0), y: cy - BAR / 2, height: BAR, rx: BAR / 2 };
+    add("rect", Object.assign({ width: x(100) - x(0), fill: "rgba(28,23,20,0.07)" }, track));
+    add("rect", Object.assign({ width: x(d.pct) - x(0), fill: savant(d.pct) }, track));
+    // Notch the league middle through the bar.
+    add("line", { x1: x(50), x2: x(50), y1: cy - BAR / 2, y2: cy + BAR / 2, stroke: "{{ paper }}",
+                  "stroke-width": 2 });
     Baseball.ball(svg.node(), x(d.pct), cy, r, MARKS);
 
     const pct = Math.round(d.pct);
-    const value = text(W - PAD, cy + 11, String(pct), 32,
-      { "text-anchor": "end", "font-family": "Big Shoulders Display, sans-serif", "font-weight": 900 });
-    value.append("tspan").attr("font-size", 17).attr("font-weight", 700).text(suffix(pct));
+    add("rect", { x: W - PAD - BADGE_W, y: cy - BADGE_H / 2, width: BADGE_W, height: BADGE_H, rx: 6,
+                  fill: savant(d.pct) });
+    const value = text(W - PAD - BADGE_W / 2, cy + 10, String(pct), 28,
+      { "text-anchor": "middle", fill: "#FFFDF8", "font-family": "Big Shoulders Display, sans-serif",
+        "font-weight": 900 });
+    value.append("tspan").attr("font-size", 15).attr("font-weight", 700).text(suffix(pct));
   });
 
   document.getElementById("chart-ready").style.display = "block";

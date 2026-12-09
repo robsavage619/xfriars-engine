@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import duckdb
 
-from padres_analytics.detect.statcast import _raw_values
+from padres_analytics.detect.statcast import _profile_takeaway, _raw_values
 from padres_analytics.storage.schemas import initialize
 
 
@@ -35,3 +35,18 @@ def test_raw_values_format_sum_stints_and_skip_missing() -> None:
     assert got["exit_velocity"][1] == "92.4 mph"
     assert got["k_percent"][1] == "25.0% strikeouts"
     assert got["hard_hit_percent"] == {}  # never ingested: shown as nothing, not zero
+
+
+def test_profile_takeaway_names_the_point() -> None:
+    elite = [("xwOBA", 97.0), ("Exit Velo", 96.0), ("Barrel %", 85.0), ("K-Control", 66.0)]
+    assert _profile_takeaway(elite)[0] == "2 of 4 tools in MLB's top 10%"
+    strong = [("xwOBA", 80.0), ("Exit Velo", 76.0), ("Barrel %", 40.0), ("K-Control", 30.0)]
+    assert _profile_takeaway(strong)[0] == "2 of 4 tools in MLB's top 25%"
+    one = [("Sprint Speed", 94.0), ("xwOBA", 40.0), ("Exit Velo", 55.0), ("Barrel %", 60.0)]
+    assert _profile_takeaway(one)[0] == "Sprint Speed in MLB's top 10%"
+    weak = [("xwOBA", 20.0), ("Exit Velo", 35.0), ("Barrel %", 60.0), ("K-Control", 70.0)]
+    assert _profile_takeaway(weak)[0] == "2 of 4 tools below the league middle"
+    middling = [("xwOBA", 60.0), ("Exit Velo", 72.0), ("Barrel %", 55.0), ("K-Control", 45.0)]
+    text, counts = _profile_takeaway(middling)
+    assert text == "Best tool: Exit Velo, 72nd percentile"
+    assert counts["tools_shown"] == 4

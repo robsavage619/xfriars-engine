@@ -258,6 +258,37 @@ def _raw_values(
     return out
 
 
+def _profile_takeaway(valid: list[tuple[str, float]]) -> tuple[str, dict[str, int]]:
+    """Name the profile's point in one line, using only counts of the percentiles shown.
+
+    Args:
+        valid: (metric label, percentile) pairs on the card.
+
+    Returns:
+        The takeaway line and the counts it cites, for the digit audit.
+    """
+    n = len(valid)
+    elite = sum(v >= 90 for _, v in valid)
+    strong = sum(v >= 75 for _, v in valid)
+    below = sum(v < 50 for _, v in valid)
+    best_label, best = max(valid, key=lambda item: item[1])
+    counts = {
+        "tools_shown": n,
+        "tools_top_10_pct": elite,
+        "tools_top_25_pct": strong,
+        "tools_below_middle": below,
+    }
+    if elite >= 2:
+        return f"{elite} of {n} tools in MLB's top 10%", counts
+    if strong >= 2:
+        return f"{strong} of {n} tools in MLB's top 25%", counts
+    if best >= 90:
+        return f"{best_label} in MLB's top 10%", counts
+    if below * 2 >= n:
+        return f"{below} of {n} tools below the league middle", counts
+    return f"Best tool: {best_label}, {_ordinal(best)} percentile", counts
+
+
 # ── statcast_profile ─────────────────────────────────────────────────────────
 
 
@@ -359,6 +390,8 @@ class StatcastProfileDetector:
                 "best_percentile": best_val,
                 **{label: v for label, v in valid},
             }
+            takeaway, counts = _profile_takeaway(valid)
+            facts.update(counts)
             shown = {label: raw.get(column_of[label], {}).get(player_id, "") for label, _ in valid}
             facts.update({f"{label} value": text for label, text in shown.items() if text})
 
@@ -379,7 +412,7 @@ class StatcastProfileDetector:
                     Column(key="value", label="Value", role="label"),
                 ],
                 rows=[[label, round(v, 0), shown[label]] for label, v in valid],
-                framing=headline,
+                framing=takeaway,
                 source=(
                     "Baseball Savant, MLB Stats API"
                     if shown.get("K-Control")

@@ -36,6 +36,7 @@ _SLIDER = ChartDataset(
     ],
     source="Baseball Savant",
     headline="Tatis profile",
+    framing="3 of 6 tools in MLB's top 10%",
     claim_scope="since_2015",
     facts={"avg_percentile": 87},
 )
