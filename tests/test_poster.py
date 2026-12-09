@@ -188,3 +188,29 @@ def test_bar_shows_the_whole_tie_of_the_highlighted_row() -> None:
     six = "13,13,13,13,18,18,18,18,18,18"
     spec = poster_spec(ds.model_copy(update={"facts": {"row_ranks": six}}), "bar")
     assert [r["rank"] for r in spec["ticker"]] == ["18"] * 6
+
+
+def _pct_ds(**kw: object) -> ChartDataset:
+    cols = [
+        Column(key="metric", label="Metric", role="dimension"),
+        Column(key="percentile", label="Pctl", role="measure"),
+    ]
+    rows = [["Arm", 12.0], ["Hard Hit %", 95.0], ["Speed", 90.0]]
+    return _ds(columns=cols, rows=rows, **kw)
+
+
+def test_a_card_with_audited_counts_uses_the_detector_takeaway_and_a_pen_note() -> None:
+    ds = _pct_ds(
+        framing="2 of 3 tools in MLB's top 10%",
+        facts={"tools_shown": 3, "tools_top_10_pct": 2, "best_metric": "Hard Hit %"},
+    )
+    spec = poster_spec(ds, "slider")
+    assert spec["takeaway"] == "2 of 3 tools in MLB's top 10%"
+    assert spec["note"] == "best mark"
+
+
+def test_a_card_without_audited_counts_keeps_the_plain_label_and_no_note() -> None:
+    ds = _pct_ds(framing="a long sentence from an older run", facts={"best_metric": "Hard Hit %"})
+    spec = poster_spec(ds, "slider")
+    assert spec["takeaway"] == "Best mark: Hard Hit %"
+    assert spec["note"] is None

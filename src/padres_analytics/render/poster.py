@@ -49,6 +49,7 @@ def _empty(dataset: ChartDataset) -> dict[str, Any]:
         "ticker": [],
         "panel": None,
         "badge": "",
+        "note": None,
     }
 
 
@@ -177,11 +178,15 @@ def _from_percentiles(dataset: ChartDataset) -> dict[str, Any]:
     if best is not None:
         spec["big"] = _ordinal(int(best[pct_idx]))  # type: ignore[arg-type]
         spec["pill"] = str(best[name_idx])
-        spec["takeaway"] = (
-            dataset.headline or ""
-            if "n_metrics" in f
-            else f"Best mark: {f.get('best_metric', best[name_idx])}"
-        )
+        # `tools_shown` is written with the counts the detector's takeaway cites, so a
+        # card carrying it may use that line; an older candidate keeps the plain label.
+        if "n_metrics" in f:
+            spec["takeaway"] = dataset.headline or ""
+        elif "tools_shown" in f and dataset.framing:
+            spec["takeaway"] = dataset.framing
+            spec["note"] = "best mark"
+        else:
+            spec["takeaway"] = f"Best mark: {f.get('best_metric', best[name_idx])}"
     return spec
 
 

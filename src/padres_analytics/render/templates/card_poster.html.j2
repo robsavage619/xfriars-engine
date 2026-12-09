@@ -9,6 +9,11 @@
   font-weight: 400 900;
 }
 @font-face {
+  font-family: "Caveat";
+  src: url("file://{{ caveat_ttf }}") format("truetype");
+  font-weight: 400 700;
+}
+@font-face {
   font-family: "Space Grotesk";
   src: url("file://{{ space_grotesk_ttf }}") format("truetype");
   font-weight: 100 900;
@@ -357,8 +362,36 @@ html, body { width: 540px; height: 675px; overflow: hidden; background: {{ paper
     tk.append(row);
   });
 
+  // Dark-gold pen note in the free space right of the headline, arrow down to the first row's
+  // circle. It is skipped when the headline leaves no room for it.
+  const drawNote = async () => {
+    await document.fonts.load('700 34px "Caveat"');
+    const card = document.querySelector(".card").getBoundingClientRect(), tk0 = tk.getBoundingClientRect();
+    const tkEl = document.querySelector(".takeaway"), rg = document.createRange();
+    rg.selectNodeContents(tkEl);
+    const line = rg.getClientRects(), last = line[line.length - 1], first = line[0];
+    const c = tk.querySelector(".pbar.me circle").getBoundingClientRect();
+    const NOTE = "#7A5206", ov = sv("svg", { width: card.width, height: card.height });
+    ov.style.cssText = "position:absolute;left:0;top:0;pointer-events:none;overflow:visible;z-index:5";
+    document.querySelector(".card").append(ov);
+    const t = sv("text", { "text-anchor": "end", "font-family": "Caveat", "font-weight": 700, "font-size": 34,
+      fill: NOTE, stroke: "{{ paper }}", "stroke-width": 5, "paint-order": "stroke" });
+    t.textContent = P.note; ov.append(t);
+    const w = t.getBBox().width, rightEdge = card.width - 30;
+    if (line.length > 1 || rightEdge - last.right < w + 12) { ov.remove(); return; }
+    const x = rightEdge, y = (first.top + first.bottom) / 2 - card.top + 10;
+    t.setAttribute("x", x); t.setAttribute("y", y);
+    const rr = (c.right - c.left) / 2, cxm = (c.left + c.right) / 2 - card.left, cym = (c.top + c.bottom) / 2 - card.top;
+    const tx = cxm - rr * 0.72 - 3, ty = cym - rr * 0.72 - 3;   // the ring's upper-left shoulder clears the "100" tick
+    const sx = x - w / 2, sy = y + 12, qx = sx + 6, qy = (sy + ty) / 2;
+    const mk = d => { const p = sv("path", { d, fill: "none", stroke: NOTE, "stroke-width": 3, "stroke-linecap": "round", "stroke-linejoin": "round" }); ov.append(p); };
+    mk(`M${sx} ${sy} Q${qx} ${qy} ${tx} ${ty}`);
+    const ang = Math.atan2(ty - qy, tx - qx), h = 11;
+    mk(`M${tx - h * Math.cos(ang - 0.5)} ${ty - h * Math.sin(ang - 0.5)} L${tx} ${ty} L${tx - h * Math.cos(ang + 0.5)} ${ty - h * Math.sin(ang + 0.5)}`);
+  };
+
   // Shrink only what overflows: widths are measured on the text itself, not its box.
-  document.fonts.ready.then(() => {
+  document.fonts.ready.then(async () => {
     document.querySelectorAll(".num span, .who, .pill").forEach(n => {
       const box = n.closest(".left");
       let size = parseFloat(getComputedStyle(n).fontSize);
@@ -390,6 +423,7 @@ html, body { width: 540px; height: 675px; overflow: hidden; background: {{ paper
     const room = gn.parentElement.clientWidth - 44;
     let gs = parseFloat(getComputedStyle(gn).fontSize);
     while (gn.offsetWidth > room && gs > 24) gn.style.fontSize = --gs + "px";
+    if (P.pct && P.note) await drawNote();
     document.getElementById("chart-ready").style.display = "block";
   });
 })();
