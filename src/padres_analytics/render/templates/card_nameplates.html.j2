@@ -35,7 +35,8 @@ html, body { width: 540px; height: 675px; overflow: hidden; background: {{ paper
 .kicker { font-weight: 600; font-size: 11px; color: {{ brown_dim }}; letter-spacing: 0.24em; text-transform: uppercase; margin-bottom: 8px; }
 .title { font-family: "Big Shoulders Display", sans-serif; font-weight: 800; font-size: 44px; line-height: 0.92; color: {{ ink }}; letter-spacing: 0.01em; text-transform: uppercase; }
 .title { white-space: nowrap; }
-.deck { font-size: 14px; font-weight: 500; line-height: 1.35; color: {{ ink }}; margin-top: 10px; padding-top: 9px; border-top: 2px solid {{ gold }}; }
+.deck { font-size: 14px; font-weight: 500; line-height: 1.35; color: {{ ink }}; margin-top: 10px; padding-top: 9px; border-top: 2px solid {{ ink }}; }
+.order { font-size: 11.5px; font-weight: 500; color: {{ ink_soft }}; margin-top: 4px; }
 
 .chart-area { flex: 1; overflow: visible; position: relative; margin-top: 6px; }
 .chart-area svg { overflow: visible; }
@@ -55,6 +56,7 @@ html, body { width: 540px; height: 675px; overflow: hidden; background: {{ paper
       <div class="kicker">San Diego Padres · Trade deadline</div>
       <div class="title">{{ title }}</div>
       {% if subtitle %}<div class="deck">{{ subtitle }}</div>{% endif %}
+      <div class="order">Stacked by date acquired, earliest at the bottom.</div>
     </div>
   </div>
 
@@ -95,15 +97,19 @@ html, body { width: 540px; height: 675px; overflow: hidden; background: {{ paper
   };
 
   function draw() {
+    const ttl = document.querySelector(".title");
+    let size = parseFloat(getComputedStyle(ttl).fontSize);
+    while (ttl.scrollWidth > ttl.parentElement.clientWidth && size > 24) ttl.style.fontSize = --size + "px";
+
     const box = document.getElementById("chart-area");
     const W = box.offsetWidth, H = box.offsetHeight;
-    const m = { t: 76, r: 27, b: 44, l: 27 };
+    const m = { t: 64, r: 27, b: 44, l: 27 };
     const svg = d3.select(box).append("svg").attr("width", W).attr("height", H);
     svg.node().dataset.years = ROWS.length;
 
-    const colW = (W - m.l - m.r) / ROWS.length, gap = 3, pw = colW - 7;
+    const colW = (W - m.l - m.r) / ROWS.length, gap = 3, pw = colW - 5;
     const maxN = Math.max(1, ...ROWS.map(r => r.count));
-    const ph = Math.min(36, (H - m.t - m.b) / maxN - gap);
+    const ph = Math.min(40, (H - m.t - m.b) / maxN - gap);
     const base = H - m.b;
 
     const rc = rough.svg(svg.node());
@@ -113,7 +119,7 @@ html, body { width: 540px; height: 675px; overflow: hidden; background: {{ paper
     put(svg.node(), rc.line(m.l, base + 2, W - m.r, base + 2,
       { ...sketch, stroke: "rgba(28,23,20,0.6)", strokeWidth: 1.4, seed: 3 }));
 
-    const FS0 = Math.min(15, ph * 0.56);
+    const FS0 = Math.min(17, ph * 0.52);
     ROWS.forEach((row, i) => {
       const hot = HOT.has(i), cx = m.l + colW * (i + 0.5), x = cx - pw / 2;
       const g = svg.append("g").attr("data-year", row.label).attr("data-count", row.count);
@@ -141,7 +147,6 @@ html, body { width: 540px; height: 675px; overflow: hidden; background: {{ paper
       g.append("text").attr("x", cx).attr("y", base + 20).attr("text-anchor", "middle")
         .attr("font-family", "Big Shoulders Display").attr("font-weight", hot ? 800 : 700)
         .attr("font-size", 17).attr("fill", INK).text(row.label);
-      if (hot) g.append("rect").attr("x", cx - 17).attr("y", base + 24).attr("width", 34).attr("height", 2.5).attr("fill", GOLD);
       if (row.note) g.append("text").attr("x", cx).attr("y", base + 40).attr("text-anchor", "middle")
         .attr("font-family", "Caveat").attr("font-weight", 700).attr("font-size", 15)
         .attr("fill", "{{ ink_soft }}").text(row.note);
@@ -150,19 +155,20 @@ html, body { width: 540px; height: 675px; overflow: hidden; background: {{ paper
     // One type size for every plate: the longest name sets it, so all keep side padding.
     const names = svg.selectAll("text[data-fit]");
     const longest = Math.max(1, ...names.nodes().map(n => n.getComputedTextLength()));
-    names.attr("font-size", Math.min(FS0, FS0 * (pw - 12) / longest));
+    names.attr("font-size", Math.min(FS0, FS0 * (pw - 9) / longest));
 
     // Pen note pointing at the highlighted stack; its words come from that row.
     ROWS.forEach((row, i) => {
       if (!HOT.has(i)) return;
       const cx = m.l + colW * (i + 0.5), top = base - row.count * (ph + gap);
       // Sit above the taller of this stack and its neighbours, so the words cross no plate.
-      const near = ROWS.slice(Math.max(0, i - 2), i + 3).map(r => r.count);
+      const right = i >= ROWS.length / 2;
+      const near = (right ? ROWS.slice(Math.max(0, i - 3), i + 1) : ROWS.slice(i, i + 4)).map(r => r.count);
       const ny = base - Math.max(...near) * (ph + gap) - 46;
-      const right = i >= ROWS.length / 2, nx = cx + (right ? pw / 2 : -pw / 2);
+      const nx = cx + (right ? pw / 2 : -pw / 2), prev = ROWS[i - 1];
       svg.append("text").attr("x", nx).attr("y", ny).attr("text-anchor", right ? "end" : "start")
         .attr("font-family", "Caveat").attr("font-weight", 700).attr("font-size", 24).attr("fill", INK)
-        .text(row.count + " in " + row.label);
+        .text(prev ? "after " + prev.count + " in " + prev.label : row.count + " in " + row.label);
       const pen = { ...sketch, roughness: 1, stroke: INK, strokeWidth: 1.7, seed: 41 };
       const ay = top - 34, bend = right ? 5 : -5;
       put(svg.node(), rc.curve([[cx, ny + 9], [cx + bend, (ny + 9 + ay) / 2], [cx, ay]], pen));

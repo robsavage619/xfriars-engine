@@ -85,7 +85,20 @@ def test_deadline_rows_carry_names_and_deadline_date() -> None:
     legs += [(2022, "2022-08-01", "Josh Hader"), (2022, "2022-08-02", "Juan Soto")]
     f = DeadlineHistoryDetector().run(_conn(legs), date(2026, 6, 16))[0].facts_json
     assert f["card_hint"] == "nameplates"
+    assert f["title"] == "1 DEADLINE ADDITION IN 2025"
     assert f["source"] == "MLB Stats API transactions"
     by_year = {r[0]: r for r in f["rows"]}
     assert by_year["2022"][1:] == [2, "Josh Hader; Juan Soto", "Aug 2"]
     assert all(r[1] == (len(r[2].split("; ")) if r[2] else 0) for r in f["rows"])
+
+
+def test_same_day_acquisitions_have_a_stable_order() -> None:
+    """Several players land on one date; without a tie-break the row and its id change per run."""
+    base = [(y, f"{y}-07-30", f"P{y}") for y in (2023, 2024)]
+    day = [(2025, "2025-07-31", n) for n in ("Mason Miller", "Freddy Fermin", "JP Sears")]
+    runs = [
+        DeadlineHistoryDetector().run(_conn(base + order), date(2026, 6, 16))[0]
+        for order in (day, day[::-1])
+    ]
+    assert runs[0].candidate_id == runs[1].candidate_id
+    assert runs[0].facts_json["rows"][-1][2] == "Freddy Fermin; JP Sears; Mason Miller"

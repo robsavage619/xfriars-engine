@@ -61,7 +61,7 @@ def _deadline_adds(conn: duckdb.DuckDBPyConnection, as_of: date) -> dict[int, li
     rows = conn.execute(
         """
         SELECT trade_season, date, player_name FROM hist.trade_player_unified
-        WHERE to_team_bref = ? AND trade_season >= ? ORDER BY date
+        WHERE to_team_bref = ? AND trade_season >= ? ORDER BY date, player_name
         """,
         [_SD_BREF, min(_DEADLINES)],
     ).fetchall()
@@ -125,7 +125,7 @@ class DeadlineHistoryDetector:
         highlight = [Mark(row_index=len(ordered) - 1, label=str(latest_year))]
 
         dataset = ChartDataset(
-            title="PADRES DEADLINE ADDITIONS",
+            title=f"{latest_n} DEADLINE ADDITION{'' if latest_n == 1 else 'S'} IN {latest_year}",
             subtitle="Players acquired by trade on deadline day or in the 30 days before it",
             as_of=as_of,
             columns=[
