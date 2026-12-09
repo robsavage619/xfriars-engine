@@ -24,6 +24,20 @@ The exporter SHALL write an allow-listed set of fields, and the build SHALL fail
 - **WHEN** a record carries a field outside the allow-list
 - **THEN** the build fails and names the field
 
+### Requirement: Story exports carry their share card
+
+A story export SHALL include the card the engine rendered for that story as a PNG, with alt text, and the card SHALL have passed the same gates as the story. The card SHALL be rendered under the current likeness setting.
+
+#### Scenario: Story with a card
+
+- **WHEN** a story export is written
+- **THEN** it names a PNG that passed the digit audit, scope guard and layout gates, plus alt text, and the site uses it as the page's share image
+
+#### Scenario: Takedown flag set
+
+- **WHEN** the likeness flag is set
+- **THEN** the exported card shows no headshot or team logo
+
 ### Requirement: Exports carry their date
 
 Each exported record SHALL carry its data sources and through date.

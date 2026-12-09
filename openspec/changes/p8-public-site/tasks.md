@@ -5,6 +5,7 @@
 - [ ] 1.1 Define the allow-listed record shape
 - [ ] 1.2 Build the exporter and run the digit audit and scope guard on its output
 - [ ] 1.3 Fail the build on a field outside the allow-list
+- [ ] 1.4 Export the story's rendered card as a PNG for the share image, only after the card has passed the digit audit, scope guard and layout gates, and name it with alt text in the record (`card.file`, `card.alt`)
 
 ## 2. Likeness switch
 
