@@ -25,7 +25,7 @@
 - [ ] 4.3 Content security policy with no third-party scripts; download the chosen free font files at build time, pin them and serve them from the site's own origin; test the animation libraries under it
 - [ ] 4.4 Build one story page on a phone under the 150 KB and 60 fps budget, with reduced motion honored
 - [ ] 4.5 Measure the bundle and drop Motion or GSAP if one is not earning its weight
-- [ ] 4.6 Read taste-skill's `consistency.mjs` and list which checks run on an Astro page without its kit; keep those, skip the rest
+- [x] 4.6 Read taste-skill's `consistency.mjs` and list which checks run on an Astro page without its kit; keep those, skip the rest
 
 ## 5. Rest of the site
 
