@@ -125,8 +125,10 @@ html, body { width: 540px; height: 675px; overflow: hidden; background: {{ paper
     const rays = [byPrice[0], hotTeam, byPrice[byPrice.length - 1]].filter(Boolean);
     rays.forEach((t, i) => {
       const [ex, ey] = exit(slope(t));
+      // The Padres' line is gold with an espresso edge (same seed, so the two strokes share one path).
+      if (t.hot) put(rc.line(x(0), y(0), x(ex), y(ey), { ...sk, roughness: 1, stroke: INK, strokeWidth: 6.4, seed: 11 + i }));
       put(rc.line(x(0), y(0), x(ex), y(ey), { ...sk, roughness: 1, stroke: t.hot ? GOLD : SOFT,
-        strokeWidth: t.hot ? 2.4 : 1.3, strokeLineDash: t.hot ? undefined : [6, 5], seed: 11 + i }));
+        strokeWidth: t.hot ? 3.6 : 1.3, strokeLineDash: t.hot ? undefined : [6, 5], seed: 11 + i }));
       // Label inside the plot, at the line's far end: above it if it leaves the right edge,
       // beside it if it leaves the top.
       if (t.hot) return;   // its label sits on the line in the open space left of the Padres' dot
@@ -137,12 +139,17 @@ html, body { width: 540px; height: 675px; overflow: hidden; background: {{ paper
         .attr("class", "ray-label");
     });
 
-    // Dots, Padres last so they sit on top.
-    const order = [...TEAMS].sort((a, b) => a.hot - b.hot);
+    // Dots, Padres first: a solid gold dot with an espresso outline, and HOU's dot, which nearly
+    // coincides with it, is drawn on top so it shows inside the gold.
+    const order = [...TEAMS].sort((a, b) => b.hot - a.hot);
     order.forEach((t, i) => {
-      const r = t.hot ? 7.5 : 3.6;   // the Padres are a hollow ring, so a team under them still shows
+      const hotPx = hotTeam ? [x(hotTeam.war), y(hotTeam.pay)] : null;
+      const twin = !t.hot && hotPx && Math.hypot(x(t.war) - hotPx[0], y(t.pay) - hotPx[1]) < 14;
+      const r = t.hot ? 10 : twin ? 4.2 : 3.6;
+      // A team sitting inside the gold dot is a hollow ring, so the gold still shows.
       const c = rc.circle(x(t.war), y(t.pay), r * 2, { ...sk, roughness: 0.6, stroke: INK,
-        stroke: t.hot ? GOLD : INK, strokeWidth: t.hot ? 3.2 : 1, fill: t.hot ? undefined : INK, fillStyle: "solid", seed: 70 + i });
+        strokeWidth: t.hot ? 2.4 : twin ? 1.8 : 1, fill: t.hot ? GOLD : twin ? undefined : INK,
+        fillStyle: "solid", seed: 70 + i });
       c.classList.add("mark");
       put(c);
     });
@@ -156,7 +163,15 @@ html, body { width: 540px; height: 675px; overflow: hidden; background: {{ paper
 
     // Label every dot; try spots around it and keep the first that hits nothing placed.
     const placed = [...svg.selectAll("text").nodes()].map(n => n.getBBox());
-    const dots = TEAMS.map(t => ({ x: x(t.war), y: y(t.pay), r: t.hot ? 10 : 6.5 }));
+    const dots = TEAMS.map(t => ({ x: x(t.war), y: y(t.pay), r: t.hot ? 13 : 6.5 }));
+    if (hotTeam) {   // the thick Padres line is an obstacle too: sample it as small dots
+      const [ex, ey] = exit(slope(hotTeam));
+      for (let f = 0; f <= 1.0001; f += 0.01) dots.push({ x: x(ex * f), y: y(ey * f), r: 6 });
+      // ...and so is the pen arrow into the Padres' dot, which is drawn after the labels.
+      const hx = x(hotTeam.war), hy = y(hotTeam.pay);
+      for (const [px, py] of [[-68, -36], [-50, -44], [-25, -49], [-10, -40], [2, -24], [3, -17]])
+        dots.push({ x: hx + px, y: hy + py, r: 9 });
+    }
     const hits = b => placed.some(p => b.x < p.x + p.width && p.x < b.x + b.width && b.y < p.y + p.height && p.y < b.y + b.height)
       || dots.some(d => d.x + d.r > b.x && d.x - d.r < b.x + b.width && d.y + d.r > b.y && d.y - d.r < b.y + b.height)
       || b.x < 0 || b.x + b.width > W || b.y < 0 || b.y + b.height > H - m.b + 4;
@@ -166,7 +181,9 @@ html, body { width: 540px; height: 675px; overflow: hidden; background: {{ paper
                    [0, 34, "middle", 1], [0, -34, "middle", 1], [30, 22, "start", 1], [-30, 22, "end", 1],
                    [30, -22, "start", 1], [-30, -22, "end", 1]];
     [...TEAMS].sort((a, b) => b.hot - a.hot).forEach(t => {
-      const cx = x(t.war), cy = y(t.pay), r = t.hot ? 8 : 4;
+      const cx = x(t.war), cy = y(t.pay), r = t.hot ? 11 : 4;
+      const twin = !t.hot && hotTeam && Math.hypot(cx - x(hotTeam.war), cy - y(hotTeam.pay)) < 14;
+      if (twin) return;   // drawn below, on a leader line, so it cannot be mistaken for the gold dot
       for (const [dx, dy, anchor, leader] of spots) {
         const lx = cx + Math.sign(dx) * r + dx, ly = cy + Math.sign(dy) * r + dy;
         const n = txt(lx, ly, t.code,
@@ -186,6 +203,14 @@ html, body { width: 540px; height: 675px; overflow: hidden; background: {{ paper
       }
       const n = txt(cx + r + 4, cy, t.code, { size: 11.5 });   // last resort: the gate will say so
       placed.push(n.node().getBBox());
+    });
+
+    // The team whose dot sits inside the gold one: label it straight below, tied by a thin leader.
+    TEAMS.filter(t => hotTeam && !t.hot && Math.hypot(x(t.war) - x(hotTeam.war), y(t.pay) - y(hotTeam.pay)) < 14).forEach(t => {
+      const cx = x(t.war), cy = y(t.pay);
+      svg.append("line").attr("x1", cx).attr("y1", cy + 5).attr("x2", cx).attr("y2", cy + 29)
+        .attr("stroke", SOFT).attr("stroke-width", 1);
+      txt(cx, cy + 38, t.code, { anchor: "middle", size: 11.5, weight: 700 });
     });
 
     // Pen note in the open upper-left, arrow to the Padres' dot; "cheaper WAR" inside the wedge.
