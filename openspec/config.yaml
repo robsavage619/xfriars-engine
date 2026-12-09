@@ -1,0 +1,14 @@
+schema: spec-driven
+
+context: |
+  Source plan: docs/GAP_PLAN.md (2026-12-08). One change per phase, p1 to p9.
+  Order of work: p1, p2, p3, p5, p6, p7, p8, p9. p4 runs alongside.
+  Claude never computes stats; every number comes from SQL detectors and lands in facts_json.
+  The Studio never calls a model.
+  Coverage windows bound every superlative: MLB Stats API 2010+, Statcast 2015+, bWAR 1871+.
+  Every new or changed visual goes through the dataviz-designer: CONCEPT, READBACK, REVIEW.
+  Copy is humanized first and digit audited second. No em or en dashes.
+
+rules:
+  tasks:
+    - Every task group ends in a check that fails today and passes when the gap is closed

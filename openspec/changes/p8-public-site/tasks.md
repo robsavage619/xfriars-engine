@@ -1,0 +1,41 @@
+# Tasks
+
+## 1. Exporter
+
+- [ ] 1.1 Define the allow-listed record shape
+- [ ] 1.2 Build the exporter and run the digit audit and scope guard on its output
+- [ ] 1.3 Fail the build on a field outside the allow-list
+
+## 2. Likeness switch
+
+- [ ] 2.1 Add one flag for headshots and logos across the 11 source files and 3 templates
+- [ ] 2.2 Test: every card renders and passes its gate with the flag on
+
+## 3. Accounts and hosting
+
+- [ ] 3.1 Passkeys or hardware keys on GitHub, the registrar and any new host
+- [ ] 3.2 Check `robsavage.ai` availability and price; buy it and set a transfer lock
+- [ ] 3.3 Decide path or subdomain, and host or proxy for full headers
+- [ ] 3.4 Locked dependency versions, vulnerability alerts, deploy permissions limited to this site
+
+## 4. First page
+
+- [ ] 4.1 Create the `xfriars` repo with Astro
+- [ ] 4.2 Design type, layout and the five interactions against labelled sample values
+- [ ] 4.3 Content security policy with no third-party scripts; self-host fonts; test the animation libraries under it
+- [ ] 4.4 Build one story page on a phone under the 150 KB and 60 fps budget, with reduced motion honored
+- [ ] 4.5 Measure the bundle and drop Motion or GSAP if one is not earning its weight
+
+## 5. Rest of the site
+
+- [ ] 5.1 Home page
+- [ ] 5.2 Player pages
+- [ ] 5.3 Method page
+- [ ] 5.4 Source credits, Retrosheet notice and non-affiliation statement on every page
+- [ ] 5.5 Ship font and library license texts beside the files
+
+## 6. Launch
+
+- [ ] 6.1 Lawyer review of the marks section, the brand name and the wordmark
+- [ ] 6.2 Move the engine `docs/` pages off Google Fonts
+- [ ] 6.3 Deploy only when phase 1, the exporter gates and the likeness switch are all done

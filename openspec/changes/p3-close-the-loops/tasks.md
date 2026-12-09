@@ -1,0 +1,37 @@
+# Tasks
+
+## 1. Gates
+
+- [ ] 1.1 Call `can_support` in `daily`, `discover` and `story`
+- [ ] 1.2 Re-audit which paths still skip the referee and the digit gates
+
+## 2. Predictions
+
+- [ ] 2.1 Log predictions on every `daily` run
+- [ ] 2.2 Grade matured calls on every `daily` run
+
+## 3. Scout
+
+- [ ] 3.1 Point scout at `stat_candidates`
+
+## 4. Copy
+
+- [ ] 4.1 Add the tell audit to draft ingest
+- [ ] 4.2 Extend the digit audit to long-form and daily copy
+- [ ] 4.3 Check each digit against the fact it states
+- [ ] 4.4 Enforce humanize first, audit second
+
+## 5. Voice
+
+- [ ] 5.1 List every conflict across the five sources and get a ruling on each
+- [ ] 5.2 Merge into one source with tweet and long-form sections
+- [ ] 5.3 Point `app/prompts.py` and `caption.py` at it
+
+## 6. Posting
+
+- [ ] 6.1 Decide: build live posting or keep copy and paste
+
+## 7. Supersede
+
+- [x] 7.1 Supersede on the same claim key, including dull and unfunded restatements (f11f8f5)
+- [x] 7.2 Keep one card per claim in a batch (f11f8f5)

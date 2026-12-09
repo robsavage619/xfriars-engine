@@ -1,0 +1,18 @@
+# Tasks
+
+## 1. Lenses
+
+- [ ] 1.1 Season review lens
+- [ ] 1.2 Acquisition lens
+- [ ] 1.3 History lens, bounded by the coverage windows
+
+## 2. Studio
+
+- [ ] 2.1 Event ingest action
+- [ ] 2.2 Post metrics form
+- [ ] 2.3 Posting action, if phase 3 decides to build it
+
+## 3. Docs
+
+- [ ] 3.1 Correct the README on manager data and park adjustment
+- [ ] 3.2 Make the article base URL one setting

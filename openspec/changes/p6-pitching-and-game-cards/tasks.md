@@ -1,0 +1,33 @@
+# Tasks
+
+## 1. 6a Pitch data
+
+- [ ] 1.1 Ingest pitches for the whole staff, including new arrivals
+- [ ] 1.2 Ingest a league sample
+- [ ] 1.3 Compute league percentiles for velocity and whiff rate
+
+## 2. 6b Start summary card
+
+- [ ] 2.1 Designer CONCEPT
+- [ ] 2.2 Build the card from `build_arsenal`, `build_zone` and `build_release`
+- [ ] 2.3 READBACK and REVIEW
+- [ ] 2.4 Test: renders for any 2026 start and passes the digit audit
+
+## 3. 6c Per-game card
+
+- [ ] 3.1 Define the turning point rule
+- [ ] 3.2 Designer CONCEPT
+- [ ] 3.3 Build the card
+- [ ] 3.4 READBACK and REVIEW
+- [ ] 3.5 Replay the 2026 schedule: 162 cards, none skipped silently
+
+## 4. 6d Automation
+
+- [ ] 4.1 Render and queue both cards from the scheduled job after each final
+
+## 5. 6e Detectors
+
+- [ ] 5.1 Velocity change
+- [ ] 5.2 Pitch-mix change
+- [ ] 5.3 New-pitch detection
+- [ ] 5.4 Check each emits rarity evidence and joins an FDR family
