@@ -14,5 +14,5 @@
 
 ## 3. Docs
 
-- [ ] 3.1 Correct the README on manager data and park adjustment
-- [ ] 3.2 Make the article base URL one setting
+- [x] 3.1 Correct the README on manager data and park adjustment (README limits paragraph already corrected in d51cb37; checked against detect/manager_history.py and detect/park.py)
+- [x] 3.2 Make the article base URL one setting (config.PAGES_BASE_URL is the only use, env PADRES_PAGES_BASE_URL; tests/test_config.py)
