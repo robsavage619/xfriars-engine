@@ -27,7 +27,7 @@
 
 ## 5. 6e Detectors
 
-- [ ] 5.1 Velocity change
-- [ ] 5.2 Pitch-mix change
-- [ ] 5.3 New-pitch detection
-- [ ] 5.4 Check each emits rarity evidence and joins an FDR family
+- [x] 5.1 Velocity change (`FastballVeloChangeDetector` (last 3 outings vs prior, permutation test, family `velocity`))
+- [x] 5.2 Pitch-mix change (`PitchMixChangeDetector` (family `pitch_mix`, Bonferroni over types))
+- [x] 5.3 New-pitch detection (`NewPitchDetector` (binomial tail vs smoothed baseline rate))
+- [x] 5.4 Check each emits rarity evidence and joins an FDR family (tests in `tests/test_pitching_change.py`; BH within family honours `fdr_mode`)

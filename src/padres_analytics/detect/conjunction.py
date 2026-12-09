@@ -241,6 +241,7 @@ _METRIC_FAMILIES: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("defense", ("oaa", "arm_strength", "arm_value", "range", "framing", "pop_time")),
     ("power_output", ("home_run", "_hr", "slg", "iso")),
     ("velocity", ("fastball_velo", "release_speed", "spin")),
+    ("pitch_mix", ("pitch_mix", "new_pitch")),
 )
 
 # More than this and a card stops being a story and becomes a stat dump.
