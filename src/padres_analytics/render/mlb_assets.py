@@ -6,6 +6,7 @@ All paths returned are absolute and suitable for file:// loading at render time.
 
 from __future__ import annotations
 
+import hashlib
 import logging
 import urllib.request
 from pathlib import Path
@@ -75,6 +76,16 @@ _PHOTO_URL = (
 # ── Download helpers ───────────────────────────────────────────────────────────
 
 
+# MLB answers 200 with one of these in place of a real headshot: the grey silhouette
+# for an unknown id, and (since early December 2026) a home-plate graphic for every
+# player. Checked on the bytes, since the status and the URL look the same.
+# ponytail: fixed fingerprints, a new stand-in design slips through until added here.
+_STAND_IN_MD5 = {
+    "0b1ff24ce8e6b899e1ce22d1520154a5",  # silhouette, 213 px
+    "e8d4e61171c4724c1f8fce158c4e379b",  # home plate, 213 px
+}
+
+
 def _fetch(url: str, dest: Path) -> None:
     dest.parent.mkdir(parents=True, exist_ok=True)
     req = urllib.request.Request(url, headers={"User-Agent": "xFriars/1.0"})
@@ -127,6 +138,10 @@ def player_photo_path(mlb_id: int) -> Path | None:
             logger.warning("Failed to download photo for %d: %s", mlb_id, exc)
             return None
 
+    if hashlib.md5(dest.read_bytes()).hexdigest() in _STAND_IN_MD5:
+        logger.warning("MLB served a stand-in, not a photo, for %d; leaving it out", mlb_id)
+        dest.unlink()
+        return None
     return dest
 
 
