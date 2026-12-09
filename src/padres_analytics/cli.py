@@ -1251,6 +1251,7 @@ def story(
     from padres_analytics.detect.story import build_funk_story
     from padres_analytics.render.cards import RenderError
     from padres_analytics.render.cards import render as render_card
+    from padres_analytics.storage.coverage import STORY_NEEDS, unsupported
     from padres_analytics.storage.db import connect
 
     ref_season = season or _default_season()
@@ -1261,6 +1262,9 @@ def story(
 
     with connect(read_only=True) as conn:
         _require_fresh(conn, ref_season)
+        if refused := unsupported(conn, STORY_NEEDS[kind], ref_season, _la_today()):
+            typer.echo(" ".join(refused), err=True)
+            raise typer.Exit(GATE)
         card = builders[kind](conn, ref_season)
 
     if card is None:

@@ -126,3 +126,21 @@ def test_every_lens_declares_what_it_needs() -> None:
 
     lenses = {d.__name__.removeprefix("detect_") for d in angles_mod._DETECTORS}
     assert lenses == set(LENS_NEEDS)
+
+
+def test_funk_story_refuses_without_percentile_coverage(
+    padres_db: duckdb.DuckDBPyConnection,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    import typer
+
+    monkeypatch.setattr(cli, "_require_fresh", lambda *a: None)
+    monkeypatch.setattr(cli, "_la_today", lambda: _AS_OF)
+    monkeypatch.setattr("padres_analytics.storage.db.connect", lambda **k: nullcontext(padres_db))
+    # `pad story` resolves to the infographic command, so the funk path is called directly.
+    with pytest.raises(typer.Exit) as exc:
+        cli.story(kind="funk", season=2026)
+
+    assert exc.value.exit_code == cli.GATE
+    assert "approach-state unsupported" in capsys.readouterr().err

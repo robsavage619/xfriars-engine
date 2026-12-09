@@ -81,6 +81,11 @@ LENS_NEEDS: dict[str, tuple[str, ...]] = {
     "league_control": (GAME_TREND,),
 }
 
+# What each composed story card (detect.story) reads before it can be drawn.
+STORY_NEEDS: dict[str, tuple[str, ...]] = {
+    "funk": (APPROACH_STATE, SWING_PATH_STATE),  # percentile ranks
+}
+
 
 @dataclass(frozen=True)
 class DomainSpec:
@@ -424,6 +429,19 @@ def can_support(reports: list[CoverageReport], capability: str) -> tuple[bool, s
         if capability in r.blocks:
             return False, f"{r.domain} blocked: {r.reason}"
     return False, "no domain in the contract underpins this capability"
+
+
+def unsupported(
+    conn: duckdb.DuckDBPyConnection, needs: tuple[str, ...], season: int, today: date
+) -> list[str]:
+    """One note per capability in ``needs`` the data cannot support; empty means go."""
+    reports = audit(conn, date.min if season < default_season(today) else today)
+    notes = []
+    for cap in needs:
+        ok, why = can_support(reports, cap)
+        if not ok:
+            notes.append(f"Coverage: {cap} unsupported ({why}).")
+    return notes
 
 
 def gate_lenses(
