@@ -21,8 +21,10 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from padres_analytics.app import chains, jobs, prompts, results
+from padres_analytics.app import queue as lead_queue
 from padres_analytics.config import CARDS_DIR, DUCKDB_PATH, INBOX_DIR
 from padres_analytics.detect.candidates import ChartDataset, SpatialDataset, TablePayload
+from padres_analytics.learn.features import REJECT_REASONS
 from padres_analytics.render.cards import RenderError, render
 from padres_analytics.render.mlb_assets import (
     BREF_TO_MLBAM,
@@ -313,6 +315,38 @@ def list_candidates(status: str = "new") -> list[dict[str, Any]]:
         conn.close()
 
 
+@app.get("/api/queue")
+def get_queue() -> dict[str, Any]:
+    """The ranked lead queue with its three scores and the ship rate."""
+    conn = _ro()
+    try:
+        return lead_queue.ranked_queue(conn)
+    finally:
+        conn.close()
+
+
+@app.get("/api/reject-reasons")
+def reject_reasons() -> list[str]:
+    """The reasons a rejection can carry."""
+    return list(REJECT_REASONS)
+
+
+class RejectBody(BaseModel):
+    """Optional reason recorded with a rejection."""
+
+    reason: str | None = None
+
+
+def _checked_reason(body: RejectBody | None) -> str | None:
+    reason = body.reason if body else None
+    if reason is not None and reason not in REJECT_REASONS:
+        raise HTTPException(
+            status_code=422,
+            detail=f"Unknown reason {reason!r}; use one of {sorted(REJECT_REASONS)}",
+        )
+    return reason
+
+
 @app.post("/api/candidates/{candidate_id}/render")
 async def render_candidate_card(
     candidate_id: str, visual: str = "table", card: str | None = None
@@ -428,8 +462,9 @@ def get_candidate_card(candidate_id: str) -> FileResponse:
 
 
 @app.post("/api/candidates/{candidate_id}/reject")
-def reject_candidate(candidate_id: str) -> dict[str, str]:
+def reject_candidate(candidate_id: str, body: RejectBody | None = None) -> dict[str, str]:
     """Reject a new candidate — curation kill switch. Only 'new' can be rejected."""
+    reason = _checked_reason(body)
     conn = _rw()
     try:
         row = conn.execute(
@@ -444,8 +479,9 @@ def reject_candidate(candidate_id: str) -> dict[str, str]:
                 detail=f"Only 'new' candidates can be rejected (status: {row[0]!r})",
             )
         conn.execute(
-            "UPDATE stat_candidates SET status = 'rejected' WHERE candidate_id = ?",
-            [candidate_id],
+            "UPDATE stat_candidates SET status = 'rejected', reject_reason = ? "
+            "WHERE candidate_id = ?",
+            [reason, candidate_id],
         )
         return {"candidate_id": candidate_id, "status": "rejected"}
     finally:
@@ -513,7 +549,8 @@ def list_drafts(status: str = "pending,verified,approved") -> list[dict[str, Any
             SELECT td.draft_id, td.candidate_id, td.status, td.text,
                    td.media_path, td.interesting_judgment, td.is_projection,
                    CAST(td.created_at AS VARCHAR),
-                   sc.detector, sc.novelty_score, sc.facts_json, sc.claim_scope
+                   sc.detector, sc.novelty_score, sc.facts_json, sc.claim_scope,
+                   sc.provenance_json, CAST(sc.as_of AS VARCHAR)
             FROM tweet_drafts td
             JOIN stat_candidates sc ON sc.candidate_id = td.candidate_id
             WHERE td.status IN ({placeholders})
@@ -542,6 +579,7 @@ def list_drafts(status: str = "pending,verified,approved") -> list[dict[str, Any
                     "facts": facts,
                     "claim_scope": r[11],
                     "referee": _referee_state(conn, r[0]),
+                    **lead_queue.sources_for(r[12], r[13]),
                 }
             )
         return result
@@ -598,9 +636,20 @@ def update_draft_text(draft_id: str, body: DraftTextUpdate) -> dict[str, Any]:
 
 @app.post("/api/drafts/{draft_id}/approve")
 def approve_draft(draft_id: str) -> dict[str, str]:
-    """Approve a verified draft."""
+    """Approve a verified draft. A draft that names no data source is refused."""
     conn = _rw()
     try:
+        row = conn.execute(
+            "SELECT sc.provenance_json, CAST(sc.as_of AS VARCHAR) FROM tweet_drafts td "
+            "JOIN stat_candidates sc ON sc.candidate_id = td.candidate_id "
+            "WHERE td.draft_id = ?",
+            [draft_id],
+        ).fetchone()
+        if row is not None and not lead_queue.sources_for(row[0], row[1])["sources"]:
+            raise HTTPException(
+                status_code=422,
+                detail="No data source on this draft; it cannot be approved without one.",
+            )
         transition(conn, draft_id, "approved")
         return {"draft_id": draft_id, "status": "approved"}
     except StateTransitionError as exc:
@@ -610,11 +659,15 @@ def approve_draft(draft_id: str) -> dict[str, str]:
 
 
 @app.post("/api/drafts/{draft_id}/reject")
-def reject_draft(draft_id: str) -> dict[str, str]:
-    """Reject a draft (any pre-posted state)."""
+def reject_draft(draft_id: str, body: RejectBody | None = None) -> dict[str, str]:
+    """Reject a draft (any pre-posted state), recording why when given."""
+    reason = _checked_reason(body)
     conn = _rw()
     try:
         transition(conn, draft_id, "rejected")
+        conn.execute(
+            "UPDATE tweet_drafts SET reject_reason = ? WHERE draft_id = ?", [reason, draft_id]
+        )
         return {"draft_id": draft_id, "status": "rejected"}
     except StateTransitionError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc

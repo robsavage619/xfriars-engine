@@ -14,6 +14,7 @@ import type {
   PostedItem,
   Predictions,
   Prompt,
+  Queue,
   Stats,
 } from "./types.ts";
 
@@ -65,13 +66,19 @@ export const api = {
   candidates: (status = "new"): Promise<Candidate[]> =>
     fetch(`${BASE}/candidates?status=${status}`).then((r) => _json<Candidate[]>(r)),
 
+  queue: (): Promise<Queue> => fetch(`${BASE}/queue`).then((r) => _json<Queue>(r)),
+
+  rejectReasons: (): Promise<string[]> =>
+    fetch(`${BASE}/reject-reasons`).then((r) => _json<string[]>(r)),
+
   renderCandidate: (id: string): Promise<{ card_path: string }> =>
     _post(`/candidates/${id}/render`),
 
   candidateImageUrl: (id: string, bust?: number): string =>
     `${BASE}/candidates/${id}/card.png${bust ? `?v=${bust}` : ""}`,
 
-  rejectCandidate: (id: string): Promise<unknown> => _post(`/candidates/${id}/reject`),
+  rejectCandidate: (id: string, reason?: string): Promise<unknown> =>
+    _post(`/candidates/${id}/reject`, { reason }),
 
   // ── Drafts ─────────────────────────────────────────────────────────────────
   drafts: (status = "pending,verified,approved"): Promise<Draft[]> =>
@@ -85,7 +92,8 @@ export const api = {
     }).then((r) => _json(r)),
 
   approveDraft: (id: string): Promise<unknown> => _post(`/drafts/${id}/approve`),
-  rejectDraft: (id: string): Promise<unknown> => _post(`/drafts/${id}/reject`),
+  rejectDraft: (id: string, reason?: string): Promise<unknown> =>
+    _post(`/drafts/${id}/reject`, { reason }),
 
   // ── Prompt desk ────────────────────────────────────────────────────────────
   divePrompt: (leadId: string): Promise<Prompt> =>

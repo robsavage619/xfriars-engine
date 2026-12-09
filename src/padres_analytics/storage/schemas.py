@@ -12,7 +12,7 @@ import duckdb
 
 logger = logging.getLogger(__name__)
 
-SCHEMA_VERSION = 19
+SCHEMA_VERSION = 20
 
 DDL_STATEMENTS: tuple[str, ...] = (
     """
@@ -333,6 +333,38 @@ DDL_STATEMENTS: tuple[str, ...] = (
     CREATE INDEX IF NOT EXISTS idx_sc_pitches_pitcher_season
         ON statcast_pitches(pitcher_id, season)
     """,
+    # League pitcher sample: one aggregate row per pitcher-season, never raw
+    # pitches. Kept out of statcast_pitches so every Padres-scoped pitch query
+    # stays Padres-only; the sample exists only to rank a pitcher against others.
+    """
+    CREATE TABLE IF NOT EXISTS league_pitcher_sample (
+        pitcher_id   INTEGER NOT NULL,
+        pitcher_name VARCHAR,
+        season       INTEGER NOT NULL,
+        pitches      INTEGER,
+        fb_pitches   INTEGER,
+        fb_velo      DOUBLE,
+        swings       INTEGER,
+        whiffs       INTEGER,
+        ingested_at  TIMESTAMP,
+        PRIMARY KEY (pitcher_id, season)
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS pitch_league_percentiles (
+        season       INTEGER NOT NULL,
+        pitcher_id   INTEGER NOT NULL,
+        pitcher_name VARCHAR,
+        metric       VARCHAR NOT NULL,
+        value        DOUBLE,
+        sample_n     INTEGER,
+        percentile   DOUBLE,
+        population   INTEGER,
+        is_padre     BOOLEAN,
+        computed_at  TIMESTAMP,
+        PRIMARY KEY (season, pitcher_id, metric)
+    )
+    """,
     """
     CREATE TABLE IF NOT EXISTS statcast_batter_pitches (
         batter_id        INTEGER NOT NULL,
@@ -587,6 +619,8 @@ COLUMN_MIGRATIONS: tuple[tuple[str, str], ...] = (
     ("game_schedule", "home_score INTEGER"),
     ("game_schedule", "away_score INTEGER"),
     ("statcast_batter_exitvelo_barrels", "hard_hit_percent DOUBLE"),
+    ("stat_candidates", "reject_reason VARCHAR"),
+    ("tweet_drafts", "reject_reason VARCHAR"),
 )
 
 

@@ -3,14 +3,15 @@ import useSWR from "swr";
 import { api } from "../api.ts";
 import { PromptPanel, type PromptRequest } from "../components/PromptPanel.tsx";
 import { CopyButton, Empty, Fetch, Lane } from "../components/common.tsx";
-import type { Board, BoardLead, Candidate } from "../types.ts";
+import { RejectReason } from "../components/RejectReason.tsx";
+import type { Board, BoardLead, QueueLead } from "../types.ts";
 
 function CandidateRow({
   cand,
   onPrompt,
   onChanged,
 }: {
-  cand: Candidate;
+  cand: QueueLead;
   onPrompt: (r: PromptRequest) => void;
   onChanged: () => void;
 }) {
@@ -25,8 +26,14 @@ function CandidateRow({
       <div className="finding-top">
         <span className="finding-kind">{cand.detector}</span>
         <span className="finding-subject">{cand.subject}</span>
-        <span className="finding-score">{cand.novelty_score.toFixed(2)}</span>
+        <span className="finding-score">#{cand.rank}</span>
       </div>
+      <p className="finding-meta" title={cand.scores.flags.join("; ")}>
+        <span className="chip">surprise {cand.scores.surprise.toFixed(2)}</span>
+        <span className="chip">relevance {cand.scores.relevance.toFixed(2)}</span>
+        <span className="chip">reliability x{cand.scores.reliability.toFixed(2)}</span>
+        {!cand.scores.scored && <span className="chip chip-warn">not scored</span>}
+      </p>
       <p className="finding-headline">{headline}</p>
       <p className="finding-meta">
         {cand.claim_scope && <span className="chip">{cand.claim_scope}</span>}
@@ -64,15 +71,12 @@ function CandidateRow({
         >
           {rendering ? "Rendering…" : preview ? "Re-render card" : "Preview card"}
         </button>
-        <button
-          className="link link-mute"
-          onClick={async () => {
-            await api.rejectCandidate(cand.candidate_id);
+        <RejectReason
+          onReject={async (reason) => {
+            await api.rejectCandidate(cand.candidate_id, reason);
             onChanged();
           }}
-        >
-          Reject
-        </button>
+        />
       </div>
     </div>
   );
@@ -149,12 +153,12 @@ function LeadRow({
 }
 
 export function Triage() {
-  const candidates = useSWR("candidates", () => api.candidates("new"));
+  const queue = useSWR("queue", api.queue);
   const board = useSWR<Board>("board", api.board, { refreshInterval: 6000 });
   const [prompt, setPrompt] = useState<PromptRequest | null>(null);
 
   const refresh = () => {
-    void candidates.mutate();
+    void queue.mutate();
     void board.mutate();
   };
 
@@ -196,16 +200,25 @@ export function Triage() {
         </Fetch>
       </Lane>
 
-      <Lane title="Candidates" note="Verified findings ranked by novelty, ready to be written up">
+      <Lane
+        title="Candidates"
+        note="Ranked on surprise, relevance and reliability. Shipped and rejected claims stay out."
+      >
         <Fetch
-          data={candidates.data}
-          error={candidates.error}
-          isEmpty={(d) => d.length === 0}
+          data={queue.data}
+          error={queue.error}
+          isEmpty={(d) => d.leads.length === 0}
           empty={<Empty>No open candidates. Run discovery to generate some.</Empty>}
         >
-          {(list) => (
+          {(q) => (
             <div className="finding-list">
-              {list.map((c) => (
+              <p className="lane-note">
+                Ship rate {q.ship_rate.rate === null ? "n/a" : `${(q.ship_rate.rate * 100).toFixed(0)}%`}{" "}
+                ({q.ship_rate.shipped} of {q.ship_rate.queued} surfaced). Held back:{" "}
+                {q.boring_held_back} boring, {q.settled_held_out} settled, {q.repeats_collapsed}{" "}
+                repeats.
+              </p>
+              {q.leads.map((c) => (
                 <CandidateRow
                   key={c.candidate_id}
                   cand={c}

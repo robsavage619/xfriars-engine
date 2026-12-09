@@ -6,7 +6,7 @@ import { PromptPanel, type PromptRequest } from "../components/PromptPanel.tsx";
 import { BoardCardTile } from "../components/BoardCardTile.tsx";
 import { Fetch, Lane } from "../components/common.tsx";
 import { useJob } from "../hooks/useJob.ts";
-import type { Board, CoverageReport, Stats } from "../types.ts";
+import type { Board, CoverageReport, Queue, Stats } from "../types.ts";
 
 function StatStrip({ stats }: { stats: Stats }) {
   const cells: [string, number][] = [
@@ -25,6 +25,31 @@ function StatStrip({ stats }: { stats: Stats }) {
           <span className="stat-label">{label}</span>
         </div>
       ))}
+    </div>
+  );
+}
+
+/** The top-ranked lead with the three scores that put it there, and the ship rate. */
+function TopLead({ queue, onNavigate }: { queue: Queue; onNavigate: (tab: string) => void }) {
+  const top = queue.leads[0];
+  const rate = queue.ship_rate;
+  return (
+    <div className="next-up">
+      {top ? (
+        <button className="next-item" onClick={() => onNavigate("triage")}>
+          <strong>{top.subject}</strong>
+          <span className="next-hint">
+            surprise {top.scores.surprise.toFixed(2)} · relevance {top.scores.relevance.toFixed(2)} ·
+            reliability x{top.scores.reliability.toFixed(2)}
+          </span>
+        </button>
+      ) : (
+        <span className="next-hint">No open leads.</span>
+      )}
+      <span className="next-hint">
+        Ship rate {rate.rate === null ? "n/a" : `${(rate.rate * 100).toFixed(0)}%`} ({rate.shipped}{" "}
+        of {rate.queued} surfaced)
+      </span>
     </div>
   );
 }
@@ -62,6 +87,7 @@ function Freshness({ reports }: { reports: CoverageReport[] }) {
 export function Desk({ onNavigate }: { onNavigate: (tab: string) => void }) {
   const stats = useSWR("stats", api.stats, { refreshInterval: 15000 });
   const coverage = useSWR("coverage", api.coverage);
+  const queue = useSWR("queue", api.queue, { refreshInterval: 15000 });
   const board = useSWR<Board>("board", api.board, { refreshInterval: 6000 });
   const [prompt, setPrompt] = useState<PromptRequest | null>(null);
   const [more, setMore] = useState(false);
@@ -143,6 +169,12 @@ export function Desk({ onNavigate }: { onNavigate: (tab: string) => void }) {
           </div>
         </Lane>
       )}
+
+      <Lane title="Top lead" note="Ranked on surprise, relevance and reliability">
+        <Fetch data={queue.data} error={queue.error}>
+          {(q) => <TopLead queue={q} onNavigate={onNavigate} />}
+        </Fetch>
+      </Lane>
 
       <Lane title="What's waiting" note="Where the work stands right now">
         <Fetch data={stats.data} error={stats.error}>

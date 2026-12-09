@@ -3,6 +3,7 @@ import useSWR from "swr";
 import { api } from "../api.ts";
 import { BoardCardTile } from "../components/BoardCardTile.tsx";
 import { PromptPanel, type PromptRequest } from "../components/PromptPanel.tsx";
+import { RejectReason } from "../components/RejectReason.tsx";
 import { ResultPastebox } from "../components/ResultPastebox.tsx";
 import { Empty, Fetch, Lane } from "../components/common.tsx";
 import type { Board, Draft, Referee } from "../types.ts";
@@ -82,7 +83,8 @@ function DraftEditor({
 
   const dirty = text !== draft.text;
   const cleared = draft.referee?.outcome === "cleared" && !draft.referee.stale;
-  const canApprove = draft.status === "verified" && cleared;
+  const sourced = draft.sources.length > 0;
+  const canApprove = draft.status === "verified" && cleared && sourced;
 
   const save = async () => {
     setSaving(true);
@@ -150,6 +152,12 @@ function DraftEditor({
         <p className="draft-judgment">“{draft.interesting_judgment}”</p>
       )}
 
+      <p className={`draft-sources${sourced ? "" : " over"}`}>
+        {sourced
+          ? `Sources: ${draft.sources.join(", ")}${draft.through ? ` · through ${draft.through}` : ""}`
+          : "No data source recorded. This draft cannot be approved."}
+      </p>
+
       <RefereePanel
         referee={draft.referee}
         onReview={() => onPrompt({ kind: "review", id: draft.draft_id })}
@@ -159,7 +167,7 @@ function DraftEditor({
         <button
           className="btn btn-solid btn-sm"
           disabled={!canApprove}
-          title={canApprove ? "" : "Needs a current referee clearance and verified status"}
+          title={canApprove ? "" : "Needs a current referee clearance, verified status and a data source"}
           onClick={async () => {
             await api.approveDraft(draft.draft_id);
             onChanged();
@@ -167,15 +175,12 @@ function DraftEditor({
         >
           Approve
         </button>
-        <button
-          className="link link-mute"
-          onClick={async () => {
-            await api.rejectDraft(draft.draft_id);
+        <RejectReason
+          onReject={async (reason) => {
+            await api.rejectDraft(draft.draft_id, reason);
             onChanged();
           }}
-        >
-          Reject
-        </button>
+        />
       </div>
     </article>
   );

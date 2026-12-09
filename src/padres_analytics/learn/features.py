@@ -27,6 +27,20 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
+# Why a human rejected something. Taste reasons say the *shape* of the claim is
+# not wanted, so they count against its features. The rest say this one
+# instance was wrong or redundant, which tells the ranking nothing about the
+# shape, so they are left out of the labels instead of teaching a false lesson.
+REJECT_REASONS: dict[str, bool] = {
+    "boring": True,
+    "wrong_angle": True,
+    "not_padres_story": True,
+    "bad_data": False,
+    "stale": False,
+    "duplicate": False,
+}
+
+
 @dataclass(frozen=True)
 class Observation:
     """One reviewed item: its feature keys, whether it survived, and when."""
@@ -152,7 +166,7 @@ def _rows(conn: duckdb.DuckDBPyConnection, sql: str) -> list[tuple]:
     try:
         return conn.execute(sql).fetchall()
     except Exception as exc:
-        logger.debug("learn.features: query unavailable (%s)", exc)
+        logger.warning("learn.features: query unavailable, labels skipped (%s)", exc)
         return []
 
 
@@ -179,21 +193,28 @@ def collect(conn: duckdb.DuckDBPyConnection) -> list[Observation]:
         """
         SELECT c.candidate_id, c.detector, c.facts_json, c.provenance_json,
                c.novelty_score, c.status, c.as_of,
-               MAX(CASE WHEN d.status IN ('approved','posted') THEN 1 ELSE 0 END) AS promoted
+               MAX(CASE WHEN d.status IN ('approved','posted') THEN 1 ELSE 0 END) AS promoted,
+               c.reject_reason,
+               MAX(CASE WHEN d.status = 'rejected' THEN d.reject_reason END) AS draft_reason
         FROM stat_candidates c
         LEFT JOIN tweet_drafts d ON d.candidate_id = c.candidate_id
         GROUP BY c.candidate_id, c.detector, c.facts_json, c.provenance_json,
-                 c.novelty_score, c.status, c.as_of
+                 c.novelty_score, c.status, c.as_of, c.reject_reason
         """,
     ):
-        _cid, detector, facts, prov, novelty, status, as_of, promoted = row
+        _cid, detector, facts, prov, novelty, status, as_of, promoted, c_reason, d_reason = row
         feats = candidate_features(detector, facts, prov, novelty, stars)
         if not feats:
             continue
         if promoted:
             out.append(Observation(feats, True, _as_date(as_of), "draft_promoted"))
-        elif status == "rejected":
-            out.append(Observation(feats, False, _as_date(as_of), "studio_rejected"))
+        elif (status == "rejected" or d_reason) and REJECT_REASONS.get(
+            c_reason or d_reason or "", True
+        ):
+            # A reason that is not about taste means the claim was wrong or
+            # redundant, not unwanted: it must not lower the shape's prior.
+            source = "studio_rejected" if status == "rejected" else "draft_rejected"
+            out.append(Observation(feats, False, _as_date(as_of), source))
 
     # ── referee verdicts: the reason is itself a feature ──────────────────────
     for lens, mode, verdict, reviewed_at in _rows(
@@ -239,3 +260,16 @@ def collect(conn: duckdb.DuckDBPyConnection) -> list[Observation]:
 
     logger.info("learn: collected %d labelled observation(s)", len(out))
     return out
+
+
+def reject_reason_counts(conn: duckdb.DuckDBPyConnection) -> dict[str, int]:
+    """Recorded rejection reasons across candidates and drafts, most common first."""
+    counts: dict[str, int] = {}
+    for table in ("stat_candidates", "tweet_drafts"):
+        for reason, n in _rows(
+            conn,
+            f"SELECT reject_reason, COUNT(*) FROM {table} "
+            "WHERE reject_reason IS NOT NULL GROUP BY 1",
+        ):
+            counts[str(reason)] = counts.get(str(reason), 0) + int(n)
+    return dict(sorted(counts.items(), key=lambda kv: -kv[1]))

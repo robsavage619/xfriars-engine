@@ -1,0 +1,113 @@
+"""The exporter writes only allow-listed fields and runs the gates before it writes."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import duckdb
+import pytest
+
+from padres_analytics.export import ExportError, check_dir, export_story
+
+_PNG = b"\x89PNG\r\n\x1a\n" + b"0" * 64
+_FACTS = {
+    "kind": "dataset",
+    "title": "Tatis barrel rate",
+    "as_of": "2026-06-09",
+    "columns": [{"key": "brl", "label": "Barrel %", "role": "measure"}],
+    "rows": [[18.2]],
+    "hero": {"value": "18.2%", "label": "Barrel Rate", "context": "4th in MLB"},
+    "framing": "4th-best in MLB (Statcast era)",
+    "source": "Baseball Savant",
+    "headline": "Tatis barrel rate is 18.2%",
+    "claim_scope": "since_2015",
+    "facts": {"padre_value": 18.2, "padre_rank": 4},
+}
+
+
+def _seed(
+    conn: duckdb.DuckDBPyConnection, tmp_path: Path, caption: str, status: str = "approved"
+) -> None:
+    card = tmp_path / "src.png"
+    card.write_bytes(_PNG)
+    conn.execute(
+        "INSERT INTO stat_candidates (candidate_id, detector, subject, as_of, payload_kind,"
+        " facts_json, provenance_json, coverage_window, claim_scope, novelty_score)"
+        " VALUES ('c1', 'd', 'Tatis', '2026-06-09', 'dataset', ?, '[]', 'Statcast 2015+',"
+        " 'since_2015', 1.0)",
+        [json.dumps(_FACTS)],
+    )
+    conn.execute(
+        "INSERT INTO tweet_drafts (draft_id, candidate_id, text, media_path, status)"
+        " VALUES ('d1', 'c1', ?, ?, ?)",
+        [caption, str(card), status],
+    )
+
+
+def test_export_writes_record_and_card(
+    padres_db: duckdb.DuckDBPyConnection, tmp_path: Path
+) -> None:
+    _seed(padres_db, tmp_path, "Tatis barrels 18.2%, 4th in MLB in the Statcast era.")
+    out = tmp_path / "out"
+    path = export_story(padres_db, "c1", out)
+    rec = json.loads(path.read_text())
+    assert rec["card"]["file"] == "c1.png" and rec["card"]["alt"]
+    assert (out / "c1.png").read_bytes() == _PNG
+    assert rec["sources"] == ["Baseball Savant"] and rec["through"] == "2026-06-09"
+    assert check_dir(out) == 1
+
+
+def test_digit_audit_blocks_a_number_the_facts_lack(
+    padres_db: duckdb.DuckDBPyConnection, tmp_path: Path
+) -> None:
+    _seed(padres_db, tmp_path, "Tatis barrels 19.9%.")
+    with pytest.raises(ExportError, match="digit audit"):
+        export_story(padres_db, "c1", tmp_path / "out")
+    assert not (tmp_path / "out" / "c1.json").exists()
+
+
+def test_scope_guard_blocks_a_statcast_claim_that_reaches_back(
+    padres_db: duckdb.DuckDBPyConnection, tmp_path: Path
+) -> None:
+    _seed(padres_db, tmp_path, "Tatis barrels 18.2%, best ever.")
+    with pytest.raises(ExportError, match="Scope upgrade"):
+        export_story(padres_db, "c1", tmp_path / "out")
+
+
+def test_pending_draft_is_not_exported(
+    padres_db: duckdb.DuckDBPyConnection, tmp_path: Path
+) -> None:
+    _seed(padres_db, tmp_path, "Tatis barrels 18.2%.", status="pending")
+    with pytest.raises(ExportError, match="no verified"):
+        export_story(padres_db, "c1", tmp_path / "out")
+
+
+def test_field_outside_the_allow_list_fails_the_build_and_is_named(
+    padres_db: duckdb.DuckDBPyConnection, tmp_path: Path
+) -> None:
+    _seed(padres_db, tmp_path, "Tatis barrels 18.2%.")
+    out = tmp_path / "out"
+    path = export_story(padres_db, "c1", out)
+    rec = json.loads(path.read_text())
+    rec["provenance_sql"] = "SELECT * FROM private"
+    path.write_text(json.dumps(rec))
+    with pytest.raises(ExportError, match="provenance_sql"):
+        check_dir(out)
+
+
+def test_likeness_flag_rerenders_instead_of_reusing_the_stored_card(
+    padres_db: duckdb.DuckDBPyConnection, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _seed(padres_db, tmp_path, "Tatis barrels 18.2%.")
+    monkeypatch.setenv("PADRES_NO_LIKENESS", "1")
+    seen: list[str] = []
+
+    def fake_render(dataset: object, out_dir: Path, stem: str) -> Path:
+        seen.append(stem)
+        p = out_dir / f"{stem}.png"
+        p.write_bytes(_PNG)
+        return p
+
+    export_story(padres_db, "c1", tmp_path / "out", render_fn=fake_render)
+    assert seen == ["c1"]

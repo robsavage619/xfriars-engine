@@ -50,6 +50,22 @@ def latest_stats(conn: duckdb.DuckDBPyConnection) -> dict[str, FeatureStat]:
     }
 
 
+def latest_reliability(conn: duckdb.DuckDBPyConnection) -> dict[str, float]:
+    """Detector reliability multipliers from the latest snapshot; empty at cold start."""
+    try:
+        rows = conn.execute(
+            """
+            SELECT feature, multiplier FROM learned_priors
+            WHERE kind = 'reliability'
+              AND run_id = (SELECT run_id FROM learning_runs ORDER BY created_at DESC LIMIT 1)
+            """
+        ).fetchall()
+    except Exception as exc:
+        logger.debug("learn.apply: no reliability snapshot available (%s)", exc)
+        return {}
+    return {str(f).removeprefix("detector:"): float(m) for f, m in rows}
+
+
 def apply_priors(
     stats: dict[str, FeatureStat],
     score: float,

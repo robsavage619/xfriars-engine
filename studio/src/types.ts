@@ -87,6 +87,36 @@ export interface Candidate {
   has_card: boolean;
 }
 
+export interface LeadScores {
+  surprise: number;
+  relevance: number;
+  reliability: number;
+  interest: number;
+  editorial_prior: number;
+  verdict: string;
+  scored: boolean;
+  flags: string[];
+}
+
+export interface QueueLead extends Candidate {
+  rank: number;
+  scores: LeadScores;
+}
+
+export interface ShipRate {
+  queued: number;
+  shipped: number;
+  rate: number | null;
+}
+
+export interface Queue {
+  leads: QueueLead[];
+  settled_held_out: number;
+  repeats_collapsed: number;
+  boring_held_back: number;
+  ship_rate: ShipRate;
+}
+
 export interface RefereeLens {
   lens: string;
   verdict: "PASS" | "REVISE" | "BLOCK" | string;
@@ -117,6 +147,8 @@ export interface Draft {
   facts: Record<string, unknown>;
   claim_scope: string;
   referee: Referee | null;
+  sources: string[];
+  through: string | null;
 }
 
 export interface Prompt {

@@ -43,6 +43,14 @@ PAGES_BASE_URL = os.environ.get(
 ).rstrip("/")
 
 
+def likeness_off() -> bool:
+    """True when PADRES_NO_LIKENESS is set: no player headshot or team logo on any card.
+
+    Read at call time so a takedown needs only the env var and a re-render.
+    """
+    return os.environ.get("PADRES_NO_LIKENESS", "").strip().lower() in {"1", "true", "yes", "on"}
+
+
 def configure_logging(level: int = logging.INFO) -> None:
     """Configure root logger for CLI and library entrypoints.
 

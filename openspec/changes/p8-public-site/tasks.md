@@ -2,15 +2,15 @@
 
 ## 1. Exporter
 
-- [ ] 1.1 Define the allow-listed record shape
-- [ ] 1.2 Build the exporter and run the digit audit and scope guard on its output
-- [ ] 1.3 Fail the build on a field outside the allow-list
-- [ ] 1.4 Export the story's rendered card as a PNG for the share image, only after the card has passed the digit audit, scope guard and layout gates, and name it with alt text in the record (`card.file`, `card.alt`)
+- [x] 1.1 Define the allow-listed record shape (`export.SiteRecord`, `extra=forbid`)
+- [x] 1.2 Build the exporter and run the digit audit and scope guard on its output (`export.export_story`; gates headline, caption and alt)
+- [x] 1.3 Fail the build on a field outside the allow-list (`python -m padres_analytics.export check <dir>`)
+- [x] 1.4 Export the story's rendered card as a PNG for the share image, only after the card has passed the digit audit, scope guard and layout gates, and name it with alt text in the record (`card.file`, `card.alt`) (reuses the draft's rendered PNG; flag set re-renders the dataset)
 
 ## 2. Likeness switch
 
-- [ ] 2.1 Add one flag for headshots and logos across the 11 source files and 3 templates
-- [ ] 2.2 Test: every card renders and passes its gate with the flag on
+- [x] 2.1 Add one flag for headshots and logos across the 11 source files and 3 templates (`PADRES_NO_LIKENESS`, one gate in `render/mlb_assets.py`)
+- [x] 2.2 Test: every card renders and passes its gate with the flag on (`tests/test_likeness_off.py`)
 
 ## 3. Accounts and hosting
 

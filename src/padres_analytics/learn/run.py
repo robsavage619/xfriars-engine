@@ -10,7 +10,7 @@ from __future__ import annotations
 import json
 import logging
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date
 from typing import TYPE_CHECKING
 
@@ -34,6 +34,7 @@ class LearnResult:
     reliability: dict[str, float]
     persisted: bool
     notes: list[str]
+    reject_reasons: dict[str, int] = field(default_factory=dict)
 
     def informative(self) -> list[pri.FeatureStat]:
         """Features whose multiplier actually moved off neutral, strongest first."""
@@ -176,6 +177,7 @@ def learn(
         reliability=reliability,
         persisted=persisted,
         notes=notes,
+        reject_reasons=feat.reject_reason_counts(conn),
     )
 
 
@@ -202,6 +204,15 @@ def report(result: LearnResult) -> str:
             )
     else:
         lines.append("No feature has enough evidence to move off neutral.")
+
+    if result.reject_reasons:
+        lines += [
+            "",
+            "Rejection reasons (taste reasons count against the shape; the rest are skipped):",
+        ]
+        for reason, n in result.reject_reasons.items():
+            kind = "taste" if feat.REJECT_REASONS.get(reason, True) else "skipped"
+            lines.append(f"  {reason:<34} {n} ({kind})")
 
     active_reliability = {d: m for d, m in result.reliability.items() if m != 1.0}
     if active_reliability:

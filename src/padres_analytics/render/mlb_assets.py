@@ -1,5 +1,6 @@
 """MLB logo and player photo asset utilities.
 
+The PADRES_NO_LIKENESS env var (config.likeness_off) turns every function here off.
 Downloads are cached under data/mlb_assets/ (gitignored).
 All paths returned are absolute and suitable for file:// loading at render time.
 """
@@ -10,6 +11,8 @@ import hashlib
 import logging
 import urllib.request
 from pathlib import Path
+
+from padres_analytics.config import likeness_off
 
 logger = logging.getLogger(__name__)
 
@@ -103,7 +106,7 @@ def team_logo_path(bref_code: str) -> Path | None:
         Absolute Path to the cached SVG, or None if the code is unknown.
     """
     mlbam_id = BREF_TO_MLBAM.get(bref_code.upper())
-    if mlbam_id is None:
+    if mlbam_id is None or likeness_off():
         return None
 
     dest = _LOGOS_DIR / f"{mlbam_id}.svg"
@@ -128,6 +131,8 @@ def player_photo_path(mlb_id: int) -> Path | None:
     Returns:
         Absolute Path to the cached PNG, or None on failure.
     """
+    if likeness_off():
+        return None
     dest = _PHOTOS_DIR / f"{mlb_id}.png"
     if not dest.exists():
         url = _PHOTO_URL.format(mlb_id=mlb_id)
@@ -145,14 +150,16 @@ def player_photo_path(mlb_id: int) -> Path | None:
     return dest
 
 
-def mlb_photo_url(mlb_id: int) -> str:
-    """Return the MLB CDN photo URL for a player (for browser/React use)."""
+def mlb_photo_url(mlb_id: int) -> str | None:
+    """Return the MLB CDN photo URL for a player, or None when the likeness flag is set."""
+    if likeness_off():
+        return None
     return _PHOTO_URL.format(mlb_id=mlb_id)
 
 
 def mlb_team_logo_url(bref_code: str) -> str | None:
     """Return the MLB CDN logo URL for a team (for browser/React use)."""
     mlbam_id = BREF_TO_MLBAM.get(bref_code.upper())
-    if mlbam_id is None:
+    if mlbam_id is None or likeness_off():
         return None
     return _LOGO_URL.format(mlbam_id=mlbam_id)
