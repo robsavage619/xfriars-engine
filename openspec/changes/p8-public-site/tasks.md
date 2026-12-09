@@ -24,7 +24,7 @@
 - [x] 4.1 Create the `xfriars` repo with Astro
 - [x] 4.2 Design type, layout and the four interactions against labelled sample values
 - [x] 4.3 Content security policy with no third-party scripts; download the chosen free font files at build time, pin them and serve them from the site's own origin; test the animation libraries under it
-- [ ] 4.4 Build one story page on a phone under the 150 KB and 60 fps budget, with reduced motion honored
+- [ ] 4.4 Build one story page on a phone under the 150 KB and 60 fps budget, with reduced motion honored (2026-12-09 pane check at 375 wide: script 1.9 KB, no long tasks, no frame over 34 ms while scrolling the page; the pane renders at 30 Hz, so 60 fps still needs a real phone)
 - [x] 4.5 Measure the bundle and drop Motion or GSAP if one is not earning its weight
 - [x] 4.6 Read taste-skill's `consistency.mjs` and list which checks run on an Astro page without its kit; keep those, skip the rest
 - [ ] 4.7 The story page's `og:image` is the card the engine already rendered for it, so a shared link shows the picture
