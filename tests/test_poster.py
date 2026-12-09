@@ -72,3 +72,22 @@ def test_hero_ladder_rows_become_the_ticker() -> None:
     spec = poster_spec(_ds(columns=cols, rows=[[1]], hero=hero), "hero")
     assert spec["big"] == "3"
     assert spec["ticker"][-1] == {"rank": "", "label": "Y", "value": "9", "hot": True}
+
+
+def test_bar_with_no_rank_flag_shows_no_ranks() -> None:
+    cols = [
+        Column(key="gm", label="GM", role="dimension"),
+        Column(key="net_war", label="Net WAR", role="measure", format="+.1f"),
+    ]
+    rows = [
+        ["Hoyer (2010-2011)", -25.7],
+        ["Byrnes (2012-2013)", -7.8],
+        ["Preller (2014-2025)", -93.4],
+    ]
+    spec = poster_spec(_ds(columns=cols, rows=rows, facts={"_no_rank": True}), "bar")
+    assert [r["label"] for r in spec["ticker"]] == [
+        "Hoyer (2010-2011)",
+        "Byrnes (2012-2013)",
+        "Preller (2014-2025)",
+    ]
+    assert all(r["rank"] == "" for r in spec["ticker"])

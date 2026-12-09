@@ -83,6 +83,8 @@ html, body { width: 540px; height: 675px; overflow: hidden; background: {{ paper
 .row { display: flex; align-items: baseline; font-size: 15px; line-height: 22px; color: {{ ink_soft }}; padding: 0 8px; }
 .row .rk { width: 34px; font-family: "Big Shoulders Display", sans-serif; font-weight: 800; font-size: 17px; color: {{ text_muted }}; }
 .row .nm { display: flex; flex: 1; align-items: baseline; }
+.norank .row .rk { display: none; }
+.norank .row .nm { margin-left: 4px; }
 .row .nm i { flex: 1; margin: 0 8px; border-bottom: 1.5px dotted rgba(28,23,20,0.22); transform: translateY(-4px); }
 .row .v { font-variant-numeric: tabular-nums; font-weight: 600; }
 .row.me { background: rgba(201,154,46,0.2); color: {{ ink }}; font-weight: 700; }
@@ -260,6 +262,7 @@ html, body { width: 540px; height: 675px; overflow: hidden; background: {{ paper
 
   const tk = document.getElementById("ticker");
   if (!P.ticker.length) { document.querySelector(".band").classList.add("roomy"); document.querySelector(".card").classList.add("short"); }
+  if (P.ticker.length && P.ticker.every(r => !r.rank)) tk.classList.add("norank");
   P.ticker.forEach(r => {
     const row = el("div", "row" + (r.hot ? " me" : ""));
     const nm = el("span", "nm"); nm.append(el("span", "", r.label), el("i"));

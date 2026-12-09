@@ -113,9 +113,12 @@ def _from_bar(dataset: ChartDataset) -> dict[str, Any]:
     focus = min(hot) if hot and min(hot) < len(rows) else 0
     top = rows[focus] if rows else None
     start = max(0, min(focus - 2, len(rows) - TICKER_ROWS))
+    no_rank = bool(dataset.facts.get("_no_rank"))
     spec["ticker"] = [
         {
-            "rank": str(1 + sum(float(o[value_idx]) > float(r[value_idx]) for o in rows)),  # type: ignore[arg-type]
+            "rank": ""
+            if no_rank
+            else str(1 + sum(float(o[value_idx]) > float(r[value_idx]) for o in rows)),  # type: ignore[arg-type]
             "label": str(r[name_idx]),
             "value": _num(float(r[value_idx]), fmt),  # type: ignore[arg-type]
             "hot": i == focus and bool(hot),
