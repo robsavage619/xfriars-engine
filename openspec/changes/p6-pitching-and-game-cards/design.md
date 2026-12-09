@@ -18,7 +18,10 @@
 
 ## Decisions
 
-- Compose the start card from the three existing builders before drawing anything new.
+- The start card is the designer's form 2: a catcher's-view zone with one mark per swing, per-pitch rows showing this start's average mph against the pitcher's own earlier starts, and whiffs as small counts. It departs from composing `build_arsenal`, `build_zone` and `build_release`, because `build_zone` is season-wide and has no per-swing marks.
+- League percentiles (task 1.3) and the movement and release panels are left off the card on purpose. The data stays ingested; the card does not use it.
+- The velocity baseline uses earlier Padres starts only, so a start is never compared with games that came after it (no look-ahead).
+- The pitcher's line comes from the boxscore into `player_game_logs`, which stores generic JSON. This follows that table's existing convention and departs from `player_game_batting`, which is a typed table. The table existed and was empty, so the line went there. A typed table is the move if we need to query columns of the line directly.
 - Detectors are registry rows where the shape allows.
 - The league sample is sized for percentiles on velocity and whiff rate, the two benchmarks the cards need.
 

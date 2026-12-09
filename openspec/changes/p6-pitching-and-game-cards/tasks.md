@@ -8,14 +8,15 @@
 
 ## 2. 6b Start summary card
 
-- [ ] 2.1 Designer CONCEPT
-- [ ] 2.2 Build the card from `build_arsenal`, `build_zone` and `build_release`
+- [x] 2.1 Designer CONCEPT
+- [ ] 2.2 Build the card in the designer's form 2 (per-swing zone, per-pitch speed against earlier starts)
 - [ ] 2.3 READBACK and REVIEW
 - [ ] 2.4 Test: renders for any 2026 start and passes the digit audit
+- [ ] 2.5 Start-card finding headline from facts (all_faster rule in the facts builder)
 
 ## 3. 6c Per-game card
 
-- [ ] 3.1 Define the turning point rule
+- [x] 3.1 Define the turning point rule (see `turning-point.md`)
 - [ ] 3.2 Designer CONCEPT
 - [ ] 3.3 Build the card
 - [ ] 3.4 READBACK and REVIEW
