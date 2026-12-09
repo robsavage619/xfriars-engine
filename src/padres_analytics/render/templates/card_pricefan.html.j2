@@ -191,17 +191,23 @@ html, body { width: 540px; height: 675px; overflow: hidden; background: {{ paper
     // Pen note in the open upper-left, arrow to the Padres' dot; "cheaper WAR" inside the wedge.
     if (hotTeam) {
       const hx = x(hotTeam.war), hy = y(hotTeam.pay);
-      const nx = x(xMax * 0.06), ny = y(yMax * 0.86);
-      // Deep gold, darkened from the brand gold so handwriting on paper stays readable.
-      const NOTE = "#946508";
-      txt(nx, ny, "$" + hotTeam.pay.toFixed(1) + "M for " + hotTeam.war.toFixed(1) + " WAR",
-        { font: "Caveat", size: 34, weight: 700, fill: NOTE });
-      const pen = { ...sk, roughness: 1.1, stroke: NOTE, strokeWidth: 2.2, seed: 41 };
-      // Come down onto the dot from above so the arrow clears its neighbours.
-      const ax = hx, ay = hy - 13;
-      put(rc.curve([[nx + 70, ny + 20], [hx - 40, ny + 30], [hx - 6, ay - 50], [ax, ay]], pen));
-      put(rc.line(ax, ay, ax - 7, ay - 8, pen));
-      put(rc.line(ax, ay, ax + 6, ay - 8, pen));
+      // Dark gold (about 6:1 on paper) so the hand lettering reads on a phone; the ring stays brand gold.
+      const NOTE = "#7A5206", PAPER = "{{ paper }}";
+      const nr = hx - 75;   // right edge of the note, in the open wedge left of the dashed NYM line
+      const halo = n => n.attr("stroke-width", 6);
+      halo(txt(nr, hy - 122, "$" + hotTeam.pay.toFixed(1) + "M", { font: "Caveat", size: 44, weight: 700, fill: NOTE, anchor: "end" }));
+      halo(txt(nr, hy - 68, "for " + hotTeam.war.toFixed(1) + " WAR", { font: "Caveat", size: 32, weight: 700, fill: NOTE, anchor: "end" }));
+      // Short arrow arcing over TEX onto the ring; a paper-colored stroke under it breaks the dashed line it crosses.
+      const path = [[hx - 68, hy - 36], [hx - 25, hy - 49], [hx + 2, hy - 24], [hx + 3, hy - 17]];
+      put(rc.curve(path, { ...sk, roughness: 0.4, stroke: PAPER, strokeWidth: 9, seed: 41 }));
+      put(rc.curve(path, { ...sk, roughness: 0.8, stroke: NOTE, strokeWidth: 3, seed: 41 }));
+      const [px, py] = path[path.length - 2], [qx, qy] = path[path.length - 1];
+      const ang = Math.atan2(qy - py, qx - px), leg = 13;
+      for (const d of [-1, 1]) {
+        const a2 = ang + Math.PI + d * Math.PI / 6;
+        put(rc.line(qx, qy, qx + leg * Math.cos(a2), qy + leg * Math.sin(a2),
+          { ...sk, roughness: 0.6, stroke: NOTE, strokeWidth: 3, seed: 43 }));
+      }
     }
 
     document.getElementById("chart-ready").style.display = "block";
