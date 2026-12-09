@@ -22,6 +22,7 @@ from padres_analytics.detect.candidates import (
 from padres_analytics.render.poster import poster_spec
 from padres_analytics.render.select import IMPLEMENTED_CARDS, select_card
 from padres_analytics.render.tokens import (
+    ASSETS_DIR,
     BARLOW_BOLD_TTF,
     BARLOW_REGULAR_TTF,
     BARLOW_SEMIBOLD_TTF,
@@ -201,6 +202,7 @@ def _token_kwargs() -> dict[str, object]:
         "barlow_semibold_ttf": str(BARLOW_SEMIBOLD_TTF),
         "barlow_bold_ttf": str(BARLOW_BOLD_TTF),
         "xfriars_logo": str(XFRIARS_LOGO_PNG),
+        "paper_grain": str(ASSETS_DIR / "paper_grain.jpg"),
         "d3_js": str(D3_JS),
         "plot_js": str(PLOT_JS),
         "rough_js": str(ROUGH_JS),
