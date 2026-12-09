@@ -8,7 +8,8 @@ Padres have been at recent deadlines and who they brought in.
 from __future__ import annotations
 
 import logging
-from datetime import date
+from collections import defaultdict
+from datetime import date, timedelta
 from typing import TYPE_CHECKING
 
 from padres_analytics.detect.base import register
@@ -27,12 +28,59 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 _SD_BREF = "SDP"
-_DEADLINE_MONTH = 7  # July — the trade-deadline window
 _YEARS_SHOWN = 8
+_WINDOW_DAYS = 30  # acquisitions in the 30 days up to and including the deadline
+
+# Non-waiver trade deadline by season. Calendar July misses the years it fell in
+# August (2016, 2020, 2022, 2023, 2026), so each season is windowed on its own date.
+# Sources: MLB.com and MLBTradeRumors for 2016, 2024-26; 2020-23 match the busiest
+# trade day of each season in hist.trade_movements. 2017-19 were Jul 31 (2019 ended waivers).
+_DEADLINES: dict[int, date] = {
+    **{y: date(y, 7, 31) for y in (*range(2010, 2016), 2017, 2018, 2019, 2025)},
+    2016: date(2016, 8, 1),
+    2020: date(2020, 8, 31),
+    2021: date(2021, 7, 30),
+    2022: date(2022, 8, 2),
+    2023: date(2023, 8, 1),
+    2024: date(2024, 7, 30),
+    2026: date(2026, 8, 3),
+}
+
+
+def _deadline_adds(conn: duckdb.DuckDBPyConnection, as_of: date) -> dict[int, list[str]]:
+    """Players the Padres acquired in the window before each completed deadline.
+
+    Args:
+        conn: Connection with ``hist`` attached.
+        as_of: Reference date; a season counts only once its deadline has passed.
+
+    Returns:
+        Player names by season, in acquisition order, for the latest completed deadlines
+        (seasons with no acquisition map to an empty list).
+    """
+    rows = conn.execute(
+        """
+        SELECT trade_season, date, player_name FROM hist.trade_player_unified
+        WHERE to_team_bref = ? AND trade_season >= ? ORDER BY date
+        """,
+        [_SD_BREF, min(_DEADLINES)],
+    ).fetchall()
+    seasons = sorted((y for y, dl in _DEADLINES.items() if dl <= as_of), reverse=True)
+    seasons = seasons[:_YEARS_SHOWN]
+    adds: dict[int, list[str]] = defaultdict(list)
+    for season, when, name in rows:
+        deadline = _DEADLINES.get(season)
+        if (
+            deadline
+            and season in seasons
+            and deadline - timedelta(days=_WINDOW_DAYS) <= when <= deadline
+        ):
+            adds[season].append(name)
+    return {y: adds[y] for y in seasons}
 
 
 class DeadlineHistoryDetector:
-    """Padres deadline (July) acquisition activity by year — deadline-timely."""
+    """Padres acquisition activity in the run-up to each trade deadline."""
 
     name = "deadline_history"
 
@@ -47,43 +95,26 @@ class DeadlineHistoryDetector:
             A single-element list, or empty if trade history is unavailable.
         """
         try:
-            counts = conn.execute(
-                """
-                SELECT trade_season, COUNT(*) AS n
-                FROM hist.trade_player_unified
-                WHERE to_team_bref = ? AND EXTRACT(MONTH FROM date) = ?
-                  AND trade_season < ?
-                GROUP BY trade_season
-                ORDER BY trade_season DESC
-                LIMIT ?
-                """,
-                [_SD_BREF, _DEADLINE_MONTH, as_of.year, _YEARS_SHOWN],
-            ).fetchall()
+            adds = _deadline_adds(conn, as_of)
         except Exception as exc:
             logger.warning("deadline_history: trade data unavailable (%s)", exc)
             return []
-        if len(counts) < 3:
+        if sum(1 for names in adds.values() if names) < 3:
             return []
 
-        # Most recent completed deadline + the players brought in (for the headline).
-        latest_year = counts[0][0]
-        latest_n = counts[0][1]
-        names = [
-            r[0]
-            for r in conn.execute(
-                """
-                SELECT player_name FROM hist.trade_player_unified
-                WHERE to_team_bref = ? AND EXTRACT(MONTH FROM date) = ? AND trade_season = ?
-                ORDER BY date
-                """,
-                [_SD_BREF, _DEADLINE_MONTH, latest_year],
-            ).fetchall()
-        ]
+        # Most recent completed deadline with a haul + the players brought in (for the headline).
+        latest_year = next(y for y in adds if adds[y])
+        names = adds[latest_year]
+        latest_n = len(names)
         named = ", ".join(names[:3]) + ("…" if len(names) > 3 else "")
-        headline = (
-            f"The Padres added {latest_n} players at the {latest_year} deadline "
-            f"({named}) — A.J. Preller's track record ahead of the {as_of.year} deadline"
+        pending = as_of.year not in adds and as_of.year in _DEADLINES
+        outlook = (
+            f" — A.J. Preller's track record ahead of the {as_of.year} deadline" if pending else ""
         )
+        headline = (
+            f"The Padres added {latest_n} players at the {latest_year} deadline ({named}){outlook}"
+        )
+        counts = [(y, len(adds[y])) for y in adds]
 
         # Oldest-first for a left-to-right time read; highlight the latest year.
         ordered = list(reversed(counts))
@@ -92,7 +123,7 @@ class DeadlineHistoryDetector:
 
         dataset = ChartDataset(
             title="PADRES DEADLINE ADDITIONS",
-            subtitle="MLB players acquired in July, by year",
+            subtitle="Players acquired in the 30 days to the trade deadline",
             as_of=as_of,
             columns=[
                 Column(key="year", label="Year", role="dimension"),
@@ -104,7 +135,7 @@ class DeadlineHistoryDetector:
             source="Retrosheet / MLB transactions",
             headline=headline,
             claim_scope="since_2010",
-            population_label="Padres July acquisitions",
+            population_label="Padres pre-deadline acquisitions",
             card_hint="bar",
             facts={
                 "latest_year": int(latest_year),

@@ -58,3 +58,22 @@ def test_deadline_history_excludes_current_year() -> None:
 
 def test_deadline_history_empty_without_data() -> None:
     assert DeadlineHistoryDetector().run(_conn([]), date(2026, 6, 16)) == []
+
+
+def test_deadline_in_august_is_counted() -> None:
+    """2022's deadline was Aug 2: calendar-July counting dropped Soto, Bell and Hader."""
+    legs = [(y, f"{y}-07-31", f"P{y}") for y in (2019, 2021, 2023, 2024, 2025)]
+    legs += [(2022, "2022-08-01", "Josh Hader"), (2022, "2022-08-02", "Juan Soto")]
+    legs.append((2022, "2022-08-03", "After The Deadline"))  # the day after: excluded
+    cands = DeadlineHistoryDetector().run(_conn(legs), date(2026, 6, 16))
+    rows = {yr: n for yr, n in cands[0].facts_json["rows"]}
+    assert rows["2022"] == 2
+
+
+def test_deadline_history_includes_current_year_after_its_deadline() -> None:
+    legs = [(y, f"{y}-07-31", f"P{y}") for y in (2023, 2024, 2025)]
+    legs += [(2026, "2026-08-03", "Casey Mize"), (2026, "2026-08-03", "Robbie Ray")]
+    cands = DeadlineHistoryDetector().run(_conn(legs), date(2026, 12, 9))
+    f = cands[0].facts_json
+    assert f["facts"]["latest_year"] == 2026
+    assert "ahead of" not in f["headline"]
