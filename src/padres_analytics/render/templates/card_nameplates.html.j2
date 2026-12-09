@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<script src="file://{{ d3_js }}"></script>
+<script src="file://{{ roughjs }}"></script>
+<style>
+@font-face {
+  font-family: "Big Shoulders Display";
+  src: url("file://{{ big_shoulders_ttf }}") format("truetype");
+  font-weight: 400 900;
+}
+@font-face {
+  font-family: "Caveat";
+  src: url("file://{{ caveat_ttf }}") format("truetype");
+  font-weight: 400 700;
+}
+@font-face {
+  font-family: "Space Grotesk";
+  src: url("file://{{ space_grotesk_ttf }}") format("truetype");
+  font-weight: 100 900;
+}
+
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+html, body { width: 540px; height: 675px; overflow: hidden; background: {{ paper }}; }
+
+.paper { position: absolute; inset: 0; z-index: -1; pointer-events: none; mix-blend-mode: overlay;
+  background: url("file://{{ paper_grain }}") 0 0/512px 512px; }
+.card { position: relative; isolation: isolate; width: 540px; height: 675px; display: flex; flex-direction: column; background: {{ paper }}; font-family: "Space Grotesk", sans-serif; color: {{ ink }}; }
+.top-rule { height: 4px; background: {{ brown }}; flex-shrink: 0; }
+
+.header { padding: 22px 30px 0; display: flex; align-items: flex-start; justify-content: space-between; gap: 18px; flex-shrink: 0; }
+.header-left { flex: 1 1 auto; min-width: 0; }
+.kicker { font-weight: 600; font-size: 11px; color: {{ brown_dim }}; letter-spacing: 0.24em; text-transform: uppercase; margin-bottom: 8px; }
+.title { font-family: "Big Shoulders Display", sans-serif; font-weight: 800; font-size: 44px; line-height: 0.92; color: {{ ink }}; letter-spacing: 0.01em; text-transform: uppercase; }
+.title { white-space: nowrap; }
+.deck { font-size: 14px; font-weight: 500; line-height: 1.35; color: {{ ink }}; margin-top: 10px; padding-top: 9px; border-top: 2px solid {{ gold }}; }
+
+.chart-area { flex: 1; overflow: visible; position: relative; margin-top: 6px; }
+.chart-area svg { overflow: visible; }
+
+.footer { display: flex; justify-content: space-between; align-items: center; padding: 12px 30px 18px; border-top: 1px solid {{ hairline }}; flex-shrink: 0; margin-top: 6px; gap: 14px; }
+.source { font-size: 10px; color: {{ text_muted }}; letter-spacing: 0.1em; text-transform: uppercase; flex: 1 1 auto; min-width: 0; }
+.logo-img { height: 22px; width: auto; flex: 0 0 auto; }
+</style>
+</head>
+<body>
+<div class="card">
+  <div class="paper"></div>
+  <div class="top-rule"></div>
+
+  <div class="header">
+    <div class="header-left">
+      <div class="kicker">San Diego Padres · Trade deadline</div>
+      <div class="title">{{ title }}</div>
+      {% if subtitle %}<div class="deck">{{ subtitle }}</div>{% endif %}
+    </div>
+  </div>
+
+  <div class="chart-area" id="chart-area"></div>
+
+  <div class="footer">
+    <span class="source" id="source">Source: {{ source }}</span>
+    <img class="logo-img" src="file://{{ xfriars_logo }}" alt="xFriars">
+  </div>
+</div>
+
+<div id="chart-ready" style="display:none"></div>
+
+<script>
+(function() {
+  // Unit chart: one plate is one player, so the height of a stack is the count.
+  const DATA = {{ dataset | safe }};
+  const col = key => DATA.columns.findIndex(c => c.key === key);
+  const iMeasure = DATA.columns.findIndex(c => c.role === "measure");
+  const iNames = col("players"), iNote = col("deadline");
+  const ROWS = DATA.rows.map(r => ({
+    label: String(r[0]),
+    count: Number(r[iMeasure]),
+    names: iNames >= 0 && r[iNames] ? String(r[iNames]).split("; ") : [],
+    note: iNote >= 0 ? r[iNote] : null,
+  }));
+  const HOT = new Set((DATA.highlight || []).map(h => h.row_index));
+  const INK = "{{ ink }}", GOLD = "{{ gold }}", PLATE = "{{ paper_panel }}";
+
+  document.getElementById("source").textContent +=
+    " · " + ROWS[0].label + "–" + ROWS[ROWS.length - 1].label + " deadlines";
+
+  const SUFFIX = /^(jr|sr|ii|iii|iv)\.?$/i;
+  const surname = full => {
+    const parts = full.trim().split(/\s+/);
+    while (parts.length > 1 && SUFFIX.test(parts[parts.length - 1])) parts.pop();
+    return parts[parts.length - 1].toUpperCase();
+  };
+
+  function draw() {
+    const box = document.getElementById("chart-area");
+    const W = box.offsetWidth, H = box.offsetHeight;
+    const m = { t: 76, r: 27, b: 44, l: 27 };
+    const svg = d3.select(box).append("svg").attr("width", W).attr("height", H);
+    svg.node().dataset.years = ROWS.length;
+
+    const colW = (W - m.l - m.r) / ROWS.length, gap = 3, pw = colW - 7;
+    const maxN = Math.max(1, ...ROWS.map(r => r.count));
+    const ph = Math.min(36, (H - m.t - m.b) / maxN - gap);
+    const base = H - m.b;
+
+    const rc = rough.svg(svg.node());
+    const sketch = { roughness: 0.7, bowing: 0.6, preserveVertices: true };
+    const put = (parent, node) => parent.appendChild(node);
+
+    put(svg.node(), rc.line(m.l, base + 2, W - m.r, base + 2,
+      { ...sketch, stroke: "rgba(28,23,20,0.6)", strokeWidth: 1.4, seed: 3 }));
+
+    const FS0 = Math.min(15, ph * 0.56);
+    ROWS.forEach((row, i) => {
+      const hot = HOT.has(i), cx = m.l + colW * (i + 0.5), x = cx - pw / 2;
+      const g = svg.append("g").attr("data-year", row.label).attr("data-count", row.count);
+
+      for (let k = 0; k < row.count; k++) {
+        const y = base - (k + 1) * (ph + gap) + gap;
+        const plate = put(g.node(), rc.rectangle(x, y, pw, ph, { ...sketch, seed: 17 + i * 31 + k,
+          stroke: INK, strokeWidth: hot ? 1.6 : 1.1, fill: hot ? GOLD : PLATE, fillStyle: "solid" }));
+        plate.dataset.box = [x, y, pw, ph].join(",");
+
+        const name = row.names[k];
+        if (!name) continue;
+        const t = g.append("text").attr("x", cx).attr("y", y + ph / 2).attr("text-anchor", "middle")
+          .attr("dominant-baseline", "central").attr("font-family", "Big Shoulders Display")
+          .attr("font-weight", hot ? 800 : 700).attr("letter-spacing", "0.02em").attr("fill", INK)
+          .attr("data-fit", [x, pw].join(",")).text(surname(name));
+        t.attr("font-size", FS0);
+      }
+
+      const top = base - row.count * (ph + gap);
+      g.append("text").attr("x", cx).attr("y", top - 5).attr("text-anchor", "middle")
+        .attr("font-family", "Big Shoulders Display").attr("font-weight", 800)
+        .attr("font-size", hot ? 26 : 20).attr("fill", INK).text(row.count);
+
+      g.append("text").attr("x", cx).attr("y", base + 20).attr("text-anchor", "middle")
+        .attr("font-family", "Big Shoulders Display").attr("font-weight", hot ? 800 : 700)
+        .attr("font-size", 17).attr("fill", INK).text(row.label);
+      if (hot) g.append("rect").attr("x", cx - 17).attr("y", base + 24).attr("width", 34).attr("height", 2.5).attr("fill", GOLD);
+      if (row.note) g.append("text").attr("x", cx).attr("y", base + 40).attr("text-anchor", "middle")
+        .attr("font-family", "Caveat").attr("font-weight", 700).attr("font-size", 15)
+        .attr("fill", "{{ ink_soft }}").text(row.note);
+    });
+
+    // One type size for every plate: the longest name sets it, so all keep side padding.
+    const names = svg.selectAll("text[data-fit]");
+    const longest = Math.max(1, ...names.nodes().map(n => n.getComputedTextLength()));
+    names.attr("font-size", Math.min(FS0, FS0 * (pw - 12) / longest));
+
+    // Pen note pointing at the highlighted stack; its words come from that row.
+    ROWS.forEach((row, i) => {
+      if (!HOT.has(i)) return;
+      const cx = m.l + colW * (i + 0.5), top = base - row.count * (ph + gap);
+      // Sit above the taller of this stack and its neighbours, so the words cross no plate.
+      const near = ROWS.slice(Math.max(0, i - 2), i + 3).map(r => r.count);
+      const ny = base - Math.max(...near) * (ph + gap) - 46;
+      const right = i >= ROWS.length / 2, nx = cx + (right ? pw / 2 : -pw / 2);
+      svg.append("text").attr("x", nx).attr("y", ny).attr("text-anchor", right ? "end" : "start")
+        .attr("font-family", "Caveat").attr("font-weight", 700).attr("font-size", 24).attr("fill", INK)
+        .text(row.count + " in " + row.label);
+      const pen = { ...sketch, roughness: 1, stroke: INK, strokeWidth: 1.7, seed: 41 };
+      const ay = top - 34, bend = right ? 5 : -5;
+      put(svg.node(), rc.curve([[cx, ny + 9], [cx + bend, (ny + 9 + ay) / 2], [cx, ay]], pen));
+      put(svg.node(), rc.line(cx, ay, cx - 6, ay - 8, pen));
+      put(svg.node(), rc.line(cx, ay, cx + 7, ay - 7, pen));
+    });
+
+    document.getElementById("chart-ready").style.display = "block";
+  }
+
+  Promise.all(['800 20px "Big Shoulders Display"', '700 15px "Caveat"', '500 12px "Space Grotesk"']
+    .map(f => document.fonts.load(f))).then(draw);
+})();
+</script>
+</body>
+</html>

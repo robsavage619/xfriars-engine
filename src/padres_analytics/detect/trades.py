@@ -118,25 +118,30 @@ class DeadlineHistoryDetector:
 
         # Oldest-first for a left-to-right time read; highlight the latest year.
         ordered = list(reversed(counts))
-        rows: list[list[str | int | float | None]] = [[str(yr), int(n)] for yr, n in ordered]
+        rows: list[list[str | int | float | None]] = [
+            [str(yr), int(n), "; ".join(adds[yr]), f"{_DEADLINES[yr]:%b} {_DEADLINES[yr].day}"]
+            for yr, n in ordered
+        ]
         highlight = [Mark(row_index=len(ordered) - 1, label=str(latest_year))]
 
         dataset = ChartDataset(
             title="PADRES DEADLINE ADDITIONS",
-            subtitle="Players acquired in the 30 days to the trade deadline",
+            subtitle="Players acquired by trade on deadline day or in the 30 days before it",
             as_of=as_of,
             columns=[
                 Column(key="year", label="Year", role="dimension"),
                 Column(key="adds", label="Players", role="measure", format="d"),
+                Column(key="players", label="Acquired", role="label"),
+                Column(key="deadline", label="Deadline", role="label"),
             ],
             rows=rows,
             highlight=highlight,
             framing=headline,
-            source="Retrosheet / MLB transactions",
+            source="MLB Stats API transactions",
             headline=headline,
             claim_scope="since_2010",
             population_label="Padres pre-deadline acquisitions",
-            card_hint="bar",
+            card_hint="nameplates",
             facts={
                 "latest_year": int(latest_year),
                 "latest_additions": int(latest_n),

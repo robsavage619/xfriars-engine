@@ -280,6 +280,32 @@ LAYOUT_CHECK = """() => {
 }"""
 
 
+# Unit-chart gate: every drawn plate sits on its slot, and no name leaves its plate or the canvas.
+NAMEPLATE_CHECK = """() => {
+  const out = [];
+  document.querySelectorAll("[data-box]").forEach(g => {
+    const [x, y, w, h] = g.dataset.box.split(",").map(Number), b = g.getBBox();
+    const d = Math.max(Math.abs(b.x - x), Math.abs(b.y - y),
+                       Math.abs(b.x + b.width - x - w), Math.abs(b.y + b.height - y - h));
+    if (d > 3) out.push(`plate at ${x.toFixed(0)},${y.toFixed(0)} drifted ${d.toFixed(1)}px`);
+  });
+  document.querySelectorAll("text[data-fit]").forEach(t => {
+    const [x, w] = t.dataset.fit.split(",").map(Number), b = t.getBBox();
+    if (b.x < x - 0.5 || b.x + b.width > x + w + 0.5)
+      out.push(`"${t.textContent}" overflows its plate`);
+  });
+  const years = document.querySelectorAll("[data-year]").length;
+  const want = Number(document.querySelector("svg").dataset.years);
+  if (years !== want) out.push(`drew ${years} of ${want} years`);
+  document.querySelectorAll("[data-year]").forEach(g => {
+    const n = g.querySelectorAll("[data-box]").length;
+    if (n !== Number(g.dataset.count))
+      out.push(`${g.dataset.year}: ${n} plates for ${g.dataset.count}`);
+  });
+  return out.slice(0, 5);
+}"""
+
+
 # Accuracy gate for hand-drawn charts: pen wobble must never move a mark off its data position.
 # Dots carry data-expect="cx,cy" (tolerance 1.5px); bars carry data-box="x,y,w,h" (3px, edges bow).
 DRIFT_CHECK = """() => {
@@ -363,6 +389,7 @@ _CARD_TEMPLATES: dict[str, str] = {
     "bar": "card_bar.html.j2",
     "conjunction": "card_conjunction.html.j2",
     "poster": "card_poster.html.j2",
+    "nameplates": "card_nameplates.html.j2",
 }
 
 # Number-and-name cards share one poster layout, fed by render/poster.py.
@@ -491,6 +518,8 @@ def _render_dataset(
 
     # ponytail: only the redesigned cards are gated; add each as it is redrawn.
     check = LAYOUT_CHECK if chosen in {"slider", "hero"} else None
+    if chosen == "nameplates":
+        check = NAMEPLATE_CHECK
     _html_to_png(html, out_path, CARD_VIEWPORT_W, CARD_VIEWPORT_H, check)
     return chosen
 

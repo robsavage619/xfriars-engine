@@ -28,7 +28,7 @@ Engine behind @xFriars. Deterministic SQL-first stat detection, rendered as narr
 
 ## Visual review
 
-Every new or changed visual is reviewed by the `dataviz-designer` agent (`.claude/agents/dataviz-designer.md`) on the rendered PNG before it is called done.
+Every new or changed visual is reviewed by the `dataviz-designer` agent (`.claude/agents/dataviz-designer.md`) on the rendered PNG before it is called done. Three calls: `CONCEPT` before a new visual is built (claim and data in, three forms and a pick out); `READBACK` with only the PNG path (a stranger's two-second takeaway); then `REVIEW` with the PNG, the intended claim and that readback. Rob's accept and reject calls go in `private/visual_taste_ledger.md`, which the agent reads first.
 
 ## Stack & commands
 
