@@ -137,23 +137,29 @@ html, body { width: 540px; height: 675px; overflow: hidden; background: {{ paper
   function fmt(v) { return (v >= 0 ? "+" : "") + v.toFixed(0); }
   function place(reg, x, y, center) {
     const p = by[reg]; if (!p) return;
-    const anchor = center ? "middle" : "start";
     const g = svg.append("g");
-    g.append("text").attr("x", x).attr("y", y).attr("text-anchor", anchor)
-      .attr("font-family", "Space Grotesk").attr("font-size", 9).attr("font-weight", 600)
-      .attr("fill", INK).attr("letter-spacing", "0.12em")
-      .attr("paint-order", "stroke").attr("stroke", "{{ paper }}").attr("stroke-width", 2.5)
-      .text(reg.toUpperCase());
-    g.append("text").attr("x", x).attr("y", y + 19).attr("text-anchor", anchor)
-      .attr("font-family", "Big Shoulders Display").attr("font-size", 22).attr("font-weight", 800)
-      .attr("fill", INK).attr("font-variant-numeric", "tabular-nums")
-      .attr("paint-order", "stroke").attr("stroke", "{{ paper }}").attr("stroke-width", 3)
-      .text(fmt(p.value));
+    if (center) {
+      g.append("text").attr("x", x).attr("y", y).attr("text-anchor", "middle")
+        .attr("font-family", "Space Grotesk").attr("font-size", 9).attr("font-weight", 600)
+        .attr("fill", INK).attr("letter-spacing", "0.12em")
+        .attr("paint-order", "stroke").attr("stroke", "{{ paper }}").attr("stroke-width", 2.5).text(reg.toUpperCase());
+      g.append("text").attr("x", x).attr("y", y + 19).attr("text-anchor", "middle")
+        .attr("font-family", "Big Shoulders Display").attr("font-size", 22).attr("font-weight", 800)
+        .attr("fill", INK).attr("font-variant-numeric", "tabular-nums")
+        .attr("paint-order", "stroke").attr("stroke", "{{ paper }}").attr("stroke-width", 3).text(fmt(p.value));
+      return;
+    }
+    // Ring labels sit on one line, centred in their own band, so nothing straddles an edge.
+    const t = g.append("text").attr("x", x).attr("y", y).attr("text-anchor", "middle").attr("font-size", 9)
+      .attr("font-family", "Space Grotesk").attr("fill", INK).attr("font-weight", 700)
+      .attr("paint-order", "stroke").attr("stroke", "{{ paper }}").attr("stroke-width", 3);
+    t.append("tspan").text(reg.toUpperCase() + "  ");
+    t.append("tspan").attr("dx", 4).attr("font-family", "Big Shoulders Display").attr("font-size", 22).attr("font-weight", 800).text(fmt(p.value));
   }
   place("heart", cx, cy - 4, true);
-  place("shadow", cx - FRAC.shadow * S + 12, cy - FRAC.shadow * S + 20, false);
-  place("chase", cx - FRAC.chase * S + 12, cy - FRAC.chase * S + 20, false);
-  place("waste", cx - FRAC.waste * S + 12, cy - FRAC.waste * S + 20, false);
+  place("shadow", cx, cy - (FRAC.shadow + FRAC.heart) / 2 * S + 7, false);
+  place("chase", cx, cy - (FRAC.chase + FRAC.shadow) / 2 * S + 7, false);
+  place("waste", cx, cy - (FRAC.waste + FRAC.chase) / 2 * S + 7, false);
 
   const ttl = document.querySelector(".title"), hbox = document.querySelector(".header-left");
   document.fonts.ready.then(() => {

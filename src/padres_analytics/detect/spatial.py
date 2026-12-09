@@ -734,7 +734,7 @@ def build_rolling(
         points.append(SpatialPoint(x=float(i), y=round(mean, 3)))
 
     season_x = sum(vals) / n
-    note = f"{window}-BBE rolling xwOBA on contact · MLB avg ~{_LEAGUE_XWOBACON:.3f}"
+    note = f"{window}-BBE rolling xwOBA on contact · MLB avg ~{_rate(_LEAGUE_XWOBACON)}"
     if n < 100:
         note = f"Small sample ({n} BBE) — illustrative · {note}"
 
@@ -746,7 +746,7 @@ def build_rolling(
         as_of=as_of or date.today(),
         points=points,
         hero={
-            "value": f"{season_x:.3f}",
+            "value": _rate(season_x),
             "label": "xwOBA / Contact",
             "context": f"{n} BBE · {window}-BBE window",
         },

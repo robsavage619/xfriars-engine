@@ -17,7 +17,11 @@ _SOURCE_RULE = re.compile(r"^\.source\s*\{((?:\{\{.*?\}\}|[^{}])*)\}", re.MULTIL
 _LONG_SOURCE = "MLB Stats API / Baseball Reference · Baseball Savant · " * 2
 
 
-@pytest.mark.parametrize("template", sorted(_TEMPLATES.glob("*.j2")), ids=lambda p: p.name)
+@pytest.mark.parametrize(
+    "template",
+    sorted(p for p in _TEMPLATES.glob("*.j2") if not p.name.startswith("_")),
+    ids=lambda p: p.name,
+)
 def test_source_credit_is_not_truncated(template: Path) -> None:
     rule = _SOURCE_RULE.search(template.read_text())
     assert rule, "template has no .source credit style"

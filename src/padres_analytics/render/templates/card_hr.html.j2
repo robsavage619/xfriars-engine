@@ -132,7 +132,20 @@ html, body { width: 540px; height: 675px; overflow: hidden; background: {{ paper
   const W = container.offsetWidth || 540;
   const H = container.offsetHeight || 420;
   const svg = d3.select("#chart-area").append("svg").attr("width", W).attr("height", H);
-  const proj = window.Baseball.spray(svg, W, H, { brown: "{{ brown }}" });
+  const proj = window.Baseball.spray(svg, W, H, { brown: "{{ brown }}", ymax: 370, padTop: 4 });
+
+  // Pencil-shaded fair territory and field labels, matching the spray card.
+  const R = 400, D = Math.SQRT1_2, P = (x, y) => proj.toPx(x, y);
+  const arc = d3.range(-45, 46, 5).map(a => P(R * Math.sin(a * Math.PI / 180), R * Math.cos(a * Math.PI / 180)));
+  const rc = rough.svg(svg.node());
+  svg.node().appendChild(rc.polygon([P(0, 0), ...arc], { roughness: 0.7, preserveVertices: true, seed: 21,
+    stroke: "none", fill: "rgba(120,98,66,0.42)", fillStyle: "hachure", hachureAngle: -48, hachureGap: 10, fillWeight: 0.8 }));
+  [["LF", P(-R * D, R * D)[0] - 30, P(-R * D, R * D)[1] - 22], ["CF", P(0, R)[0], P(0, R)[1] - 16],
+   ["RF", P(R * D, R * D)[0] + 30, P(R * D, R * D)[1] - 22]].forEach(([t, x, y]) => {
+    svg.append("text").attr("x", x).attr("y", y).attr("text-anchor", "middle").attr("font-family", "Caveat")
+      .attr("font-size", 20).attr("font-weight", 700).attr("fill", "{{ brown }}").attr("opacity", 0.75)
+      .attr("data-keep", "1").text(t);
+  });
 
   svg.append("g").selectAll("circle").data(PTS).join("circle")
     .attr("cx", d => proj.toPx(d.x, d.y)[0])

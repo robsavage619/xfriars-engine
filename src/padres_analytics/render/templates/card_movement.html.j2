@@ -132,6 +132,9 @@ html, body { width: 540px; height: 675px; overflow: hidden; background: {{ paper
     .attr("stroke", "rgba(28,23,20,0.30)").attr("stroke-width", 1);
   svg.append("line").attr("x1", cx).attr("x2", cx).attr("y1", Y(-R)).attr("y2", Y(R))
     .attr("stroke", "rgba(28,23,20,0.30)").attr("stroke-width", 1);
+  [6, 12, 18].forEach(r => svg.append("text").attr("x", cx + r * sc * 0.707 + 2).attr("y", cy + r * sc * 0.707 + 10)
+    .attr("font-family", "Space Grotesk").attr("font-size", 10).attr("fill", "{{ text_muted }}")
+    .attr("paint-order", "stroke").attr("stroke", "{{ paper }}").attr("stroke-width", 3).text(r + " in"));
   // Axis labels tucked into empty corners (the cloud is centered), with a paper
   // halo so they never collide with a stray pitch.
   svg.append("text").attr("x", W - 4).attr("y", H - 5).attr("text-anchor", "end")
@@ -154,13 +157,7 @@ html, body { width: 540px; height: 675px; overflow: hidden; background: {{ paper
     velo: d3.mean(v.filter(d => d.value != null), d => d.value), n: v.length, kind: v[0].kind,
   }), d => d.label).filter(g => g[1].n / PTS.length >= 0.02);
 
-  const lab = svg.append("g").selectAll("g.lab").data(groups).join("g");
-  lab.append("circle").attr("cx", d => X(d[1].x)).attr("cy", d => Y(d[1].y)).attr("r", 5.5)
-    .attr("fill", d => FILL[d[1].kind] || FILL.other).attr("stroke", "{{ paper }}").attr("stroke-width", 1.5);
-  lab.append("text").attr("x", d => X(d[1].x) + 9).attr("y", d => Y(d[1].y) + 4)
-    .attr("font-family", "Space Grotesk").attr("font-size", 13).attr("font-weight", 700).attr("fill", "{{ ink }}")
-    .attr("paint-order", "stroke").attr("stroke", "{{ paper }}").attr("stroke-width", 3)
-    .text(d => d[1].velo != null ? `${d[0]} ${d[1].velo.toFixed(0)}` : d[0]);
+  pitchLabels(svg.node(), groups, X, Y, FILL, W, { rightOnly: false, ink: "{{ ink }}", paper: "{{ paper }}" });
 
   const ttl = document.querySelector(".title"), hbox = document.querySelector(".header-left");
   document.fonts.ready.then(() => {

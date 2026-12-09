@@ -5,6 +5,27 @@
 <script>
 // Redraws a finished d3/Plot SVG as pen strokes. Endpoints and centres stay on their data
 // positions (preserveVertices), so only the line wobbles; DRIFT_CHECK enforces that in cards.py.
+// Pitch-type markers with labels fanned into side columns and tied back by leader lines,
+// so clustered centroids never print on top of each other.
+window.pitchLabels = function (svg, groups, X, Y, fill, W, o) {
+  const NS = "http://www.w3.org/2000/svg", right = o.rightOnly;
+  const items = groups.map(g => ({ g, px: X(g[1].x), py: Y(g[1].y) }));
+  items.forEach(i => { i.side = right || i.px >= W / 2 ? 1 : -1; });
+  [-1, 1].forEach(side => {
+    const col = items.filter(i => i.side === side).sort((a, b) => a.py - b.py);
+    col.forEach((it, k) => { it.ly = k && it.py < col[k - 1].ly + 22 ? col[k - 1].ly + 22 : it.py; });
+  });
+  const mk = (tag, at) => { const e = document.createElementNS(NS, tag); Object.entries(at).forEach(([k, v]) => e.setAttribute(k, v)); svg.appendChild(e); return e; };
+  items.forEach(it => {
+    const [name, d] = it.g, label = d.velo != null ? `${name} ${d.velo.toFixed(0)}` : name;
+    const t = mk("text", { x: it.side < 0 ? 6 : W - 6, y: it.ly + 4, "text-anchor": it.side < 0 ? "start" : "end",
+      "font-family": "Space Grotesk", "font-size": 13, "font-weight": 700, fill: o.ink, "paint-order": "stroke", stroke: o.paper, "stroke-width": 3 });
+    t.textContent = label;
+    const bb = t.getBBox(), ex = it.side < 0 ? bb.x + bb.width + 5 : bb.x - 5;
+    mk("line", { x1: it.px, y1: it.py, x2: ex, y2: it.ly, stroke: "rgba(28,23,20,0.4)", "stroke-width": 1 });
+  });
+  items.forEach(it => mk("circle", { cx: it.px, cy: it.py, r: 5.5, fill: fill[it.g[1].kind] || fill.other, stroke: o.paper, "stroke-width": 1.5 }));
+};
 window.sketchify = function (svg, bump = 3) {
   const rc = rough.svg(svg);
   let seed = 7;
@@ -21,6 +42,7 @@ window.sketchify = function (svg, bump = 3) {
     if (s.strokeDasharray && s.strokeDasharray !== "none")
       op.strokeLineDash = s.strokeDasharray.split(/[ ,]+/).map(parseFloat);
     const a = n => +el.getAttribute(n), bb = el.getBBox(), t = el.tagName;
+    if (t === "line" || t === "rect") Object.assign(op, { roughness: 1, maxRandomnessOffset: 1.2, bowing: 1 });
     let node;
     if (t === "circle") node = rc.circle(a("cx"), a("cy"), 2 * a("r"), op);
     else if (t === "line") node = rc.line(a("x1"), a("y1"), a("x2"), a("y2"), op);
@@ -38,7 +60,14 @@ window.sketchify = function (svg, bump = 3) {
     const fs = parseFloat(getComputedStyle(el).fontSize);
     if (fs > 16) return;
     el.setAttribute("font-family", "Caveat");
-    el.setAttribute("font-size", fs + bump);
+    el.setAttribute("font-size", Math.max(fs + bump, 16));
+    el.setAttribute("font-weight", 700);
+    if (!el.hasAttribute("data-keep")) el.setAttribute("fill", "#1C1714");
+    // Paper halo so a label stays readable over dots, hatching and fills.
+    el.setAttribute("paint-order", "stroke");
+    el.setAttribute("stroke", getComputedStyle(document.querySelector(".card")).backgroundColor);
+    el.setAttribute("stroke-width", 4);
+    el.setAttribute("stroke-linejoin", "round");
     el.setAttribute("letter-spacing", "0");
   });
 };

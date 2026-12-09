@@ -313,7 +313,7 @@ def test_rolling_builds_form_line(padres_db: duckdb.DuckDBPyConnection) -> None:
     assert ds is not None
     assert ds.card == "rolling"
     assert ds.n == 25
-    assert ds.hero is not None and ds.hero["value"] == "0.550"
+    assert ds.hero is not None and ds.hero["value"] == ".550"
     assert len(ds.points) >= 1
 
 

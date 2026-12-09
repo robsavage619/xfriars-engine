@@ -137,7 +137,11 @@ html, body { width: 540px; height: 675px; overflow: hidden; background: {{ paper
   svg.append("text").attr("transform", "rotate(-90)").attr("x", -(m.t + H - m.b) / 2).attr("y", 14)
     .attr("text-anchor", "middle").attr("font-family", "Space Grotesk").attr("font-size", 10)
     .attr("fill", "{{ text_muted }}").attr("letter-spacing", "0.1em").text("RELEASE HEIGHT (ft)");
-  svg.append("text").attr("x", (m.l + W - m.r) / 2).attr("y", H - m.b + 24).attr("text-anchor", "middle")
+  d3.range(Math.ceil(XD[0]), Math.floor(XD[1]) + 1).forEach(v => {
+    svg.append("text").attr("x", X(v)).attr("y", H - m.b + 15).attr("text-anchor", "middle")
+      .attr("font-family", "Space Grotesk").attr("font-size", 10).attr("fill", "{{ text_muted }}").text(v + " ft");
+  });
+  svg.append("text").attr("x", (m.l + W - m.r) / 2).attr("y", H - m.b + 34).attr("text-anchor", "middle")
     .attr("font-family", "Space Grotesk").attr("font-size", 10).attr("fill", "{{ text_muted }}")
     .attr("letter-spacing", "0.1em").text("HORIZONTAL RELEASE (ft)");
 
@@ -151,13 +155,7 @@ html, body { width: 540px; height: 675px; overflow: hidden; background: {{ paper
     velo: d3.mean(v.filter(d => d.value != null), d => d.value), n: v.length, kind: v[0].kind,
   }), d => d.label).filter(g => g[1].n / PTS.length >= 0.02);
 
-  const lab = svg.append("g").selectAll("g.lab").data(groups).join("g");
-  lab.append("circle").attr("cx", d => X(d[1].x)).attr("cy", d => Y(d[1].y)).attr("r", 5.5)
-    .attr("fill", d => FILL[d[1].kind] || FILL.other).attr("stroke", "{{ paper }}").attr("stroke-width", 1.5);
-  lab.append("text").attr("x", d => X(d[1].x) + 9).attr("y", d => Y(d[1].y) + 4)
-    .attr("font-family", "Space Grotesk").attr("font-size", 13).attr("font-weight", 700).attr("fill", "{{ ink }}")
-    .attr("paint-order", "stroke").attr("stroke", "{{ paper }}").attr("stroke-width", 3)
-    .text(d => d[1].velo != null ? `${d[0]} ${d[1].velo.toFixed(0)}` : d[0]);
+  pitchLabels(svg.node(), groups, X, Y, FILL, W, { rightOnly: true, ink: "{{ ink }}", paper: "{{ paper }}" });
 
   const ttl = document.querySelector(".title"), hbox = document.querySelector(".header-left");
   document.fonts.ready.then(() => {
