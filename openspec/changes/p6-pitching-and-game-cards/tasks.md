@@ -2,9 +2,9 @@
 
 ## 1. 6a Pitch data
 
-- [ ] 1.1 Ingest pitches for the whole staff, including new arrivals
-- [ ] 1.2 Ingest a league sample
-- [ ] 1.3 Compute league percentiles for velocity and whiff rate
+- [x] 1.1 Ingest pitches for the whole staff, including new arrivals (staff 24 to 27 pitchers, 31,358 rows, 2026)
+- [x] 1.2 Ingest a league sample (120 non-Padres pitchers (60 SP, 60 RP) as aggregates in `league_pitcher_sample`)
+- [x] 1.3 Compute league percentiles for velocity and whiff rate (280 rows in `pitch_league_percentiles`, population 139 to 141)
 
 ## 2. 6b Start summary card
 
