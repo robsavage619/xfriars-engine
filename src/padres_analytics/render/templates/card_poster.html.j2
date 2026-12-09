@@ -336,6 +336,7 @@ html, body { width: 540px; height: 675px; overflow: hidden; background: {{ paper
   if (P.pct) {
     const ft0 = document.querySelector(".footer"), bnd0 = document.querySelector(".band");
     const n = P.ticker.length, top0 = bnd0.offsetTop + bnd0.offsetHeight + 14;
+    if (n >= 9) P.gloss = P.gloss.slice(0, 1);   // ten rows: one gloss line, so the rings keep their size
     const glossH = P.gloss.length ? P.gloss.length * 17 + 2 : 0;
     const rowH = Math.max(22, Math.min(40, Math.floor((ft0.offsetTop - top0 - 12 - (glossH ? 0 : 16) - glossH) / n)));
     const d = Math.min(32, rowH - 4);
@@ -358,7 +359,7 @@ html, body { width: 540px; height: 675px; overflow: hidden; background: {{ paper
       const c = sv("circle", { cx, cy, r: (r.pct >= 100 ? Math.max(d, 28) : d) / 2, fill, stroke: r.hot || (P.note && r.pct >= 90) ? "{{ ink }}" : "{{ paper }}", "stroke-width": r.hot ? 2.5 : P.note && r.pct >= 90 ? 1.5 : 2 });
       c.setAttribute("data-pct", r.pct); c.setAttribute("data-fill", fill); svg.append(c);
       const t = sv("text", { x: cx, y: cy, "text-anchor": "middle", "dominant-baseline": "central", fill: onFill(fill),
-        "font-family": "Space Grotesk", "font-weight": 700, "font-size": r.pct >= 100 ? 13 : d >= 30 ? 16 : d >= 28 ? 15 : d >= 24 ? 13 : 12 });
+        "font-family": "Space Grotesk", "font-weight": 700, "font-size": r.pct >= 100 ? 13 : Math.min(d >= 30 ? 16 : d >= 28 ? 15 : d >= 24 ? 13 : 12, Math.floor(d * 0.55)) });
       t.textContent = r.pct; svg.append(t);
       row.append(el("span", "pl", r.label), svg);
       tk.append(row);
