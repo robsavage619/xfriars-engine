@@ -45,7 +45,7 @@ _PROFILE_METRICS: list[tuple[str, str]] = [
     ("brl_percent", "Barrel %"),
     ("hard_hit_percent", "Hard Hit %"),
     ("sprint_speed", "Sprint Speed"),
-    ("k_percent", "K-Control"),
+    ("k_percent", "Strikeout avoidance"),
 ]
 
 # The real stat behind each percentile:
@@ -415,7 +415,7 @@ class StatcastProfileDetector:
                 framing=takeaway,
                 source=(
                     "Baseball Savant, MLB Stats API"
-                    if shown.get("K-Control")
+                    if shown.get(dict(_PROFILE_METRICS)["k_percent"])
                     else "Baseball Savant"
                 ),
                 headline=headline,

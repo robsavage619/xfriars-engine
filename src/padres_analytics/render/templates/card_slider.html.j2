@@ -160,12 +160,21 @@ html, body {
   // Savant-style shading: bar length and colour both read as "how good", best first.
   data.sort((a, b) => b.pct - a.pct);
 
-  const PAD = 30, TOP = 58, LABEL_W = 148, VALUE_W = 92, BAR = 14, BADGE_W = 66, BADGE_H = 40;
+  const PAD = 30, TOP = 58, VALUE_W = 92, BAR = 14, BADGE_W = 66, BADGE_H = 40;
+  const svg = d3.select("#chart-area").append("svg").attr("width", W).attr("height", H);
+  // The label column is as wide as the longest label needs, within limits.
+  const probe = svg.append("text").attr("font-size", 17).attr("font-weight", 600)
+    .attr("font-family", "Space Grotesk, sans-serif");
+  const widest = Math.max(...data.map(d => {
+    probe.text(d.label);
+    return probe.node().getComputedTextLength ? probe.node().getComputedTextLength() : 0;
+  }));
+  probe.remove();
+  const LABEL_W = Math.min(200, Math.max(148, widest + 16));
   const x = d3.scaleLinear().domain([0, 100]).range([PAD + LABEL_W, W - PAD - VALUE_W]);
   const rowH = (H - TOP - 6) / data.length;
   const r = Math.min(11, rowH * 0.2);
 
-  const svg = d3.select("#chart-area").append("svg").attr("width", W).attr("height", H);
   const add = (tag, attrs) => {
     const el = svg.append(tag);
     for (const k in attrs) el.attr(k, attrs[k]);
@@ -193,7 +202,7 @@ html, body {
     text(PAD, cy + (d.raw ? -2 : 6), d.label, 17, { "font-weight": 600 });
     if (d.raw) text(PAD, cy + 18, d.raw, 15, quiet);
     const track = { x: x(0), y: cy - BAR / 2, height: BAR, rx: BAR / 2 };
-    add("rect", Object.assign({ width: x(100) - x(0), fill: "rgba(28,23,20,0.07)" }, track));
+    add("rect", Object.assign({ class: "mark", width: x(100) - x(0), fill: "rgba(28,23,20,0.07)" }, track));
     add("rect", Object.assign({ width: x(d.pct) - x(0), fill: savant(d.pct) }, track));
     // Notch the league middle through the bar.
     add("line", { x1: x(50), x2: x(50), y1: cy - BAR / 2, y2: cy + BAR / 2, stroke: "{{ paper }}",
