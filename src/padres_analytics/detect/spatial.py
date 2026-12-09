@@ -127,6 +127,7 @@ def build_spray(
         source="Baseball Savant",
         headline=f"{name} {season} spray ({n} BBE)",
         claim_scope=f"{season} season",
+        player_id=player_id,
     )
 
 

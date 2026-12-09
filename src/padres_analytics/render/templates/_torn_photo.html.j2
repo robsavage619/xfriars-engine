@@ -1,0 +1,33 @@
+{# Compact torn headshot strip shared by plot cards. Set tp_w and tp_h before including. #}
+<style>
+.tphoto, .tfiberwrap { position: absolute; right: 0; top: 4px; width: {{ tp_w }}px; height: {{ tp_h }}px; }
+.tphoto { background: #E6DECB; z-index: 1; display: flex; align-items: center; justify-content: center; }
+.tphoto img.face { width: 100%; height: 100%; object-fit: cover; object-position: center 34%;
+  filter: grayscale(1) contrast(1.18) brightness(1.08); mix-blend-mode: multiply; }
+.tphoto img.crest { width: 46%; height: auto; mix-blend-mode: multiply; filter: grayscale(1) contrast(1.3); }
+.tfiberwrap { z-index: 0; filter: drop-shadow(0 0 0.8px rgba(28,23,20,0.75)); }
+.tfiber { width: 100%; height: 100%; background: #FFFFFF; }
+</style>
+<div class="tphoto" id="tphoto">
+  {% if photo %}<img class="face" src="file://{{ photo }}" alt="">{% elif team_logo %}<img class="crest" src="file://{{ team_logo }}" alt="">{% endif %}
+</div>
+<script>
+(function () {
+  const tp = document.getElementById("tphoto"), W = {{ tp_w }}, H = {{ tp_h }}, N = 128;
+  const rng = seed => () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+  const edge = (seed, base, amp) => {
+    const r = rng(seed), y = new Array(N + 1).fill(0);
+    y[0] = (r() - 0.5) * amp; y[N] = (r() - 0.5) * amp;
+    for (let step = N, a = amp; step > 1; step /= 2, a *= 0.56)
+      for (let i = step / 2; i < N; i += step) y[i] = (y[i - step / 2] + y[i + step / 2]) / 2 + (r() - 0.5) * a;
+    const ph = r() * 6.28;
+    return y.map((v, i) => base + (0.4 + 0.6 * Math.min(1, i / (0.12 * N))) * (v + Math.sin(i / N * 9.4 + ph) * 1.6) + (r() - 0.5) * 1.6);
+  };
+  const top = edge(11, H - 14, 11), low = edge(29, H - 8, 10);
+  const poly = (ys, floorTo) => "polygon(0 0, 100% 0, " + ys.map((v, i) => `${(100 - i / N * 100).toFixed(2)}% ${Math.min(Math.max(v, floorTo ? floorTo[i] + 0.6 : 0), H).toFixed(1)}px`).join(", ") + ")";
+  tp.style.clipPath = poly(top);
+  const wrap = document.createElement("div"); wrap.className = "tfiberwrap";
+  const fib = document.createElement("div"); fib.className = "tfiber"; fib.style.clipPath = poly(low, top);
+  wrap.append(fib); tp.before(wrap);
+})();
+</script>

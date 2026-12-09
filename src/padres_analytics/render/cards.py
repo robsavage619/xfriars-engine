@@ -374,6 +374,16 @@ def _padres_logo() -> str | None:
     return str(path) if path else None
 
 
+def _player_photo(player_id: int | None) -> str | None:
+    """Absolute headshot path for an MLBAM id, or None when absent or a stand-in."""
+    from padres_analytics.render.mlb_assets import player_photo_path
+
+    if player_id is None:
+        return None
+    path = player_photo_path(player_id)
+    return str(path) if path else None
+
+
 def _resolve_headshot(dataset: ChartDataset) -> str | None:
     """Resolve an absolute headshot path from the dataset's audited player id.
 
@@ -485,6 +495,7 @@ def _render_spatial(dataset: SpatialDataset, out_path: Path) -> str:
         )
 
     template = _JINJA_ENV.get_template(_SPATIAL_TEMPLATES[dataset.card])
+    photo = _player_photo(dataset.player_id)
     points = json.dumps([p.model_dump(mode="json") for p in dataset.points], default=str)
     html = template.render(
         title=dataset.title,
@@ -500,6 +511,8 @@ def _render_spatial(dataset: SpatialDataset, out_path: Path) -> str:
         source=dataset.source,
         points=points,
         surface=json.dumps(dataset.surface),
+        photo=photo,
+        team_logo=None if photo else _padres_logo(),
         **_token_kwargs(),
     )
     _html_to_png(html, out_path, CARD_VIEWPORT_W, CARD_VIEWPORT_H)

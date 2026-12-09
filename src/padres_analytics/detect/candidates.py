@@ -159,6 +159,7 @@ class SpatialDataset(BaseModel):
     headline: str  # one-sentence hook for Claude; never rendered on card
     claim_scope: str
     surface: dict | None = None  # hotcold: engine-computed smoothed grid
+    player_id: int | None = None  # resolves a headshot for cards that show one
 
 
 class StoryBlock(BaseModel):

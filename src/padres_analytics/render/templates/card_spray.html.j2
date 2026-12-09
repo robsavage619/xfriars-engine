@@ -20,7 +20,10 @@
 
 html, body { width: 540px; height: 675px; overflow: hidden; background: {{ paper }}; }
 
+.paper { position: absolute; inset: 0; z-index: -1; pointer-events: none; mix-blend-mode: overlay;
+  background: url("file://{{ paper_grain }}") 0 0/512px 512px; }
 .card {
+  position: relative; isolation: isolate;
   width: 540px; height: 675px; display: flex; flex-direction: column;
   background: {{ paper }};
   font-family: "Space Grotesk", sans-serif; color: {{ ink }};
@@ -28,16 +31,17 @@ html, body { width: 540px; height: 675px; overflow: hidden; background: {{ paper
 .top-rule { height: 4px; background: {{ brown }}; flex-shrink: 0; }
 
 .header {
-  padding: 24px 30px 14px;
+  padding: 24px 30px 14px; min-height: 172px;
   display: flex; align-items: flex-start; justify-content: space-between; flex-shrink: 0;
 }
+.header-left { width: 272px; }
 .kicker {
   font-weight: 600; font-size: 12px; color: {{ brown_dim }};
   letter-spacing: 0.26em; text-transform: uppercase; margin-bottom: 6px;
 }
 .title {
   font-family: "Big Shoulders Display", sans-serif;
-  font-weight: 800; font-size: 42px; line-height: 0.94; color: {{ ink }};
+  font-weight: 800; font-size: 38px; line-height: 0.94; color: {{ ink }};
   letter-spacing: 0.01em; text-transform: uppercase;
 }
 .subtitle {
@@ -45,10 +49,11 @@ html, body { width: 540px; height: 675px; overflow: hidden; background: {{ paper
   letter-spacing: 0.14em; text-transform: uppercase;
 }
 .header-right { display: flex; flex-direction: column; align-items: flex-end; gap: 5px; flex-shrink: 0; margin-left: 16px; }
-.logo-img { height: 24px; width: auto; }
+.logo-img { height: 22px; width: auto; flex: 0 0 auto; }
 .as-of { font-size: 11px; color: {{ text_muted }}; letter-spacing: 0.08em; text-transform: uppercase; }
 
-.chart-area { flex: 1; overflow: hidden; position: relative; }
+.chart-area { flex: 1; overflow: visible; position: relative; }
+.chart-area svg { overflow: visible; }
 
 /* Legend — in-situ outcome key, no colorbar */
 .legend {
@@ -80,17 +85,15 @@ html, body { width: 540px; height: 675px; overflow: hidden; background: {{ paper
 </head>
 <body>
 <div class="card">
+  <div class="paper"></div>
   <div class="top-rule"></div>
+  {% set tp_w = 210 %}{% set tp_h = 172 %}{% include "_torn_photo.html.j2" %}
 
   <div class="header">
     <div class="header-left">
       <div class="kicker">San Diego Padres · Statcast</div>
       <div class="title">{{ title }}</div>
       {% if subtitle %}<div class="subtitle">{{ subtitle }}</div>{% endif %}
-    </div>
-    <div class="header-right">
-      <img class="logo-img" src="file://{{ xfriars_logo }}" alt="xFriars">
-      <div class="as-of">{{ as_of }}</div>
     </div>
   </div>
 
@@ -112,8 +115,8 @@ html, body { width: 540px; height: 675px; overflow: hidden; background: {{ paper
   {% if note %}<div class="note">{{ note }}</div>{% endif %}
 
   <div class="footer">
-    <span class="source">Source: {{ source }}</span>
-    <span class="tagline"><span style="color:{{ brown_dim }};font-weight:600">@xFriars</span></span>
+    <span class="source">Source: {{ source }} · {{ as_of }}</span>
+    <img class="logo-img" src="file://{{ xfriars_logo }}" alt="xFriars">
   </div>
 </div>
 
@@ -132,7 +135,7 @@ html, body { width: 540px; height: 675px; overflow: hidden; background: {{ paper
   const el = document.getElementById("chart-area");
   const W = el.offsetWidth || 540, H = el.offsetHeight || 430;
   // One px-per-foot scale for both axes, so the 45 degree foul lines read true.
-  const k = Math.min(W / 510, (H - 40) / 420);
+  const k = Math.min(W / 510, (H - 100) / 420);
   const R = 400, D = Math.SQRT1_2;
   const arc = d3.range(-45, 45.1, 1).map(a => [R * Math.sin(a * Math.PI / 180), R * Math.cos(a * Math.PI / 180)]);
 
@@ -143,7 +146,7 @@ html, body { width: 540px; height: 675px; overflow: hidden; background: {{ paper
 
   el.append(Plot.plot({
     width: W, height: H, margin: 0,
-    x: { domain: [-W / 2 / k, W / 2 / k], axis: null }, y: { domain: [-30 / k, (H - 30) / k], axis: null },
+    x: { domain: [-W / 2 / k, W / 2 / k], axis: null }, y: { domain: [-72 / k, (H - 72) / k], axis: null },
     r: { type: "identity" },
     marks: [
       Plot.density(PTS, { x: "x", y: "y", bandwidth: 20, thresholds: 7, fill: BROWN, fillOpacity: 0.055, stroke: BROWN, strokeOpacity: 0.18 }),
@@ -153,6 +156,13 @@ html, body { width: 540px; height: 675px; overflow: hidden; background: {{ paper
       Plot.dot(pts, { x: "x", y: "y", r: d => hr(d) ? 5.5 : 3.6, fill: d => FILLS[d.kind] || FILLS.out, stroke: PAPER, strokeWidth: 0.8 }),
     ],
   }));
+
+  const ttl = document.querySelector(".title"), box = document.querySelector(".header-left");
+  document.fonts.ready.then(() => {
+    let fs = parseFloat(getComputedStyle(ttl).fontSize);
+    ttl.style.whiteSpace = "nowrap";
+    while (ttl.scrollWidth > box.clientWidth && fs > 20) ttl.style.fontSize = --fs + "px";
+  });
 
   document.getElementById("chart-ready").style.display = "block";
 })();
