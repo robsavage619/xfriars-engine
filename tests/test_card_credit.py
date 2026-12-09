@@ -67,7 +67,12 @@ def _card_html(kind: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> st
     pages: list[str] = []
 
     def capture(
-        html: str, out_path: Path, width: int, height: int, check: str | None = None
+        html: str,
+        out_path: Path,
+        width: int,
+        height: int,
+        check: str | None = None,
+        after_layout: object = None,
     ) -> None:
         pages.append(html)
 

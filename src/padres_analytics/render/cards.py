@@ -6,9 +6,10 @@ import contextlib
 import json
 import logging
 import tempfile
+from collections.abc import Callable
 from contextlib import contextmanager
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 
@@ -19,6 +20,7 @@ from padres_analytics.detect.candidates import (
     StoryCard,
     TablePayload,
 )
+from padres_analytics.render.framing import face_box, fit_pos_y, measure
 from padres_analytics.render.poster import poster_spec
 from padres_analytics.render.select import IMPLEMENTED_CARDS, select_card
 from padres_analytics.render.tokens import (
@@ -344,8 +346,50 @@ def html_to_png(
     _html_to_png(html, out_path, viewport_w, viewport_h, check)
 
 
+_PANEL_PROBE = """() => {
+  const f = document.querySelector(".face"), i = f && f.querySelector("img");
+  if (!i) return null;
+  const r = f.getBoundingClientRect(), pos = getComputedStyle(i).objectPosition.split(" ");
+  return {pw: r.width, ph: r.height, x: pos[0], y: parseFloat(pos[1]), pct: pos[1].endsWith("%")};
+}"""
+
+
+def _frame_photo(page: Any, photo: str | None) -> list[str]:
+    """Judge the headshot's crop in its drawn panel; refit it once if it fails.
+
+    The panel's size is only known after layout, so the crop is judged here, from the
+    real panel box. A crop that fails is refitted from the face box. Anything still
+    failing after the refit is returned as a problem and blocks the screenshot.
+    """
+    from PIL import Image
+
+    if not photo or not (probe := page.evaluate(_PANEL_PROBE)) or not probe["pct"]:
+        return []
+    box = face_box(Path(photo))
+    if box is None:
+        logger.warning("framing not judged, no face found in %s", Path(photo).name)
+        return []
+    with Image.open(photo) as im:
+        size = im.size
+    panel = (probe["pw"], probe["ph"])
+    if measure(box, size, panel, probe["y"] / 100).ok:
+        return []
+    pos = fit_pos_y(box, size, panel)
+    page.evaluate(
+        "([x, y]) => { const i = document.querySelector('.face img');"
+        " i.style.objectPosition = x + ' ' + y + '%'; }",
+        [probe["x"], pos * 100],
+    )
+    return [f"photo framing: {i}" for i in measure(box, size, panel, pos).issues]
+
+
 def _html_to_png(
-    html: str, out_path: Path, viewport_w: int, viewport_h: int, check: str | None = None
+    html: str,
+    out_path: Path,
+    viewport_w: int,
+    viewport_h: int,
+    check: str | None = None,
+    after_layout: Callable[[Any], list[str]] | None = None,
 ) -> None:
     """Screenshot a rendered HTML string to a PNG via headless Chromium.
 
@@ -360,6 +404,8 @@ def _html_to_png(
         viewport_h: CSS-pixel viewport height.
         check: Optional JS function run on the drawn page. It returns a list of
             layout problems, and any problem blocks the screenshot.
+        after_layout: Optional Python check run on the page after ``check``. It may
+            adjust the page, and any problem it returns blocks the screenshot.
 
     Raises:
         RenderError: On any Playwright failure or a failed ``check``.
@@ -384,6 +430,8 @@ def _html_to_png(
                 page.evaluate("() => document.fonts.ready.then(() => true)")
                 if problems := page.evaluate(check):
                     raise RenderError(f"layout check failed: {'; '.join(problems)}")
+            if after_layout and (problems := after_layout(page)):
+                raise RenderError(f"layout check failed: {'; '.join(problems)}")
             page.screenshot(path=str(out_path), full_page=False)
             page.close()
     except RenderError:
@@ -538,7 +586,8 @@ def _render_dataset(
         check = NAMEPLATE_CHECK
     if chosen in {"pricefan", "bump"}:
         check = LAYOUT_CHECK
-    _html_to_png(html, out_path, CARD_VIEWPORT_W, CARD_VIEWPORT_H, check)
+    framing = (lambda page: _frame_photo(page, photo)) if chosen in _POSTER_CARDS else None
+    _html_to_png(html, out_path, CARD_VIEWPORT_W, CARD_VIEWPORT_H, check, framing)
     return chosen
 
 

@@ -88,6 +88,23 @@ def measure(
     return FramingReport(eye_line, chin_room, fh * scale / ph, issues)
 
 
+def fit_pos_y(
+    face: tuple[int, int, int, int],
+    image: tuple[int, int],
+    panel: tuple[int, int],
+    target: float = 0.42,
+) -> float:
+    """Return the ``object-position`` y (0 to 1) that puts the eye line at ``target``."""
+    (iw, ih), (pw, ph) = image, panel
+    _, fy, _, fh = face
+    scale = max(pw / iw, ph / ih)
+    slack = ph - ih * scale
+    if slack >= 0:
+        return 0.0
+    eye = (fy + EYE_FRACTION * fh) * scale
+    return min(1.0, max(0.0, (target * ph - eye) / slack))
+
+
 def main(argv: list[str]) -> int:
     """CLI: ``framing PHOTO PANEL_W PANEL_H [POS_Y]``. Exit 1 on any issue."""
     photo = Path(argv[0])
