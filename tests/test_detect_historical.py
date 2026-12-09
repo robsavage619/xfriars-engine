@@ -56,6 +56,18 @@ def test_transaction_candidate_found(padres_db_with_hist: duckdb.DuckDBPyConnect
     assert c.facts_json["trade_count"] == 1
 
 
+def test_trade_count_counts_deals_not_players(
+    padres_db_with_hist: duckdb.DuckDBPyConnection,
+) -> None:
+    """Two multi-player trades (25 player rows) are 2 trades, not 25."""
+    det = get_detector("on_this_day")
+    (c,) = det.run(padres_db_with_hist, date(2024, 7, 19))
+
+    assert c.facts_json["trade_count"] == 2
+    assert c.facts_json["total_transactions"] == 2
+    assert c.facts_json["headline"] == "Padres made 2 trades on Jul 19"
+
+
 def test_empty_date_returns_empty(padres_db_with_hist: duckdb.DuckDBPyConnection) -> None:
     """Detector emits nothing (not raises) on a date with no data."""
     det = get_detector("on_this_day")

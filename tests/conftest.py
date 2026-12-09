@@ -147,6 +147,21 @@ def padres_db_with_hist(
         ],
     )
 
+    # Two multi-player trades on Jul 19, one row per player. 25 rows, so a row
+    # cap would also lose the second deal.
+    for tx_id, tx_date, players in ((2001, "2018-07-19", 22), (2002, "2014-07-19", 3)):
+        hist.executemany(
+            _tx_sql,
+            [
+                (tx_id, leg, tx_date, tx_date, None, "TR", "Trade",
+                 f"San Diego Padres traded players in deal {tx_id}.",
+                 135, "San Diego Padres", 114, "Cleveland Guardians",
+                 tx_id * 100 + leg, f"Player {tx_id}-{leg}", int(tx_date[:4]),
+                 "mlb", None)
+                for leg in range(players)
+            ],
+        )  # fmt: skip
+
     hist.close()
 
     # Attach to padres_db as hist

@@ -112,7 +112,8 @@ def _notable_transactions(
         day: Calendar day.
 
     Returns:
-        List of row dicts, sorted by date descending.
+        One row dict per player moved (a trade spans several rows sharing a
+        transaction_id), sorted by date descending.
     """
     codes_placeholder = ",".join("?" * len(_NOTABLE_TX_CODES))
     rows = conn.execute(
@@ -125,7 +126,8 @@ def _notable_transactions(
             description,
             COALESCE(from_team_name, '') AS from_team,
             COALESCE(to_team_name, '')   AS to_team,
-            date
+            date,
+            transaction_id
         FROM hist.transactions
         WHERE
             EXTRACT(MONTH FROM date) = ?
@@ -134,7 +136,6 @@ def _notable_transactions(
             AND type_code IN ({codes_placeholder})
             AND (from_team_name LIKE '%Padres%' OR to_team_name LIKE '%Padres%')
         ORDER BY date DESC, player_name, type_code
-        LIMIT 20
         """,
         [month, day, _TRANSACTIONS_YEAR_MIN, *sorted(_NOTABLE_TX_CODES)],
     ).fetchall()
@@ -148,6 +149,7 @@ def _notable_transactions(
             "from_team": r[5],
             "to_team": r[6],
             "date": str(r[7]),
+            "transaction_id": r[8],
         }
         for r in rows
     ]
@@ -359,8 +361,7 @@ def _build_transaction_candidate(
         for r in display_rows
     ]
 
-    trades = [r for r in rows if r["type_code"] == "TR"]
-    trade_count = len(trades)
+    trade_count = len({r["transaction_id"] for r in rows if r["type_code"] == "TR"})
     headline_player = display_rows[0]["player_name"] or "players"
     headline = (
         f"Padres made {trade_count} trade{'s' if trade_count != 1 else ''} on {date_label}"
@@ -370,7 +371,7 @@ def _build_transaction_candidate(
 
     facts: dict = {
         "date_label": date_label,
-        "total_transactions": len(rows),
+        "total_transactions": len({r["transaction_id"] for r in rows}),
         "trade_count": trade_count,
         "coverage": _TRANSACTIONS_COVERAGE,
         "transactions": [
