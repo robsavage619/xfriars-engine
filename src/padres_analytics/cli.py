@@ -89,6 +89,7 @@ _DETECTOR_MODULES = (
     "historical",
     "leaderboards",
     "milestones",
+    "pitching_change",  # fastball_velo_change, pitch_mix_change, new_pitch
     "prospects",  # farm_performance
     "standings",
     "statcast",

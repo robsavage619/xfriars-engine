@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import subprocess
+import sys
 from datetime import date, timedelta
 
 import duckdb
@@ -219,3 +221,18 @@ def test_thin_population_stores_nothing(conn) -> None:
         conn, 2026, [(100, "L")], fetch=lambda s, e, p: _frame(93.0, 30), delay_seconds=0
     )
     assert compute_pitch_percentiles(conn, 2026) == 0
+
+
+def test_cli_loads_the_pitching_change_detectors() -> None:
+    code = (
+        "from padres_analytics.cli import _load_detectors\n"
+        "from padres_analytics.detect.base import all_detectors\n"
+        "_load_detectors()\n"
+        "print(sorted(all_detectors()))"
+    )
+    out = subprocess.run(
+        [sys.executable, "-c", code], capture_output=True, text=True, check=True
+    ).stdout
+
+    for name in ("fastball_velo_change", "pitch_mix_change", "new_pitch"):
+        assert name in out

@@ -59,6 +59,7 @@ def _run_detectors(conn: duckdb.DuckDBPyConnection, ref_date: date) -> str:
         "gems",
         "leaderboards",
         "milestones",
+        "pitching_change",
         "prospects",
         "standings",
         "statcast",
