@@ -233,6 +233,69 @@ def _glossary_notes(facts: dict[str, Any]) -> str:
     )
 
 
+_SAMPLE_KEYS = ("population_size", "n_padres", "n_metrics", "pa", "n", "sample", "bip", "bf", "ip")
+_LEAGUE_HINTS = ("league", "percentile", "pctl", "rank", "ecdf", "shrunk")
+
+
+def _context_block(conn: duckdb.DuckDBPyConnection, cand: dict[str, Any]) -> str:
+    """League comparison, sample size, caveats and past posts for one candidate.
+
+    Every figure here is lifted from the stored facts or the review packet, never
+    computed. A missing item is stated as missing so the writer does not fill the
+    gap from memory.
+    """
+    from padres_analytics.review.packet import build_packet
+
+    inner = cand["facts"].get("facts") if isinstance(cand["facts"], dict) else None
+    inner = inner if isinstance(inner, dict) else {}
+
+    league = {
+        k: v
+        for k, v in inner.items()
+        if isinstance(v, int | float | str) and any(h in k.lower() for h in _LEAGUE_HINTS)
+    }
+    sample = {k: inner[k] for k in _SAMPLE_KEYS if inner.get(k) is not None}
+    try:
+        packet = build_packet(conn, candidate_id=cand["candidate_id"])
+        caveats = list(packet.not_checked)
+        population = packet.population_label
+    except (ValueError, LookupError):
+        caveats, population = [], ""
+
+    posts = conn.execute(
+        """
+        SELECT CAST(d.posted_at AS VARCHAR), d.text
+        FROM tweet_drafts d JOIN stat_candidates c ON c.candidate_id = d.candidate_id
+        WHERE d.status = 'posted' AND c.subject = (
+            SELECT subject FROM stat_candidates WHERE candidate_id = ?)
+        ORDER BY d.posted_at DESC LIMIT 5
+        """,
+        [cand["candidate_id"]],
+    ).fetchall()
+
+    def _or_missing(value: Any, what: str) -> str:
+        return _fence(value) if value else f"(none in the dossier: do not state {what} from memory)"
+
+    past = (
+        "\n".join(f"- {r[0][:10]}: {r[1]}" for r in posts) or "(no earlier posts on this subject)"
+    )
+    return f"""\
+CONTEXT — read before writing
+
+League comparison (from the facts; population: {population or "not recorded"}):
+{_or_missing(league, "a league comparison")}
+
+Sample size:
+{_or_missing(sample, "a sample size")}
+
+Caveats the engine could not check (weigh the claim against these):
+{chr(10).join(f"- {c}" for c in caveats) or "(none recorded)"}
+
+Past posts on this subject (history only, so you do not repeat yourself or contradict
+them; their numbers are NOT in the dossier and may not be reused):
+{past}"""
+
+
 # ── Builders ──────────────────────────────────────────────────────────────────
 
 
@@ -267,6 +330,8 @@ Coverage window: {cand["coverage_window"]}
 facts_json (verbatim — every digit you write must appear here):
 {_fence(facts)}
 {_glossary_notes(facts)}
+
+{_context_block(conn, cand)}
 
 {_COVERAGE}
 
@@ -332,7 +397,9 @@ candidate_id: {cand["candidate_id"]}  (use this exact id if you produce a draft)
 detector: {cand["detector"]}   claim scope: {cand["claim_scope"]}
 facts_json:
 {_fence(cand["facts"])}
-{_glossary_notes(cand["facts"])}"""
+{_glossary_notes(cand["facts"])}
+
+{_context_block(conn, cand)}"""
         except LookupError:
             candidate_block = ""
 

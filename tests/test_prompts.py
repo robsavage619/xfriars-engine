@@ -296,3 +296,23 @@ def test_hypothesis_prompt_uses_fan_context_to_pick_questions(
     assert "for choosing questions" in prompt
     assert "wikipedia" not in prompt
     assert "worth posting and what to lead with" not in prompt
+
+
+def test_draft_and_dive_prompts_carry_their_context(
+    padres_db: duckdb.DuckDBPyConnection,
+) -> None:
+    """League comparison, sample, caveats and past posts arrive with no hand copying."""
+    cid = _candidate(padres_db)
+    padres_db.execute(
+        "INSERT INTO tweet_drafts (draft_id, candidate_id, text, status, posted_at) "
+        "VALUES ('old', ?, 'Earlier Tatis post', 'posted', '2026-05-01')",
+        [cid],
+    )
+    for text in (prompts.draft_prompt(padres_db, cid).prompt,):
+        flat = _flat(text)
+        assert "league comparison" in flat
+        assert "sample size" in flat
+        assert "caveats" in flat
+        assert "earlier tatis post" in flat
+    lead = _lead(padres_db)
+    assert "league comparison" in _flat(prompts.dive_prompt(padres_db, lead).prompt)
