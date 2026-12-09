@@ -38,9 +38,10 @@ so treat specific numbers as directional and the ordering as durable.
 
 A post is **two pieces**, and the engine drafts both (`src/padres_analytics/caption.py`):
 
-- **Main post:** a line-1 verdict hook (the surprising number), then a genuine
-  **debate question** that the audience can argue. Tight (under 280), no link, at most one
-  hashtag. Example:
+- **Main post:** a line-1 verdict hook (the surprising number). When the story holds a
+  real argument, end on one **debate question** the audience can argue. A question is
+  allowed and never required: a record or a plain fact needs none. Tight (under 280),
+  no link, at most one hashtag. Example:
   > Gavin Sheets has cooled hard. 176 points of on-base off his prior form. Just a
   > slump, or has the league adjusted to him?
 - **Author's first reply:** the plain-language gloss *and* the methodology/source
@@ -55,7 +56,9 @@ caption itself can't control.
 
 ## Why this fits the brand, not fights it
 
-The signal that matters most, replies, is earned by asking an honest, defensible
-question, which is exactly what a receipts-keeping, "is it real?" account does. The
-algorithm rewards the same thing the brand is built on: starting a real argument and
-being around to have it.
+The signal that matters most, replies, is earned by an honest, defensible question,
+which is what a receipts-keeping, "is it real?" account asks when a claim is up for
+debate. The algorithm rewards the same thing the brand is built on: starting a real
+argument and being around to have it. When there is no argument, the post does not
+invent one. We have no engagement data yet, so whether the question lifts replies on
+this account is untested.

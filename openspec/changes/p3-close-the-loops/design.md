@@ -24,7 +24,8 @@
 
 - Most of this change shipped on 2026-12-08 in 61860af and f11f8f5. Tasks were checked against the code, the tests and the database on 2026-12-09.
 - The tell audit on pasted drafts is advisory by design, the same as for `daily` captions. The spec first said reject; it now matches what shipped. Say if a tell should block a draft.
-- Still open: the one-pass re-audit of paths that skip the referee and digit gates, the claim-by-claim digit check (the audit still checks only that a number appears somewhere in the facts), humanize-before-audit order, the voice merge (`VOICE.md` still says "Don't ask. Tell." while the caption audit requires a closing question), and the live posting decision (`--live` still raises).
+- Ruled 2026-12-09: a question on a post is allowed and never required. The caption audit no longer flags a post for lacking one, the generic fallback hook is gone, and the four angles with no real hook (`approach_outlier`, `manager_case`, `manager_history`, `power_outlier`) get no question.
+- Still open: the one-pass re-audit of paths that skip the referee and digit gates, the claim-by-claim digit check (the audit still checks only that a number appears somewhere in the facts), humanize-before-audit order, the rest of the voice merge into one source, and the live posting decision (`--live` still raises).
 
 ## Risks / Trade-offs
 

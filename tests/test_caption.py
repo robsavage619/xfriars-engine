@@ -25,8 +25,8 @@ def _angle(key: str, direction: str = "down", stats: list[Stat] | None = None) -
     )
 
 
-def test_post_leads_with_hook_and_ends_on_a_question() -> None:
-    """The main post opens with the verdict and ends on a reply-driving question."""
+def test_post_leads_with_hook_and_asks_when_there_is_an_argument() -> None:
+    """The main post opens with the verdict and asks a real question when the angle has one."""
     cap = build_caption(_angle("change"))
     assert cap.startswith("Gavin Sheets has cooled hard")  # line-1 hook
     assert cap.rstrip().endswith("confidence)") and "?" in cap  # a real question, then the tag
@@ -35,9 +35,18 @@ def test_post_leads_with_hook_and_ends_on_a_question() -> None:
 
 def test_reply_hook_is_direction_aware() -> None:
     """A debate question matches the story's claim and direction."""
-    assert "adjusted" in reply_hook(_angle("change", "down")).lower()
-    assert "cools" in reply_hook(_angle("change", "up")).lower()
-    assert reply_hook(_angle("pitcher_luck")).endswith("?")
+    assert "adjusted" in (reply_hook(_angle("change", "down")) or "").lower()
+    assert "cools" in (reply_hook(_angle("change", "up")) or "").lower()
+    assert (reply_hook(_angle("pitcher_luck")) or "").endswith("?")
+
+
+def test_an_angle_with_no_real_argument_gets_no_question() -> None:
+    """A question is allowed, never required: no generic prompt fills the gap."""
+    angle = _angle("power_outlier")
+    assert reply_hook(angle) is None
+    cap = build_caption(angle)
+    assert "?" not in cap and cap.endswith("(high confidence)")
+    assert not any("reply hook" in w or "question" in w for w in caption_audit(cap))
 
 
 def test_first_reply_carries_the_gloss_and_link_slot() -> None:
@@ -56,7 +65,7 @@ def test_audit_flags_what_x_demotes() -> None:
     assert any("hashtag" in w for w in caption_audit("Hot take? #mlb #padres #sd"))
     assert any("bait" in w for w in caption_audit("He's cooling. Like if you agree?"))
     assert any("AI-tell" in w for w in caption_audit("Let's delve into it. Real or not?"))
-    assert any("reply hook" in w for w in caption_audit("He has cooled hard, no question."))
+    assert not caption_audit("He has cooled hard. The league has not adjusted.")
     assert any("over" in w for w in caption_audit("x " * 200 + "?"))
 
 

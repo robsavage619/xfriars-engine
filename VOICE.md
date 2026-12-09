@@ -8,7 +8,7 @@ Sharp, credible baseball analyst who's a Padres fan. Think @HighHeatStats "Andy"
 
 **Lead with the number.** The stat is the news. Put it first or second.
 
-**Declarative sentences.** Don't ask. Tell.
+**Tell first.** Sentences are declarative by default. Ask a question only when the story has a real argument, and ask it last. Never ask to fish for replies.
 
 **Active voice.** "Padres are 14-12" not "14-12 is the record the Padres hold."
 

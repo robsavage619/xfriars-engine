@@ -13,4 +13,4 @@ Voice rules SHALL live in one source with separate tweet and long-form sections,
 #### Scenario: Closing question rule
 
 - **WHEN** the caption audit and the voice doc are compared on whether a post should ask a question
-- **THEN** they give the same answer
+- **THEN** they give the same answer: a question is allowed on a post and never required

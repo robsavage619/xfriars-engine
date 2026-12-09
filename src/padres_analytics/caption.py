@@ -71,12 +71,12 @@ _AI_TELLS = (
 _URL = re.compile(r"https?://|www\.", re.IGNORECASE)
 
 
-def reply_hook(angle: StoryAngle) -> str:
-    """A genuine debate question grounded in the story — the top engagement signal.
+def reply_hook(angle: StoryAngle) -> str | None:
+    """A genuine debate question for angles that carry a real argument, else ``None``.
 
     Not bait: an honest either/or the audience can actually argue, matched to the
-    angle's claim and direction. Replies are weighted far above likes, so the post
-    earns its reach by starting a real conversation.
+    angle's claim and direction. A question is allowed on a post, never required, so
+    an angle with no real argument gets none instead of a generic prompt.
     """
     up = angle.direction == "up"
     hooks = {
@@ -93,17 +93,19 @@ def reply_hook(angle: StoryAngle) -> str:
         else "Lost the barrel, or noise that evens out?",
         "league_control": "Him, or is the whole league hot right now? You buying it?",
     }
-    return hooks.get(angle.key, "What do you see here?")
+    return hooks.get(angle.key)
 
 
 def build_caption(angle: StoryAngle) -> str:
-    """The main post: a line-1 verdict hook + a reply-driving question, kept tight.
+    """The main post: a line-1 verdict hook, plus a debate question when the angle has one.
 
     Uses only the angle's own (audited) numbers, no link, no jargon left unglossed-
     elsewhere — the explainer and any link ride in :func:`first_reply`. A draft for
     the caption skill to sharpen; this guarantees the engagement shape.
     """
-    return f"{angle.headline} {reply_hook(angle)} ({angle.confidence} confidence)"
+    hook = reply_hook(angle)
+    lead = f"{angle.headline} {hook}" if hook else angle.headline
+    return f"{lead} ({angle.confidence} confidence)"
 
 
 def first_reply(angle: StoryAngle) -> str | None:
@@ -137,8 +139,6 @@ def caption_audit(text: str) -> list[str]:
     """
     out: list[str] = []
     low = text.lower()
-    if "?" not in text:
-        out.append("no reply hook — end on a real question (replies far outweigh likes)")
     if _URL.search(text):
         out.append("link in the post — move it to your first reply (in-post links cut reach)")
     if text.count("#") > MAX_HASHTAGS:
