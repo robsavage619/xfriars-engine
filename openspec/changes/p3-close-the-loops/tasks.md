@@ -3,7 +3,7 @@
 ## 1. Gates
 
 - [x] 1.1 Call `can_support` in `daily`, `discover` and `story` (`daily`, `discover`, `story-infographic` through `gate_lenses`; funk story through `STORY_NEEDS` + `unsupported`, `tests/test_gate_and_daily_log.py`. Note: `pad story --kind funk` is unreachable, the infographic command registers the same name `story` and wins)
-- [ ] 1.2 Re-audit which paths still skip the referee and the digit gates
+- [x] 1.2 Re-audit which paths still skip the referee and the digit gates (2026-12-09. Full gates: paste-back and `pad draft ingest` -> digit + scope + verify, referee on approve. Closed here: Studio caption edit now runs the scope guard (`tests/test_desk_api.py`); CLI ingest now runs the tell and humanizer checks. Open, needs a ruling: Board cards from `daily`, `pad story` and `live card` never meet the referee (packets are keyed on drafts, cards are angles); `daily` first reply is not digit audited (its gloss carries benchmark numbers that are not in the angle's stats); spatial renders (`spray`, `hotcold`, `rolling`, `swingtake`, `batspeed`, `hr-spray`, `launch`, `arsenal`, `zone`, `release`) and the funk story skip referee, coverage and reconcile; articles get the digit audit but no scope guard or referee; `live card` is unreconciled by design; a Board caption humanized outside the pipeline is never re-audited)
 
 ## 2. Predictions
 

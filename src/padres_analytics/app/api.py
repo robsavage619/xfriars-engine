@@ -32,7 +32,7 @@ from padres_analytics.render.mlb_assets import (
     team_logo_path,
 )
 from padres_analytics.tweets.draft import StateTransitionError, transition
-from padres_analytics.tweets.verify import digit_audit
+from padres_analytics.tweets.verify import check_scope_upgrade, digit_audit
 
 logger = logging.getLogger(__name__)
 
@@ -622,6 +622,10 @@ def update_draft_text(draft_id: str, body: DraftTextUpdate) -> dict[str, Any]:
             status_code=422,
             detail=f"Digit audit failed — numbers not in facts_json: {offenders}",
         )
+    # The scope guard runs on an edit as it does at ingest, on the same payloads.
+    framing = facts.get("framing", "") if facts.get("kind") == "dataset" else ""
+    if framing and (violations := check_scope_upgrade(framing, body.text)):
+        raise HTTPException(status_code=422, detail=f"Scope upgrade detected: {violations}")
 
     conn_w = _rw()
     try:

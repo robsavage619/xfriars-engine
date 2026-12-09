@@ -130,3 +130,26 @@ def test_a_caption_edit_with_an_invented_number_is_refused(client: TestClient) -
 
     unchanged = client.get("/api/drafts").json()[0]
     assert unchanged["text"] == "Tatis leads at 56.3.", "a refused edit must not partially apply"
+
+
+def test_a_caption_edit_that_upgrades_scope_is_refused(client: TestClient) -> None:
+    """The scope guard holds the edit box to the engine's framing, as ingest does."""
+    facts = {"kind": "dataset", "framing": "this season", "rows": [], "facts": {"v": 56.3}}
+    conn = duckdb.connect(str(api.DUCKDB_PATH))
+    try:
+        conn.execute(
+            "INSERT INTO stat_candidates (candidate_id, detector, subject, as_of, payload_kind,"
+            " facts_json, provenance_json, coverage_window, claim_scope, novelty_score)"
+            " VALUES ('c2', 'scan', 'Tatis', '2026-06-20', 'dataset', ?, '[]', '2026',"
+            " 'season', 0.5)",
+            [json.dumps(facts)],
+        )
+        conn.execute(
+            "INSERT INTO tweet_drafts (draft_id, candidate_id, text, status)"
+            " VALUES ('d2', 'c2', 'Tatis is at 56.3.', 'verified')"
+        )
+    finally:
+        conn.close()
+
+    resp = client.patch("/api/drafts/d2", json={"text": "Tatis at 56.3, the best Padre ever."})
+    assert resp.status_code == 422 and "Scope upgrade" in resp.json()["detail"]
