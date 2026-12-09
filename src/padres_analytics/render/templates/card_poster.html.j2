@@ -94,7 +94,12 @@ html, body { width: 540px; height: 675px; overflow: hidden; background: {{ paper
 
 /* Percentile cards: a shorter hero so a Savant-style bar per metric fits on one shared scale. */
 .card.compact .face, .card.compact .gapmark, .card.compact .tear, .card.compact .fiberwrap { height: 252px !important; }
+/* 210 x 252 is the headshot's own proportion: a wider panel crops the chin under object-fit: cover. */
+.card.compact .face, .card.compact .gapmark, .card.compact .tear, .card.compact .fiberwrap { width: 210px !important; }
 .card.compact .band { top: 270px; }
+/* Up to seven rows leave room for the full-width photo at the height that keeps the chin in frame. */
+.card.compact.roomy .face, .card.compact.roomy .gapmark, .card.compact.roomy .tear, .card.compact.roomy .fiberwrap { width: 262px !important; height: 316px !important; }
+.card.compact.roomy .band { top: 334px; }
 .card.compact .num.me, .card.compact .solo .num.me { font-size: 118px; }
 .card.compact .takeaway { font-size: 30px; }
 .pbar { display: grid; grid-template-columns: 138px 330px; column-gap: 12px; align-items: center; }
@@ -275,7 +280,10 @@ html, body { width: 540px; height: 675px; overflow: hidden; background: {{ paper
   }
 
   const tk = document.getElementById("ticker");
-  if (P.pct) document.querySelector(".card").classList.add("compact");
+  if (P.pct) {
+    document.querySelector(".card").classList.add("compact");
+    if (P.ticker.length <= 7) document.querySelector(".card").classList.add("roomy");
+  }
   if (!P.ticker.length) { document.querySelector(".band").classList.add("roomy"); document.querySelector(".card").classList.add("short"); }
   if (P.ticker.length && P.ticker.every(r => !r.rank)) tk.classList.add("norank");
   if (P.ticker.length > 6 && !P.pct) tk.classList.add("cols2");
