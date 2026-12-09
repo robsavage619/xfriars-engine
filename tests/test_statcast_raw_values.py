@@ -7,6 +7,7 @@ from datetime import date
 import duckdb
 
 from padres_analytics.detect.statcast import (
+    StatcastProfileDetector,
     _profile_subtitle,
     _profile_takeaway,
     _raw_values,
@@ -93,3 +94,27 @@ def test_profile_subtitle_says_how_far_through_the_season_and_the_sample() -> No
     )
     assert _profile_subtitle(2026, date(2026, 12, 9), 640) == "2026 Statcast · 640 PA"
     assert _profile_subtitle(2026, date(2026, 7, 19), None) == "2026 Statcast · Through Jul 19"
+
+
+def test_profile_detector_reads_the_available_40_man_not_bwar() -> None:
+    conn = duckdb.connect()
+    initialize(conn)
+    conn.execute(  # created by the MLB ingest, not by initialize()
+        "CREATE TABLE team_rosters (team_id INTEGER, season INTEGER, roster_type VARCHAR, "
+        "player_id INTEGER, player_name VARCHAR, status VARCHAR)"
+    )
+    for pid, status in ((1, "Active"), (2, "Injured 60-Day")):
+        conn.execute(
+            "INSERT INTO team_rosters VALUES (135, 2026, '40Man', ?, ?, ?)",
+            [pid, f"P{pid}", status],
+        )
+        conn.execute(
+            "INSERT INTO statcast_batter_percentile_ranks (player_id, player_name, year, "
+            "xwoba, brl_percent, exit_velocity, hard_hit_percent, sprint_speed, k_percent) "
+            "VALUES (?, ?, 2026, 90, 80, 70, 60, 50, 40)",
+            [pid, f"P{pid}"],
+        )
+
+    got = StatcastProfileDetector().run(conn, date(2026, 12, 9))
+
+    assert [c.subject for c in got] == ["SDP|1|2026"]  # no bwar table, injured player dropped

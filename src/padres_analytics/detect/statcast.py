@@ -28,10 +28,10 @@ from padres_analytics.detect.candidates import (
     TablePayload,
     make_candidate_id,
 )
+from padres_analytics.detect.sql import available_padre_ids as _padre_ids
 from padres_analytics.detect.sql import fmt_name as _fmt_name
 from padres_analytics.detect.sql import max_year as _max_year
 from padres_analytics.detect.sql import ordinal as _ordinal
-from padres_analytics.detect.sql import padre_ids as _padre_ids
 from padres_analytics.detect.sql import resolve_table as _tbl
 
 logger = logging.getLogger(__name__)
