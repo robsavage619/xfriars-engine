@@ -31,10 +31,10 @@ html, body { width: 540px; height: 675px; overflow: hidden; background: {{ paper
 .top-rule { height: 4px; background: {{ brown }}; flex-shrink: 0; }
 
 .header {
-  padding: 24px 30px 14px; min-height: 172px;
+  padding: 24px 30px 14px; min-height: 200px;
   display: flex; align-items: flex-start; justify-content: space-between; flex-shrink: 0;
 }
-.header-left { width: 272px; }
+.header-left { width: 330px; }
 .kicker {
   font-weight: 600; font-size: 12px; color: {{ brown_dim }};
   letter-spacing: 0.26em; text-transform: uppercase; margin-bottom: 6px;
@@ -87,7 +87,7 @@ html, body { width: 540px; height: 675px; overflow: hidden; background: {{ paper
 <div class="card">
   <div class="paper"></div>
   <div class="top-rule"></div>
-  {% set tp_w = 210 %}{% set tp_h = 172 %}{% include "_torn_photo.html.j2" %}
+  {% set tp_w = 124 %}{% set tp_h = 186 %}{% include "_torn_photo.html.j2" %}
 
   <div class="header">
     <div class="header-left">

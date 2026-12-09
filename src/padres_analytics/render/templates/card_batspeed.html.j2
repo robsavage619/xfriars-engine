@@ -19,18 +19,22 @@
 
 html, body { width: 540px; height: 675px; overflow: hidden; background: {{ paper }}; }
 
-.card { width: 540px; height: 675px; display: flex; flex-direction: column; background: {{ paper }}; font-family: "Space Grotesk", sans-serif; color: {{ ink }}; }
+.paper { position: absolute; inset: 0; z-index: -1; pointer-events: none; mix-blend-mode: overlay;
+  background: url("file://{{ paper_grain }}") 0 0/512px 512px; }
+.card { position: relative; isolation: isolate; width: 540px; height: 675px; display: flex; flex-direction: column; background: {{ paper }}; font-family: "Space Grotesk", sans-serif; color: {{ ink }}; }
 .top-rule { height: 4px; background: {{ brown }}; flex-shrink: 0; }
 
-.header { padding: 24px 30px 14px; display: flex; align-items: flex-start; justify-content: space-between; flex-shrink: 0; }
+.header { padding: 24px 30px 14px; min-height: 200px; display: flex; align-items: flex-start; justify-content: space-between; flex-shrink: 0; }
 .kicker { font-weight: 600; font-size: 12px; color: {{ brown_dim }}; letter-spacing: 0.26em; text-transform: uppercase; margin-bottom: 6px; }
 .title { font-family: "Big Shoulders Display", sans-serif; font-weight: 800; font-size: 42px; line-height: 0.94; color: {{ ink }}; letter-spacing: 0.01em; text-transform: uppercase; }
 .subtitle { font-size: 12px; color: {{ text_muted }}; margin-top: 6px; letter-spacing: 0.14em; text-transform: uppercase; }
 .header-right { display: flex; flex-direction: column; align-items: flex-end; gap: 5px; flex-shrink: 0; margin-left: 16px; }
-.logo-img { height: 24px; width: auto; }
+.logo-img { height: 22px; width: auto; flex: 0 0 auto; }
+.header-left { width: 330px; }
 .as-of { font-size: 11px; color: {{ text_muted }}; letter-spacing: 0.08em; text-transform: uppercase; }
 
-.chart-area { flex: 1; overflow: hidden; position: relative; }
+.chart-area { flex: 1; overflow: visible; position: relative; }
+.chart-area svg { overflow: visible; }
 
 .hero-line { display: flex; align-items: baseline; justify-content: center; gap: 12px; padding: 0 30px; flex-shrink: 0; }
 .hero-value { font-family: "Big Shoulders Display", sans-serif; font-weight: 900; font-size: 52px; line-height: 0.9; color: {{ ink }}; font-variant-numeric: tabular-nums; }
@@ -53,17 +57,15 @@ html, body { width: 540px; height: 675px; overflow: hidden; background: {{ paper
 </head>
 <body>
 <div class="card">
+  <div class="paper"></div>
   <div class="top-rule"></div>
+  {% set tp_w = 124 %}{% set tp_h = 186 %}{% include "_torn_photo.html.j2" %}
 
   <div class="header">
     <div class="header-left">
       <div class="kicker">San Diego Padres · Statcast</div>
       <div class="title">{{ title }}</div>
       {% if subtitle %}<div class="subtitle">{{ subtitle }}</div>{% endif %}
-    </div>
-    <div class="header-right">
-      <img class="logo-img" src="file://{{ xfriars_logo }}" alt="xFriars">
-      <div class="as-of">{{ as_of }}</div>
     </div>
   </div>
 
@@ -92,8 +94,8 @@ html, body { width: 540px; height: 675px; overflow: hidden; background: {{ paper
   {% if note %}<div class="note">{{ note }}</div>{% endif %}
 
   <div class="footer">
-    <span class="source">Source: {{ source }}</span>
-    <span class="tagline"><span style="color:{{ brown_dim }};font-weight:600">@xFriars</span></span>
+    <span class="source">Source: {{ source }} · {{ as_of }}</span>
+    <img class="logo-img" src="file://{{ xfriars_logo }}" alt="xFriars">
   </div>
 </div>
 
@@ -141,6 +143,13 @@ html, body { width: 540px; height: 675px; overflow: hidden; background: {{ paper
   svg.append("text").attr("x", (m.l + W - m.r) / 2).attr("y", H - 4).attr("text-anchor", "middle")
     .attr("font-family", "Space Grotesk").attr("font-size", 10).attr("fill", "{{ text_muted }}")
     .attr("letter-spacing", "0.12em").text("BAT SPEED (MPH)");
+
+  const ttl = document.querySelector(".title"), hbox = document.querySelector(".header-left");
+  document.fonts.ready.then(() => {
+    let fs = parseFloat(getComputedStyle(ttl).fontSize);
+    ttl.style.whiteSpace = "nowrap";
+    while (ttl.scrollWidth > hbox.clientWidth && fs > 20) ttl.style.fontSize = --fs + "px";
+  });
 
   document.getElementById("chart-ready").style.display = "block";
 })();

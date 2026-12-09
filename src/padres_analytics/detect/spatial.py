@@ -246,6 +246,7 @@ def build_arsenal(
         source="Baseball Savant",
         headline=f"{name} {season} arsenal ({n} pitches)",
         claim_scope=f"{season} season",
+        player_id=pitcher_id,
     )
 
 
@@ -468,6 +469,7 @@ def build_hot_cold(
         source="Baseball Savant",
         headline=f"{name} {season} hot/cold zones ({n} BBE)",
         claim_scope=f"{season} season",
+        player_id=player_id,
     )
 
 
@@ -582,6 +584,7 @@ def build_bat_speed(
         source="Baseball Savant",
         headline=f"{name} {season} bat speed ({avg_speed:.1f} mph, {n} swings)",
         claim_scope=f"{season} season",
+        player_id=player_id,
     )
 
 
@@ -675,6 +678,7 @@ def build_swing_take(
         source="Baseball Savant",
         headline=f"{name} {season} swing/take run value ({total_rv:+.0f})",
         claim_scope=f"{season} season",
+        player_id=player_id,
     )
 
 
@@ -748,6 +752,7 @@ def build_rolling(
         source="Baseball Savant",
         headline=f"{name} {season} rolling xwOBACON ({n} BBE)",
         claim_scope=f"{season} season",
+        player_id=player_id,
     )
 
 
@@ -833,6 +838,7 @@ def build_release(
         source="Baseball Savant",
         headline=f"{name} {season} release point ({n} pitches)",
         claim_scope=f"{season} season",
+        player_id=pitcher_id,
     )
 
 
@@ -909,6 +915,7 @@ def build_zone(
         source="Baseball Savant",
         headline=f"{name} {season} {label} location ({n} pitches)",
         claim_scope=f"{season} season",
+        player_id=pitcher_id,
     )
 
 
@@ -992,6 +999,7 @@ def build_launch(
         source="Baseball Savant",
         headline=f"{name} {season} launch profile ({n} BBE)",
         claim_scope=f"{season} season",
+        player_id=player_id,
     )
 
 
@@ -1063,6 +1071,7 @@ def build_hr_spray(
         source="Baseball Savant",
         headline=f"{name} {season} home runs ({n})",
         claim_scope=f"{season} season",
+        player_id=player_id,
     )
 
 
