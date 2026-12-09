@@ -22,7 +22,7 @@
 
 - [x] 4.1 Create the `xfriars` repo with Astro
 - [ ] 4.2 Design type, layout and the five interactions against labelled sample values
-- [ ] 4.3 Content security policy with no third-party scripts; download the chosen free font files at build time, pin them and serve them from the site's own origin; test the animation libraries under it
+- [x] 4.3 Content security policy with no third-party scripts; download the chosen free font files at build time, pin them and serve them from the site's own origin; test the animation libraries under it
 - [ ] 4.4 Build one story page on a phone under the 150 KB and 60 fps budget, with reduced motion honored
 - [x] 4.5 Measure the bundle and drop Motion or GSAP if one is not earning its weight
 - [x] 4.6 Read taste-skill's `consistency.mjs` and list which checks run on an Astro page without its kit; keep those, skip the rest
