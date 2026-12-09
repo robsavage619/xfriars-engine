@@ -541,3 +541,16 @@ def test_hot_cold_leads_with_the_standout_zone(padres_db: duckdb.DuckDBPyConnect
     inside = "in" if ds.surface["stand"] == "R" else "away"
     assert ds.hero["label"] == f"middle-{inside} xwOBA on contact"
     assert ds.hero["context"].startswith("6 BBE · coldest .200 down-")
+
+
+def test_card_is_dated_by_the_last_stored_game_not_the_clock(
+    padres_db: duckdb.DuckDBPyConnection,
+) -> None:
+    _insert(padres_db)
+
+    stamped = build_spray(padres_db, 1, 2024)
+    given = build_spray(padres_db, 1, 2024, as_of=date(2024, 6, 1))
+
+    assert stamped is not None and given is not None
+    assert stamped.as_of == date(2024, 5, 1)
+    assert given.as_of == date(2024, 6, 1)

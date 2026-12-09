@@ -15,6 +15,6 @@
 
 - [x] 3.1 Replace the season-year STALE branch with date-based STALE per domain, with an offseason rule (`expected_through`, cf197b2)
 - [x] 3.2 Make `pad discover` error on stale data (`_require_fresh`)
-- [ ] 3.3 Audit the `date.today()` defaults and anchor each to the data or to the freshness check (`build_funk_story` done; the spatial builders and the sites listed in design.md remain)
+- [x] 3.3 Audit the `date.today()` defaults and anchor each to the data or to the freshness check (audited 2026-12-09, 32 sites in 19 files. Fixed: `build_funk_story` and the ten spatial builders, whose cards print `as_of` and now stamp the table's last regular-season game (`_through`, `tests/test_spatial.py`). Left on purpose: wall-clock uses in `ingest/` (transactions through today, roster, sync), `storage/coverage.py` (the freshness check itself), `live_moments.py` and `live_card.py` (live feed), and `detect/base.py` (the alpha-investing season). Callers that already pass `_la_today()` or an explicit date: `daily`, `discover`, `scout`, `learn`, `predict`. Open, low risk: `app/prompts.py` and `app/results.py` date the hypothesis context pack today, and `date.today()` is machine-local while the CLI uses `_la_today()`)
 - [x] 3.4 Default season to the season in progress, or the last finished one until opening day (`default_season`)
 - [x] 3.5 Test: STALE on a database that stopped syncing, and the season default on January 1 (`tests/test_coverage.py`)

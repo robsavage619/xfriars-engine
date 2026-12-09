@@ -45,6 +45,14 @@ def _kind(events: str | None) -> str:
     return "out"
 
 
+def _through(conn: duckdb.DuckDBPyConnection, table: str, season: int) -> date:
+    """The last regular-season game date stored in a Statcast table, else today."""
+    row = conn.execute(
+        f"SELECT MAX(game_date) FROM {table} WHERE season = ? AND game_type = 'R'", [season]
+    ).fetchone()
+    return row[0] if row and row[0] else date.today()
+
+
 def _display_name(raw: str | None, fallback: str) -> str:
     """Turn Statcast's ``"Last, First"`` into ``"First Last"``."""
     if not raw:
@@ -70,7 +78,7 @@ def build_spray(
         player_id: MLBAM batter id.
         season: Season year.
         vs_hand: Filter to pitcher handedness ``"R"``/``"L"``; ``None`` = all.
-        as_of: Card date; defaults to today.
+        as_of: Card date; defaults to the last stored game of the season.
 
     Returns:
         A validated ``SpatialDataset`` (card="spray"), or ``None`` when no
@@ -117,7 +125,7 @@ def build_spray(
         card="spray",
         title=name,
         subtitle=f"Batted-ball spray · {season}",
-        as_of=as_of or date.today(),
+        as_of=as_of or _through(conn, "statcast_batted_balls", season),
         points=points,
         n=n,
         coverage=f"{season} season",
@@ -176,7 +184,7 @@ def build_arsenal(
         conn: Read connection to padres.db.
         pitcher_id: MLBAM pitcher id.
         season: Season year.
-        as_of: Card date; defaults to today.
+        as_of: Card date; defaults to the last stored game of the season.
 
     Returns:
         A validated ``SpatialDataset`` (card="movement"), or ``None`` when the
@@ -240,7 +248,7 @@ def build_arsenal(
         card="movement",
         title=name,
         subtitle=f"Pitch arsenal · {season}",
-        as_of=as_of or date.today(),
+        as_of=as_of or _through(conn, "statcast_pitches", season),
         points=points,
         hero=hero,
         n=n,
@@ -383,7 +391,7 @@ def build_hot_cold(
         conn: Read connection to padres.db.
         player_id: MLBAM batter id.
         season: Season year.
-        as_of: Card date; defaults to today.
+        as_of: Card date; defaults to the last stored game of the season.
 
     Returns:
         A validated ``SpatialDataset`` (card="hotcold") with one point per filled
@@ -463,7 +471,7 @@ def build_hot_cold(
         surface=surface,
         title=name,
         subtitle=f"Hot & cold zones · {season}",
-        as_of=as_of or date.today(),
+        as_of=as_of or _through(conn, "statcast_batted_balls", season),
         points=points,
         hero=_zone_hero(best, points, stand, overall_xwoba),
         n=n,
@@ -530,7 +538,7 @@ def build_bat_speed(
         conn: Read connection to padres.db.
         player_id: MLBAM batter id.
         season: Season year.
-        as_of: Card date; defaults to today.
+        as_of: Card date; defaults to the last stored game of the season.
 
     Returns:
         A validated ``SpatialDataset`` (card="batspeed"), or ``None`` when the
@@ -579,7 +587,7 @@ def build_bat_speed(
         card="batspeed",
         title=name,
         subtitle=f"Bat speed · {season}",
-        as_of=as_of or date.today(),
+        as_of=as_of or _through(conn, "statcast_batter_pitches", season),
         points=points,
         hero={"value": f"{avg_speed:.1f}", "label": "Avg Bat Speed (mph)", "context": ctx},
         n=n,
@@ -613,7 +621,7 @@ def build_swing_take(
         conn: Read connection to padres.db.
         player_id: MLBAM batter id.
         season: Season year.
-        as_of: Card date; defaults to today.
+        as_of: Card date; defaults to the last stored game of the season.
 
     Returns:
         A validated ``SpatialDataset`` (card="swingtake") with one point per
@@ -668,7 +676,7 @@ def build_swing_take(
         card="swingtake",
         title=name,
         subtitle=f"Swing / take run value · {season}",
-        as_of=as_of or date.today(),
+        as_of=as_of or _through(conn, "statcast_batter_pitches", season),
         points=points,
         hero={
             "value": f"{total_rv:+.0f}",
@@ -705,7 +713,7 @@ def build_rolling(
         conn: Read connection to padres.db.
         player_id: MLBAM batter id.
         season: Season year.
-        as_of: Card date; defaults to today.
+        as_of: Card date; defaults to the last stored game of the season.
 
     Returns:
         A validated ``SpatialDataset`` (card="rolling"), or ``None`` when too few
@@ -743,7 +751,7 @@ def build_rolling(
         card="rolling",
         title=name,
         subtitle=f"Rolling xwOBACON · {season}",
-        as_of=as_of or date.today(),
+        as_of=as_of or _through(conn, "statcast_batted_balls", season),
         points=points,
         hero={
             "value": _rate(season_x),
@@ -779,7 +787,7 @@ def build_release(
         conn: Read connection to padres.db.
         pitcher_id: MLBAM pitcher id.
         season: Season year.
-        as_of: Card date; defaults to today.
+        as_of: Card date; defaults to the last stored game of the season.
 
     Returns:
         A validated ``SpatialDataset`` (card="release"), or ``None`` when the
@@ -828,7 +836,7 @@ def build_release(
         card="release",
         title=name,
         subtitle=f"Release point · {season}",
-        as_of=as_of or date.today(),
+        as_of=as_of or _through(conn, "statcast_pitches", season),
         points=points,
         hero={
             "value": f"{avg_h:.1f}",
@@ -868,7 +876,7 @@ def build_zone(
         pitcher_id: MLBAM pitcher id.
         season: Season year.
         pitch_type: Restrict to one pitch type (e.g. "SL"); ``None`` = all.
-        as_of: Card date; defaults to today.
+        as_of: Card date; defaults to the last stored game of the season.
 
     Returns:
         A validated ``SpatialDataset`` (card="zone"), or ``None`` when the pitcher
@@ -909,7 +917,7 @@ def build_zone(
         card="zone",
         title=name,
         subtitle=f"{label} location · {season}",
-        as_of=as_of or date.today(),
+        as_of=as_of or _through(conn, "statcast_pitches", season),
         points=points,
         hero={"value": f"{zone_pct:.0%}", "label": "In Zone", "context": f"{label} · {n} pitches"},
         n=n,
@@ -943,7 +951,7 @@ def build_launch(
         conn: Read connection to padres.db.
         player_id: MLBAM batter id.
         season: Season year.
-        as_of: Card date; defaults to today.
+        as_of: Card date; defaults to the last stored game of the season.
 
     Returns:
         A validated ``SpatialDataset`` (card="launch"), or ``None`` when the hitter
@@ -990,7 +998,7 @@ def build_launch(
         card="launch",
         title=name,
         subtitle=f"Launch angle / exit velo · {season}",
-        as_of=as_of or date.today(),
+        as_of=as_of or _through(conn, "statcast_batted_balls", season),
         points=points,
         hero={
             "value": f"{brl_pct:.1%}",
@@ -1025,7 +1033,7 @@ def build_hr_spray(
         conn: Read connection to padres.db.
         player_id: MLBAM batter id.
         season: Season year.
-        as_of: Card date; defaults to today.
+        as_of: Card date; defaults to the last stored game of the season.
 
     Returns:
         A validated ``SpatialDataset`` (card="hr"), or ``None`` when the hitter
@@ -1066,7 +1074,7 @@ def build_hr_spray(
         card="hr",
         title=name,
         subtitle=f"Home-run spray · {season}",
-        as_of=as_of or date.today(),
+        as_of=as_of or _through(conn, "statcast_batted_balls", season),
         points=points,
         hero={"value": str(n), "label": "Home Runs", "context": ctx},
         n=n,
@@ -1126,7 +1134,7 @@ def build_spatial(
         card: A key in :data:`SPATIAL_BUILDERS`.
         player_id: MLBAM id.
         season: Season year.
-        as_of: Card date; defaults to today.
+        as_of: Card date; defaults to the last stored game of the season.
 
     Returns:
         The built ``SpatialDataset``, or ``None`` when the data is insufficient.
@@ -1159,7 +1167,7 @@ def emit_spatial_candidate(
         card: A registered spatial card name.
         player_id: MLBAM id.
         season: Season year.
-        as_of: Card date; defaults to today.
+        as_of: Card date; defaults to the last stored game of the season.
         novelty_score: Score for the emit threshold (explicit requests default high).
 
     Returns:
