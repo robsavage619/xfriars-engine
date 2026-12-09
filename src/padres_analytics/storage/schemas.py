@@ -12,7 +12,7 @@ import duckdb
 
 logger = logging.getLogger(__name__)
 
-SCHEMA_VERSION = 18
+SCHEMA_VERSION = 19
 
 DDL_STATEMENTS: tuple[str, ...] = (
     """
@@ -586,6 +586,7 @@ DDL_STATEMENTS: tuple[str, ...] = (
 COLUMN_MIGRATIONS: tuple[tuple[str, str], ...] = (
     ("game_schedule", "home_score INTEGER"),
     ("game_schedule", "away_score INTEGER"),
+    ("statcast_batter_exitvelo_barrels", "hard_hit_percent DOUBLE"),
 )
 
 

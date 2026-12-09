@@ -119,7 +119,10 @@ html, body {
   // Resolve role columns: one dimension (metric label) + one measure (0-100 percentile)
   const dimIdx = DS.columns.findIndex(c => c.role === "dimension");
   const valIdx = DS.columns.findIndex(c => c.role === "measure");
-  const data = DS.rows.map(r => ({ label: String(r[dimIdx]), pct: +r[valIdx] }));
+  const rawIdx = DS.columns.findIndex(c => c.role === "label");  // the real stat, if any
+  const data = DS.rows.map(r => ({
+    label: String(r[dimIdx]), pct: +r[valIdx], raw: rawIdx < 0 ? "" : String(r[rawIdx] || ""),
+  }));
 
   const suffix = i => (i % 100 >= 11 && i % 100 <= 13) ? "th"
     : (["th","st","nd","rd","th","th","th","th","th","th"][i % 10]);
@@ -163,7 +166,8 @@ html, body {
 
   data.forEach((d, i) => {
     const cy = TOP + i * rowH + rowH / 2;
-    text(PAD, cy + 6, d.label, 17, { "font-weight": 600 });
+    text(PAD, cy + (d.raw ? -2 : 6), d.label, 17, { "font-weight": 600 });
+    if (d.raw) text(PAD, cy + 18, d.raw, 15, quiet);
     add("rect", { x: Math.min(x(50), x(d.pct)), y: cy - 3, width: Math.abs(x(d.pct) - x(50)),
                   height: 6, fill: savant(d.pct) });
     Baseball.ball(svg.node(), x(d.pct), cy, r, MARKS);

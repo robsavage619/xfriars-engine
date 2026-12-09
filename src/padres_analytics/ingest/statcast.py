@@ -222,13 +222,16 @@ def _ingest_exitvelo_barrels(
             int(r["barrels"]) if not _nan(r["barrels"]) else None,
             float(r["brl_percent"]) if not _nan(r["brl_percent"]) else None,
             now,
+            float(r["ev95percent"]) if not _nan(r["ev95percent"]) else None,
         )
         for r in df.to_dict(orient="records")
     ]
 
     conn.execute("DELETE FROM statcast_batter_exitvelo_barrels WHERE year = ?", [season])
     conn.executemany(
-        "INSERT INTO statcast_batter_exitvelo_barrels VALUES (?,?,?,?,?,?,?,?,?)",
+        "INSERT INTO statcast_batter_exitvelo_barrels (player_id, player_name, year, attempts, "
+        "avg_hit_speed, max_hit_speed, barrels, brl_percent, ingested_at, hard_hit_percent) "
+        "VALUES (?,?,?,?,?,?,?,?,?,?)",
         rows,
     )
     logger.info("statcast exitvelo_barrels: inserted %d rows for season=%d", len(rows), season)

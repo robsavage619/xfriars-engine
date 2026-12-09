@@ -16,7 +16,8 @@ from __future__ import annotations
 
 import logging
 from datetime import date
-from typing import TYPE_CHECKING
+
+import duckdb
 
 from padres_analytics.detect.base import register
 from padres_analytics.detect.candidates import (
@@ -33,9 +34,6 @@ from padres_analytics.detect.sql import ordinal as _ordinal
 from padres_analytics.detect.sql import padre_ids as _padre_ids
 from padres_analytics.detect.sql import resolve_table as _tbl
 
-if TYPE_CHECKING:
-    import duckdb
-
 logger = logging.getLogger(__name__)
 
 # Statcast percentile rank columns to include in the player profile card.
@@ -49,6 +47,36 @@ _PROFILE_METRICS: list[tuple[str, str]] = [
     ("sprint_speed", "Sprint Speed"),
     ("k_percent", "K-Control"),
 ]
+
+# The real stat behind each percentile:
+# percentile column -> (table, season column, SQL value, number format, unit)
+_RAW_VALUES: dict[str, tuple[str, str, str, str, str]] = {
+    "xwoba": ("statcast_batting_expected", "year", "MAX(est_woba)", ".3f", ""),
+    "exit_velocity": (
+        "statcast_batter_exitvelo_barrels",
+        "year",
+        "MAX(avg_hit_speed)",
+        ".1f",
+        " mph",
+    ),
+    "brl_percent": ("statcast_batter_exitvelo_barrels", "year", "MAX(brl_percent)", ".1f", "%"),
+    "hard_hit_percent": (
+        "statcast_batter_exitvelo_barrels",
+        "year",
+        "MAX(hard_hit_percent)",
+        ".1f",
+        "%",
+    ),
+    "sprint_speed": ("statcast_sprint_speed", "year", "MAX(sprint_speed)", ".1f", " ft/s"),
+    # One row per team stint, so sum before dividing.
+    "k_percent": (
+        "player_season_batting",
+        "season",
+        "100.0 * SUM(so) / NULLIF(SUM(pa), 0)",
+        ".1f",
+        "% strikeouts",
+    ),
+}
 
 # Minimum qualifying thresholds
 _MIN_PROFILE_METRICS = 4  # non-null metrics required to emit a profile card
@@ -201,6 +229,35 @@ def _leaderboard_candidate(
     )
 
 
+def _raw_values(
+    conn: duckdb.DuckDBPyConnection, year: int, player_ids: list[int]
+) -> dict[str, dict[int, str]]:
+    """Return the display string of each real stat, keyed by metric then player.
+
+    A metric whose source is missing is logged and left out; the card then shows
+    the percentile alone rather than a guessed value.
+    """
+    marks = ",".join("?" * len(player_ids))
+    out: dict[str, dict[int, str]] = {}
+    for metric, (table, season_col, value_sql, spec, unit) in _RAW_VALUES.items():
+        try:
+            rows = conn.execute(
+                f"SELECT player_id, {value_sql} FROM {_tbl(conn, table)} "
+                f"WHERE {season_col} = ? AND player_id IN ({marks}) GROUP BY player_id",
+                [year, *player_ids],
+            ).fetchall()
+        except duckdb.Error as exc:
+            logger.warning("statcast_profile: no real value for %s: %s", metric, exc)
+            continue
+        shown = {pid: format(v, spec) + unit for pid, v in rows if v is not None}
+        if metric == "xwoba":
+            shown = {pid: text.removeprefix("0") for pid, text in shown.items()}
+        if not shown:
+            logger.warning("statcast_profile: no real value for %s in %d", metric, year)
+        out[metric] = shown
+    return out
+
+
 # ── statcast_profile ─────────────────────────────────────────────────────────
 
 
@@ -260,6 +317,9 @@ class StatcastProfileDetector:
             logger.debug("statcast_profile: no matching rows for year=%d", statcast_year)
             return []
 
+        raw = _raw_values(conn, statcast_year, [r[0] for r in rows])
+        column_of = {label: col for col, label in _PROFILE_METRICS}
+
         candidates: list[StatCandidate] = []
         for row in rows:
             player_id = row[0]
@@ -299,6 +359,8 @@ class StatcastProfileDetector:
                 "best_percentile": best_val,
                 **{label: v for label, v in valid},
             }
+            shown = {label: raw.get(column_of[label], {}).get(player_id, "") for label, _ in valid}
+            facts.update({f"{label} value": text for label, text in shown.items() if text})
 
             # Slider-shaped dataset: one 0-100 measure, one row per metric → select_card → "slider"
             dataset = ChartDataset(
@@ -314,10 +376,15 @@ class StatcastProfileDetector:
                         domain=(0.0, 100.0),
                         higher_is_better=True,
                     ),
+                    Column(key="value", label="Value", role="label"),
                 ],
-                rows=[[label, round(v, 0)] for label, v in valid],
+                rows=[[label, round(v, 0), shown[label]] for label, v in valid],
                 framing=headline,
-                source="Baseball Savant",
+                source=(
+                    "Baseball Savant, MLB Stats API"
+                    if shown.get("K-Control")
+                    else "Baseball Savant"
+                ),
                 headline=headline,
                 claim_scope="since_2015",
                 card_hint="slider",
