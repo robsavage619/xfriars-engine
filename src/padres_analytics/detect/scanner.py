@@ -50,6 +50,7 @@ from padres_analytics.detect.sql import (
     available_padre_ids,
     fmt_name,
     max_year,
+    ordinal,
     resolve_table,
 )
 from padres_analytics.storage.coverage import default_season
@@ -243,7 +244,7 @@ def lenses_over_rows(
                     population_size=pop_size,
                     player_name=pname,
                     focal_value=val,
-                    metric_label=metric.label,
+                    metric_label=metric.display_label,
                     value_format=metric.value_format,
                     unit=metric.unit,
                     claim_scope=metric.coverage,
@@ -319,7 +320,7 @@ def _build_candidate(hit: _Hit, as_of: date) -> StatCandidate:
 
     measure_col = Column(
         key="value",
-        label=metric.label,
+        label=metric.display_label,
         role="measure",
         unit=metric.unit if metric.unit else None,
         format=metric.value_format,
@@ -334,7 +335,7 @@ def _build_candidate(hit: _Hit, as_of: date) -> StatCandidate:
             hit.rank - 1,
         )
         dataset = ChartDataset(
-            title=f"MLB {metric.label.upper()} LEADERS",
+            title=f"MLB {metric.display_label.upper()} LEADERS",
             subtitle=f"{year} Season · Statcast",
             as_of=as_of,
             columns=[
@@ -357,21 +358,24 @@ def _build_candidate(hit: _Hit, as_of: date) -> StatCandidate:
         )
 
     else:
-        ecdf_pct = round(lr.rarity * 100)
+        # A percentile column carries its own percentile; rarity is capped at 0.99.
+        ecdf_pct = round(hit.focal_value if metric.is_percentile else lr.measured * 100)
         direction = "top" if metric.direction == "higher" else "bottom"
         val_str = f"{hit.focal_value:{metric.value_format}}"
         if metric.unit:
             val_str = f"{val_str} {metric.unit}"
+        if metric.is_percentile:
+            val_str = ordinal(hit.focal_value)
         dataset = ChartDataset(
             title=hit.player_name.upper(),
-            subtitle=f"{year} · {metric.label}",
+            subtitle=f"{year} · {metric.display_label}",
             as_of=as_of,
             columns=[measure_col],
             rows=[[hit.focal_value]],
             hero={
                 "value": val_str,
-                "label": metric.label,
-                "context": f"{direction.title()} {100 - ecdf_pct}% in MLB",
+                "label": metric.display_label,
+                "context": f"{direction.title()} {max(100 - ecdf_pct, 1)}% in MLB",
             },
             framing=lr.framing,
             source="Baseball Savant",
@@ -498,18 +502,18 @@ def _build_leaderboard_candidate(
     year = ranked[0].metric_year
     pres = _METRIC_PRESENTATION.get(metric.id, {})
 
-    title = pres.get("title", f"PADRES {metric.label.upper()} LEADERS")
-    subtitle = pres.get("subtitle", f"{year} · {metric.label} · ranked")
+    title = pres.get("title", f"PADRES {metric.display_label.upper()} LEADERS")
+    subtitle = pres.get("subtitle", f"{year} · {metric.display_label} · ranked")
     leader = ranked[0]
     val_str = f"{leader.focal_value:{metric.value_format}}"
     if metric.unit:
         val_str = f"{val_str} {metric.unit}"
-    lead_phrase = pres.get("lead", f"leads the Padres in {metric.label}")
+    lead_phrase = pres.get("lead", f"leads the Padres in {metric.display_label}")
     headline = f"{leader.player_name} {lead_phrase} ({val_str}, {year})"
 
     measure = Column(
         key="value",
-        label=metric.label,
+        label=metric.display_label,
         role="measure",
         unit=metric.unit or None,
         format=metric.value_format,
@@ -883,17 +887,18 @@ def _build_conjunction_candidate(
         # For a Savant percentile column the value IS a percentile; printing it
         # beside our own ECDF percentile puts two different percentiles on one
         # row and reads as a contradiction. Show the rank only.
-        is_percentile_metric = hit.lens_result.lens == "percentile_elite"
+        is_percentile_metric = metric.is_percentile
+        pct = round(hit.focal_value if is_percentile_metric else hit.lens_result.measured * 100)
         rows.append(
             [
                 metric.label,
                 None if is_percentile_metric else val,
-                round(hit.lens_result.rarity * 100),
+                pct,
             ]
         )
         if not is_percentile_metric:
             facts[f"{metric.id}_value"] = val
-        facts[f"{metric.id}_percentile"] = round(hit.lens_result.rarity * 100)
+        facts[f"{metric.id}_percentile"] = pct
 
     # A conjunction over one season's leaderboards is a claim about that season,
     # whatever era the underlying source spans. Inheriting the members' source
@@ -1149,6 +1154,7 @@ class GenericScanner:
                         framing=scope.framing,
                         claim_scope=hit.lens_result.claim_scope,
                         lens=hit.lens_result.lens,
+                        measured_rarity=hit.lens_result.rarity,
                     )
                     logger.debug(
                         "scan: scope strengthened to %s for %s/%s",

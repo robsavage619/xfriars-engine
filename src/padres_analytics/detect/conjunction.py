@@ -25,7 +25,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Literal
 
 from padres_analytics.detect.registry import MetricSpec
-from padres_analytics.detect.sql import fmt_name, resolve_table
+from padres_analytics.detect.sql import fmt_name, ordinal, resolve_table
 
 if TYPE_CHECKING:
     import duckdb
@@ -58,12 +58,12 @@ def evaluate_franchise_scope(
 ) -> ScopeResult:
     """Select the strongest provable franchise-scope framing for a Padre's metric value.
 
-    Queries the Statcast table joined to bwar_player_seasons to find all prior SDP
-    seasons. Tiers (strongest to weakest):
-      1. franchise_record — focal_value beats every prior SDP season in the table
-      2. first_since      — some prior SDP player had a higher value, but not recently
-      3. statcast_era_best — focal is the best this season among Padres (fallback)
-      4. season_best      — weakest; returned when all other queries fail gracefully
+    Queries the Statcast table joined to bwar_player_seasons for other SDP seasons
+    that matched or beat the value. Tiers (strongest to weakest):
+      1. franchise_record — no other SDP season in the table matched it
+      2. first_since      — last matched in an earlier season, by another player
+      3. season_best      — no franchise claim (a teammate this season or the
+                            player himself last matched it, or the query failed)
 
     Args:
         conn: DB connection with hist attached.
@@ -80,7 +80,6 @@ def evaluate_franchise_scope(
     src = resolve_table(conn, metric.table)
     value_expr = metric.derived_expr if metric.derived_expr else metric.value_col
     where = f"AND ({metric.filter_sql})" if metric.filter_sql else ""
-    direction = "DESC" if metric.direction == "higher" else "ASC"
 
     try:
         return _query_franchise_scope(
@@ -88,7 +87,6 @@ def evaluate_franchise_scope(
             src=src,
             value_expr=value_expr,
             where=where,
-            direction=direction,
             metric=metric,
             player_id=player_id,
             player_name=player_name,
@@ -112,7 +110,6 @@ def _query_franchise_scope(
     src: str,
     value_expr: str,
     where: str,
-    direction: str,
     metric: MetricSpec,
     player_id: int,
     player_name: str,
@@ -120,81 +117,47 @@ def _query_franchise_scope(
     year: int,
     base_framing: str,
 ) -> ScopeResult:
-    """Execute the franchise-scope queries. Raises on DB errors (caller catches)."""
-    # Step 1: find the best prior SDP season for this metric (excluding current player + year)
-    prior_rows = conn.execute(
+    """Execute the franchise-scope query. Raises on DB errors (caller catches)."""
+    # Every other SDP season through ``year`` that matched or beat this value,
+    # newest first. Only the focal player-season is excluded: his own earlier
+    # years and this year's teammates can both disprove a claim.
+    at_least = ">=" if metric.direction == "higher" else "<="
+    latest = conn.execute(
         f"""
-        SELECT s.{metric.name_col}, s.{metric.year_col}, {value_expr} AS val
+        SELECT s.{metric.name_col}, s.{metric.year_col}, s.{metric.id_col}
         FROM {src} s
         JOIN hist.bwar_player_seasons b
           ON s.{metric.id_col} = b.mlb_id
          AND s.{metric.year_col} = b.year_id
         WHERE b.team_id = ?
-          AND s.{metric.id_col} != ?
-          AND s.{metric.year_col} < ?
-          AND {value_expr} IS NOT NULL
+          AND s.{metric.year_col} <= ?
+          AND NOT (s.{metric.id_col} = ? AND s.{metric.year_col} = ?)
+          AND {value_expr} {at_least} ?
           {where}
-        ORDER BY val {direction}, s.{metric.id_col}
+        ORDER BY s.{metric.year_col} DESC, (s.{metric.id_col} = ?) DESC,
+                 s.{metric.id_col}
         LIMIT 1
         """,
-        [_SD_TEAM_BREF, player_id, year],
-    ).fetchall()
+        [_SD_TEAM_BREF, year, player_id, year, focal_value, player_id],
+    ).fetchone()
 
-    if not prior_rows:
-        # No prior SDP data found in table — claim Statcast-era best
+    if latest is None:
         framing = _franchise_record_framing(player_name, focal_value, metric)
         return ScopeResult(tier="franchise_record", framing=framing)
 
-    prior_val = float(prior_rows[0][2])
-    prior_name = fmt_name(str(prior_rows[0][0]))
-    prior_year = int(prior_rows[0][1])
+    anchor_name, anchor_year = fmt_name(str(latest[0])), int(latest[1])
+    # A teammate got there this season, or he was the last to do it himself:
+    # neither "first since" nor "best" is true, so keep the lens framing.
+    if anchor_year == year or latest[2] == player_id:
+        return ScopeResult(tier="season_best", framing=base_framing)
 
-    is_record = focal_value > prior_val if metric.direction == "higher" else focal_value < prior_val
-
-    if is_record:
-        framing = _franchise_record_framing(player_name, focal_value, metric)
-        return ScopeResult(
-            tier="franchise_record",
-            framing=framing,
-            prior_holder=prior_name,
-            prior_year=prior_year,
-        )
-
-    # Step 2: current player is NOT the all-time franchise best.
-    # Find the most recent prior SDP player who matched or exceeded this value.
-    anchor_rows = conn.execute(
-        f"""
-        SELECT s.{metric.name_col}, s.{metric.year_col}
-        FROM {src} s
-        JOIN hist.bwar_player_seasons b
-          ON s.{metric.id_col} = b.mlb_id
-         AND s.{metric.year_col} = b.year_id
-        WHERE b.team_id = ?
-          AND s.{metric.id_col} != ?
-          AND s.{metric.year_col} < ?
-          AND {value_expr} {">="}  ?
-          AND {value_expr} IS NOT NULL
-          {where}
-        ORDER BY s.{metric.year_col} DESC, s.{metric.id_col}
-        LIMIT 1
-        """,
-        [_SD_TEAM_BREF, player_id, year, focal_value],
-    ).fetchall()
-
-    if anchor_rows:
-        anchor_name = fmt_name(str(anchor_rows[0][0]))
-        anchor_year = int(anchor_rows[0][1])
-        framing = _first_since_framing(player_name, focal_value, metric, anchor_name, anchor_year)
-        return ScopeResult(
-            tier="first_since",
-            framing=framing,
-            prior_holder=anchor_name,
-            prior_year=anchor_year,
-        )
-
-    # No prior SDP player matched this value — best in Statcast era for this team
-    framing = _franchise_record_framing(player_name, focal_value, metric)
-    return ScopeResult(tier="franchise_record", framing=framing)
+    framing = _first_since_framing(player_name, focal_value, metric, anchor_name, anchor_year)
+    return ScopeResult(
+        tier="first_since",
+        framing=framing,
+        prior_holder=anchor_name,
+        prior_year=anchor_year,
+    )
 
 
 def _franchise_record_framing(player_name: str, value: float, metric: MetricSpec) -> str:
@@ -202,7 +165,10 @@ def _franchise_record_framing(player_name: str, value: float, metric: MetricSpec
     if metric.unit:
         val_str = f"{val_str} {metric.unit}"
     scope = _coverage_phrase(metric.coverage)
-    return f"{player_name} has the best {metric.label} of any Padre {scope} ({val_str})"
+    best = "best"
+    if metric.is_percentile:
+        best, val_str = "highest", ordinal(value)
+    return f"{player_name} has the {best} {metric.display_label} of any Padre {scope} ({val_str})"
 
 
 def _coverage_phrase(coverage: str) -> str:
@@ -237,10 +203,10 @@ def _first_since_framing(
     val_str = f"{value:{metric.value_format}}"
     if metric.unit:
         val_str = f"{val_str} {metric.unit}"
-    return (
-        f"{player_name} is the first Padre since {prior_holder} ({prior_year}) "
-        f"to achieve {val_str} in {metric.label}"
-    )
+    feat = f"achieve {val_str} in {metric.label}"
+    if metric.is_percentile:
+        feat = f"rank in the {ordinal(value)} percentile or better in {metric.label}"
+    return f"{player_name} is the first Padre since {prior_holder} ({prior_year}) to {feat}"
 
 
 # ── Conjunction grouper ───────────────────────────────────────────────────────

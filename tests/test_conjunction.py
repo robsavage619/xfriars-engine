@@ -288,3 +288,55 @@ def test_scope_upgrade_season_to_statcast_era_flagged() -> None:
 def test_scope_upgrade_empty_framing_no_violations() -> None:
     violations = check_scope_upgrade(framing="", caption="Best ever in franchise history")
     assert violations == []
+
+
+@pytest.mark.parametrize(
+    "contradicting_row",
+    [
+        (1001, "Fernando Tatis Jr.", 2023, 23.0),  # his own earlier season
+        (2002, "Manny Machado", 2024, 23.0),  # a teammate this season
+    ],
+    ids=["own_earlier_season", "teammate_this_season"],
+)
+@pytest.mark.parametrize("older_peak", [24.0, 10.0], ids=["first_since", "record"])
+def test_scope_makes_no_claim_another_padre_season_disproves(
+    contradicting_row: tuple, older_peak: float
+) -> None:
+    conn = _conn_with_tables()
+    _seed_sdp(
+        conn,
+        [
+            (9888, "Adrian Gonzalez", 2017, older_peak),
+            contradicting_row,
+            (1001, "Fernando Tatis Jr.", 2024, 22.5),
+        ],
+    )
+
+    result = evaluate_franchise_scope(
+        conn, _make_metric(), 1001, "Fernando Tatis Jr.", 22.5, 2024, "base"
+    )
+    assert (result.tier, result.framing) == ("season_best", "base")
+
+
+def test_scope_first_since_respects_lower_is_better() -> None:
+    conn = _conn_with_tables()
+    # 2023 was worse (higher); the last season at least this low was 2017.
+    _seed_sdp(
+        conn,
+        [
+            (9888, "Adrian Gonzalez", 2017, 4.0),
+            (2002, "Manny Machado", 2023, 20.0),
+            (1001, "Fernando Tatis Jr.", 2024, 5.0),
+        ],
+    )
+
+    result = evaluate_franchise_scope(
+        conn,
+        _make_metric(direction="lower"),
+        1001,
+        "Fernando Tatis Jr.",
+        5.0,
+        2024,
+        "base",
+    )
+    assert (result.tier, result.prior_year) == ("first_since", 2017)

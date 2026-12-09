@@ -4,9 +4,13 @@ from __future__ import annotations
 
 from datetime import date
 
+import pytest
+
 from padres_analytics.detect.conjunction import (
     MAX_CONJUNCTION_MEMBERS,
     ConjunctionGroup,
+    _first_since_framing,
+    _franchise_record_framing,
     find_conjunctions,
     metric_family,
 )
@@ -15,6 +19,7 @@ from padres_analytics.detect.registry import MetricSpec, ScanConfig
 from padres_analytics.detect.scanner import (
     _STAR_IDS_FALLBACK,
     GenericScanner,
+    _build_candidate,
     _build_conjunction_candidate,
     _build_leaderboard_candidate,
     _Hit,
@@ -394,3 +399,55 @@ def test_a_conjunction_cannot_be_built_from_one_metrics_splits() -> None:
         _hit_for("swing_rate__pitch_class:breaking", 0.95),
     ]
     assert find_conjunctions(hits) == []
+
+
+@pytest.mark.parametrize("lens", ["percentile_elite", "rank"])
+def test_percentile_rank_is_never_printed_as_the_stat(lens: str) -> None:
+    metric = MetricSpec(
+        id="pctl_B_hard_hit_percent",
+        label="Hard-Hit %",
+        table="statcast_batter_percentile_ranks",
+        value_col="hard_hit_percent",
+        value_format=".0f",
+        population="qualified_B",
+        coverage="since_2015",
+    )
+    hit = _hit(player_id=665487, player_name="A", value=95.0, lens=lens, rarity=1.0, metric=metric)
+    hit.lens_result.measured_rarity = 0.95
+
+    facts = _build_candidate(hit, date(2026, 6, 14)).facts_json
+    assert facts["columns"][-1]["label"] == "Hard-Hit % percentile"
+    if lens == "rank":
+        assert facts["title"] == "MLB HARD-HIT % PERCENTILE LEADERS"
+    else:
+        assert facts["hero"] == {
+            "value": "95th",
+            "label": "Hard-Hit % percentile",
+            "context": "Top 5% in MLB",
+        }
+        assert facts["facts"]["padre_percentile"] == 95
+
+    board = _build_leaderboard_candidate(metric, [hit], date(2026, 6, 14)).facts_json
+    assert "Hard-Hit % percentile (95, " in board["headline"]
+    assert _first_since_framing("A", 95.0, metric, "B", 2023).endswith(
+        "to rank in the 95th percentile or better in Hard-Hit %"
+    )
+    assert "highest Hard-Hit % percentile" in _franchise_record_framing("A", 95.0, metric)
+
+
+def test_boosted_rarity_is_never_printed_as_a_percentile() -> None:
+    """The franchise-scope boost reorders cards; it must not change "Top N%"."""
+    hit = _hit(
+        player_id=665487,
+        player_name="A",
+        value=30.0,
+        lens="extremeness",
+        rarity=1.0,
+        metric=_sprint_metric(),
+    )
+    hit.lens_result.measured_rarity = 0.95
+    assert (
+        _build_candidate(hit, date(2026, 6, 14))
+        .facts_json["hero"]["context"]
+        .endswith(" 5% in MLB")
+    )

@@ -75,6 +75,16 @@ class MetricSpec(BaseModel):
     lenses: list[str] = Field(default_factory=lambda: ["rank"])
     milestones: list[float] = Field(default_factory=list)
 
+    @property
+    def is_percentile(self) -> bool:
+        """True when the value is a Savant percentile rank, not the stat itself."""
+        return self.table.endswith("_percentile_ranks")
+
+    @property
+    def display_label(self) -> str:
+        """Label for anything printed beside the value."""
+        return f"{self.label} percentile" if self.is_percentile else self.label
+
 
 class ScanConfig(BaseModel):
     """Top-level scan behaviour knobs."""

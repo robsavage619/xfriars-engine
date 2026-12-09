@@ -18,6 +18,13 @@ class LensResult:
     framing: str
     claim_scope: str
     lens: str
+    measured_rarity: float | None = None
+    """``rarity`` before any editorial boost; set only when one was applied."""
+
+    @property
+    def measured(self) -> float:
+        """The rarity the data showed. Print this one, rank on ``rarity``."""
+        return self.rarity if self.measured_rarity is None else self.measured_rarity
 
 
 def _ecdf_percentile(values: list[float], focal: float, higher_is_better: bool) -> float:
