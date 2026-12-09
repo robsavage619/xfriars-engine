@@ -2,7 +2,7 @@
 
 ## 1. Gates
 
-- [ ] 1.1 Call `can_support` in `daily`, `discover` and `story` (done for `daily`, `discover` and `story-infographic`, through `gate_lenses`; `pad story funk` is not gated)
+- [ ] 1.1 Call `can_support` in `daily`, `discover` and `story` (done for `daily`, `discover` and `story-infographic`, through `gate_lenses`; `pad story funk` has the date freshness check, `_require_fresh`, but never calls `can_support`, checked 2026-12-09)
 - [ ] 1.2 Re-audit which paths still skip the referee and the digit gates
 
 ## 2. Predictions
