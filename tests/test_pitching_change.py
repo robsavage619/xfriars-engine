@@ -236,3 +236,33 @@ def test_cli_loads_the_pitching_change_detectors() -> None:
 
     for name in ("fastball_velo_change", "pitch_mix_change", "new_pitch"):
         assert name in out
+
+
+def _mix_candidate(conn, as_of: date):
+    _roster(conn, [2])
+    mixes = [{"FF": 30, "SL": 20, "CH": 10}] * 7 + [{"FF": 20, "SL": 21, "CH": 19}] * 3
+    _season(conn, 2, [95.0] * 10, mixes)
+    (cand,) = PitchMixChangeDetector().run(conn, as_of)
+    return cand.facts_json
+
+
+def test_headline_is_past_tense_once_the_season_is_over(conn) -> None:
+    headline = _mix_candidate(conn, AS_OF)["headline"]
+
+    assert " threw his " in headline and "of the season" in headline
+    assert "is throwing" not in headline
+
+
+def test_headline_is_present_while_games_are_recent(conn) -> None:
+    headline = _mix_candidate(conn, date(2026, 5, 20))["headline"]
+
+    assert " is throwing his " in headline and "of the season" not in headline
+
+
+def test_mix_gap_is_the_difference_of_the_shares_shown(conn) -> None:
+    facts_json = _mix_candidate(conn, AS_OF)
+    f = facts_json["facts"]
+
+    assert abs(round(f["recent_share_pct"] - f["baseline_share_pct"], 1)) == f["delta_points"]
+    assert f"{f['recent_share_pct']:.1f}%" in facts_json["headline"]
+    assert f"{f['baseline_share_pct']:.1f}%" in facts_json["headline"]

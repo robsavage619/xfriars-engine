@@ -173,6 +173,16 @@ class _Test:
     hero_label: str
 
 
+CURRENT_DAYS = 14
+
+
+def _tense(last: _Game, as_of: date, now: str, then: str) -> tuple[str, str]:
+    """Verb and span for a window: present while it is current, past once the season is over."""
+    if (as_of - last.game_date).days <= CURRENT_DAYS:
+        return now, ""
+    return then, " of the season"
+
+
 def _bh_filter(tests: list[_Test], family: str) -> list[_Test]:
     """Benjamini-Hochberg within the family, honouring the registry's fdr_mode."""
     alpha, mode = _fdr_config()
@@ -265,7 +275,7 @@ class FastballVeloChangeDetector:
         games_by, names = _subjects(conn, season, as_of)
         tests: list[tuple[_Test, float]] = []
         for pid, games in games_by.items():
-            test = self._test(pid, names[pid], games)
+            test = self._test(pid, names[pid], games, as_of)
             if test is not None:
                 tests.append(test)
         only = [t for t, _ in tests]
@@ -277,7 +287,7 @@ class FastballVeloChangeDetector:
         ]
 
     @staticmethod
-    def _test(pid: int, name: str, games: list[_Game]) -> tuple[_Test, float] | None:
+    def _test(pid: int, name: str, games: list[_Game], as_of: date) -> tuple[_Test, float] | None:
         kind_counts = {k: sum(g.counts.get(k, 0) for g in games) for k in FASTBALLS}
         ptype = max(kind_counts, key=lambda k: kind_counts[k])
         valid = [g for g in games if g.counts.get(ptype, 0) >= MIN_FB_PER_GAME and ptype in g.velo]
@@ -288,13 +298,15 @@ class FastballVeloChangeDetector:
         bv = [g.velo[ptype] for g in base]
         rv = [g.velo[ptype] for g in recent]
         b_mean, r_mean = sum(bv) / len(bv), sum(rv) / len(rv)
-        delta = round(r_mean - b_mean, 1)
+        delta = round(round(r_mean, 1) - round(b_mean, 1), 1)
         p = permutation_p(bv, rv)
         pn = PITCH_NAMES[ptype]
         word = "up" if delta > 0 else "down"
+        verb, span = _tense(recent[-1], as_of, "is", "was")
         headline = (
-            f"{name}'s {pn} is {word} {abs(delta):.1f} mph over his last {len(rv)} outings: "
-            f"{r_mean:.1f} mph against {b_mean:.1f} mph across his previous {len(bv)}."
+            f"{name}'s {pn} {verb} {word} {abs(delta):.1f} mph over his last {len(rv)} "
+            f"outings{span}: {r_mean:.1f} mph against {b_mean:.1f} mph across his "
+            f"previous {len(bv)}."
         )
         facts: dict[str, str | int | float] = {
             "pitch_type": ptype,
@@ -332,7 +344,7 @@ class PitchMixChangeDetector:
         games_by, names = _subjects(conn, season, as_of)
         tests: list[tuple[_Test, float]] = []
         for pid, games in games_by.items():
-            test = self._test(pid, names[pid], games)
+            test = self._test(pid, names[pid], games, as_of)
             if test is not None:
                 tests.append(test)
         only = [t for t, _ in tests]
@@ -344,7 +356,7 @@ class PitchMixChangeDetector:
         ]
 
     @staticmethod
-    def _test(pid: int, name: str, games: list[_Game]) -> tuple[_Test, float] | None:
+    def _test(pid: int, name: str, games: list[_Game], as_of: date) -> tuple[_Test, float] | None:
         split = _split([g for g in games if g.total >= MIN_PITCHES_PER_GAME])
         if split is None:
             return None
@@ -367,14 +379,16 @@ class PitchMixChangeDetector:
         if best is None:
             return None
         _, ptype, bs, rs = best
-        b_share, r_share = round(sum(bs) / len(bs)), round(sum(rs) / len(rs))
-        delta = r_share - b_share
+        b_share, r_share = round(sum(bs) / len(bs), 1), round(sum(rs) / len(rs), 1)
+        delta = round(r_share - b_share, 1)
         p = min(1.0, permutation_p(bs, rs) * len(types))
         pn = PITCH_NAMES.get(ptype, ptype)
         word = "up" if delta > 0 else "down"
+        verb, span = _tense(recent[-1], as_of, "is throwing", "threw")
         headline = (
-            f"{name} is throwing his {pn} {r_share}% of the time over his last {len(rs)} "
-            f"outings, {word} {abs(delta)} points from {b_share}% across his previous {len(bs)}."
+            f"{name} {verb} his {pn} {r_share:.1f}% of the time over his last {len(rs)} "
+            f"outings{span}, {word} {abs(delta):.1f} points from {b_share:.1f}% across his "
+            f"previous {len(bs)}."
         )
         facts: dict[str, str | int | float] = {
             "pitch_type": ptype,
@@ -396,7 +410,7 @@ class PitchMixChangeDetector:
             series,
             f"{pn} usage",
             "%",
-            str(abs(delta)),
+            f"{abs(delta):.1f}",
             f"points {word}",
         )
         return test, float(delta)
@@ -418,7 +432,7 @@ class NewPitchDetector:
         games_by, names = _subjects(conn, season, as_of)
         tests: list[_Test] = []
         for pid, games in games_by.items():
-            test = self._test(pid, names[pid], games)
+            test = self._test(pid, names[pid], games, as_of)
             if test is not None:
                 tests.append(test)
         kept = {id(t) for t in _bh_filter(tests, metric_family("new_pitch"))}
@@ -429,7 +443,7 @@ class NewPitchDetector:
         ]
 
     @staticmethod
-    def _test(pid: int, name: str, games: list[_Game]) -> _Test | None:
+    def _test(pid: int, name: str, games: list[_Game], as_of: date) -> _Test | None:
         games = [g for g in games if g.total >= MIN_PITCHES_PER_GAME]
         if len(games) < RECENT_GAMES + MIN_BASELINE_GAMES:
             return None
@@ -454,8 +468,10 @@ class NewPitchDetector:
             return None
         p, ptype, b, r, used = best
         pn = PITCH_NAMES.get(ptype, ptype)
+        verb, span = _tense(recent[-1], as_of, "has started throwing", "started throwing")
+        span = " late in the season" if span else ""
         headline = (
-            f"{name} has started throwing a {pn}: {r} of his last {r_total} pitches "
+            f"{name} {verb} a {pn}{span}: {r} of his last {r_total} pitches "
             f"across {used} outings, after {b} in his previous {b_total}."
         )
         facts: dict[str, str | int | float] = {
