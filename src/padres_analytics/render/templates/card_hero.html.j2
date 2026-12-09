@@ -70,14 +70,14 @@ html, body {
   text-align: center;
 }
 .headshot {
-  width: 128px;
-  height: 128px;
-  border-radius: 50%;
-  object-fit: cover;
-  border: 1px solid rgba(28, 23, 20, 0.18);
-  margin-bottom: 20px;
-  background: {{ paper_panel }};
+  position: relative; width: 136px; height: 136px; border-radius: 50%; overflow: hidden;
+  border: 1px solid rgba(28, 23, 20, 0.18); background: {{ paper_panel }}; flex-shrink: 0; margin-bottom: 20px;
 }
+.headshot::before {
+  content: ""; position: absolute; inset: -12%;
+  background: var(--photo) center top / cover; filter: blur(6px);
+}
+.headshot img { position: relative; display: block; width: 80%; margin: 0 auto; }
 .title {
   font-family: "Big Shoulders Display", sans-serif;
   font-weight: 800;
@@ -171,7 +171,7 @@ html, body {
   </div>
 
   <div class="body">
-    {% if hero and hero.photo %}<img class="headshot" src="file://{{ hero.photo }}" alt="">{% endif %}
+    {% if hero and hero.photo %}<div class="headshot" style="--photo: url('file://{{ hero.photo }}')"><img src="file://{{ hero.photo }}" alt=""></div>{% endif %}
     <div class="title">{{ title }}</div>
     {% if subtitle %}<div class="subtitle">{{ subtitle }}</div>{% endif %}
     {% if hero %}

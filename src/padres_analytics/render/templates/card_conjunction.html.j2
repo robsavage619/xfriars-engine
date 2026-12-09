@@ -32,9 +32,14 @@ html, body { width: 540px; height: 675px; overflow: hidden; background: {{ paper
 }
 .header-left { display: flex; align-items: center; gap: 14px; }
 .headshot {
-  height: 62px; width: 62px; border-radius: 50%; object-fit: cover;
-  border: 1px solid {{ hairline }}; flex-shrink: 0;
+  position: relative; width: 76px; height: 76px; border-radius: 50%; overflow: hidden;
+  border: 1px solid rgba(28, 23, 20, 0.18); background: {{ paper_panel }}; flex-shrink: 0;
 }
+.headshot::before {
+  content: ""; position: absolute; inset: -12%;
+  background: var(--photo) center top / cover; filter: blur(6px);
+}
+.headshot img { position: relative; display: block; width: 80%; margin: 0 auto; }
 .kicker {
   font-weight: 600; font-size: 12px; color: {{ brown_dim }};
   letter-spacing: 0.26em; text-transform: uppercase; margin-bottom: 6px;
@@ -91,7 +96,7 @@ html, body { width: 540px; height: 675px; overflow: hidden; background: {{ paper
 
   <div class="header">
     <div class="header-left">
-      {% if photo %}<img class="headshot" src="file://{{ photo }}" alt="">{% endif %}
+      {% if photo %}<div class="headshot" style="--photo: url('file://{{ photo }}')"><img src="file://{{ photo }}" alt=""></div>{% endif %}
       <div>
         <div class="kicker">San Diego Padres · Statcast</div>
         <div class="title{% if title|length > 15 %} long{% endif %}">{{ title }}</div>
