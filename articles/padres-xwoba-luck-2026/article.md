@@ -10,14 +10,21 @@ tags: [Padres, Offense, xwOBA, Cronenworth, Machado, Tatis]
 facts: [".144", ".225", ".198", "21", "105"]
 figures:
   - id: luck_gaps
-    kind: bar
-    title: "xwOBA minus wOBA, 2026 Padres regulars (min 80 PA)"
+    kind: dumbbell
+    title: "Actual and expected wOBA, 2026 Padres regulars (min 80 PA)"
     caption: "Positive = contact quality better than results. Cronenworth's +.072 is well outside the normal range."
-    source: "Baseball Savant via xFriars"
+    source: "Baseball Savant, through June 18, 2026"
     x: ["Cronenworth", "Tatis", "Machado", "Merrill", "Fermin", "Bogaerts", "Laureano", "France", "Sheets", "Andujar"]
     y: [0.072, 0.037, 0.037, 0.037, 0.032, 0.024, 0.019, -0.007, -0.009, -0.019]
+    series:
+      - name: "Actual wOBA"
+        x: ["Cronenworth", "Tatis", "Machado", "Merrill", "Fermin", "Bogaerts", "Laureano", "France", "Sheets", "Andujar"]
+        y: [0.232, 0.314, 0.270, 0.280, 0.234, 0.293, 0.293, 0.315, 0.333, 0.304]
+      - name: "What the contact earned (xwOBA)"
+        x: ["Cronenworth", "Tatis", "Machado", "Merrill", "Fermin", "Bogaerts", "Laureano", "France", "Sheets", "Andujar"]
+        y: [0.304, 0.351, 0.307, 0.317, 0.266, 0.317, 0.312, 0.308, 0.324, 0.285]
     highlight: "Cronenworth"
-    y_label: "xwOBA minus wOBA"
+    y_label: "Earned, not paid"
 
   - id: full_table
     kind: table

@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<script src="file://{{ d3_js }}"></script>
+<style>
+@font-face { font-family: "Space Grotesk"; src: url("file://{{ space_grotesk_ttf }}") format("truetype"); font-weight: 100 900; }
+@font-face { font-family: "Big Shoulders Display"; src: url("file://{{ big_shoulders_ttf }}") format("truetype"); font-weight: 400 900; }
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { width: {{ page_w }}px; height: {{ height }}px; overflow: hidden; background: {{ paper }}; font-family: "Space Grotesk", sans-serif; }
+svg { display: block; margin: 0 auto; font-variant-numeric: tabular-nums; }
+.display { font-family: "Big Shoulders Display", sans-serif; font-weight: 900; }
+</style>
+</head>
+<body>
+<div id="fig"></div>
+<div id="chart-ready" style="display:none"></div>
+<script>
+(function () {
+  // Ring = the first series (what happened), baseball = the second (what the
+  // contact earned). The printed gaps come from the spec; nothing is computed.
+  const S = {{ spec | safe }};
+  const W = {{ width }}, H = {{ height }}, ROW = {{ row }}, TOP = {{ top }}, PAD = 32;
+  const RED = "{{ hot }}";
+
+  const names = S.x.map(String);
+  const [got, earned] = S.series.map(s => s.y.map(Number));
+  const rate = v => Math.abs(v).toFixed(3).slice(1);
+  const gap = v => (v < 0 ? "−" : v > 0 ? "+" : "") + rate(v);
+
+  const lo = d3.min(got.concat(earned)), hi = d3.max(got.concat(earned));
+  const x = d3.scaleLinear().domain([lo, hi]).nice(7).range([236, 590]);
+
+  const svg = d3.select("#fig").append("svg").attr("width", W).attr("height", H);
+  const add = (tag, attrs) => {
+    const el = svg.append(tag);
+    for (const k in attrs) el.attr(k, attrs[k]);
+    return el;
+  };
+  const text = (px, py, str, size, fill, extra) =>
+    add("text", Object.assign({ x: px, y: py, "font-size": size, fill }, extra)).text(str);
+  const line = (x1, y1, x2, y2, stroke, extra) =>
+    add("line", Object.assign({ x1, y1, x2, y2, stroke }, extra));
+
+  const ring = (cx, cy) =>
+    add("circle", { class: "mark", cx, cy, r: 7.5, fill: "{{ paper }}", stroke: "{{ brown }}", "stroke-width": 2.2 });
+
+  const ball = (cx, cy, r) => {
+    add("circle", { class: "mark", cx, cy, r, fill: "#FFFDF8", stroke: "{{ ink }}", "stroke-width": 1.4 });
+    [-1, 1].forEach(d => {
+      add("path", { d: `M${cx + d * r * 0.45},${cy - r * 0.86}Q${cx + d * r * 0.02},${cy} ${cx + d * r * 0.45},${cy + r * 0.86}`,
+                    fill: "none", stroke: RED, "stroke-width": 1.3 });
+      [-0.5, 0, 0.5].forEach(k =>
+        line(cx + d * r * 0.1, cy + k * r - 1.8, cx + d * r * 0.46, cy + k * r + 1.2, RED, { "stroke-width": 1.1 }));
+    });
+  };
+
+  add("rect", { x: 0, y: 0, width: W, height: 6, fill: "{{ brown }}" });
+  if (S.y_label) text(PAD, 58, S.y_label.toUpperCase(), 40, "{{ ink }}", { class: "display" });
+  // The legend draws the real marks, so nothing has to be described in words.
+  ring(PAD + 8, 88);
+  text(PAD + 24, 95, S.series[0].name, 21, "{{ ink_soft }}");
+  ball(262, 88, 11);
+  text(281, 95, S.series[1].name, 21, "{{ ink_soft }}");
+
+  const bottom = TOP + names.length * ROW;
+  x.ticks(4).forEach(t => {
+    // Classed as a mark so the layout check keeps text off the guide lines too.
+    line(x(t), TOP + 8, x(t), bottom, "{{ hairline }}", { class: "mark", "stroke-dasharray": "2 4" });
+    text(x(t), bottom + 22, rate(t), 20, "{{ brown_dim }}", { "text-anchor": "middle" });
+  });
+
+  names.forEach((name, i) => {
+    const y = TOP + i * ROW + ROW / 2, a = x(got[i]), b = x(earned[i]), hero = name === S.highlight;
+    text(PAD, y + 9, name, 25, "{{ ink }}", { "font-weight": hero ? 700 : 500 });
+    // The tail widens toward the ball, so direction reads without an arrowhead.
+    const wide = hero ? 9 : 6;
+    add("path", { d: `M${a},${y - 2}L${b},${y - wide}L${b},${y + wide}L${a},${y + 2}Z`,
+                  fill: hero ? "{{ gold }}" : earned[i] > got[i] ? "{{ brown }}" : "{{ text_muted }}" });
+    ring(a, y);
+    ball(b, y, hero ? 16 : 12.5);
+    text(W - PAD, y + 11, gap(S.y[i]), hero ? 38 : 30, "{{ ink }}", { class: "display", "text-anchor": "end" });
+  });
+
+  if (S.source) text(PAD, H - 20, S.source, 19, "{{ brown_dim }}");
+  add("image", { href: "{{ logo }}", x: W - PAD - 130, y: H - 48, width: 130, height: 36,
+                 preserveAspectRatio: "xMaxYMid meet" });
+
+  document.getElementById("chart-ready").style.display = "block";
+})();
+</script>
+</body>
+</html>

@@ -175,3 +175,48 @@ def test_facts_frontmatter_and_markup_digits_pass_the_audit(tmp_path: Path) -> N
     )
     src = _write(tmp_path / "tatis", text)
     render_article(load_article(src), src, tmp_path / "out", "https://example.com")
+
+
+def test_bar_figure_height_grows_with_rows_and_carries_the_logo() -> None:
+    from padres_analytics.longform.figures import BAR_ROW, figure_html
+
+    def spec(n: int) -> Figure:
+        return Figure(id="gaps", kind="bar", x=[f"p{i}" for i in range(n)], y=[0.01] * n)
+
+    html, _, two = figure_html(spec(2))
+    assert figure_html(spec(10))[2] - two == 8 * BAR_ROW
+    assert "data:image/png;base64," in html
+    _, wide, tall = figure_html(spec(10), share=True)
+    assert 1.9 < wide / tall < 1.92
+
+
+def test_dumbbell_rejects_a_gap_that_disagrees_with_its_series() -> None:
+    from padres_analytics.longform.figures import figure_html
+
+    series = [
+        {"name": "got", "x": ["a"], "y": [0.232]},
+        {"name": "earned", "x": ["a"], "y": [0.304]},
+    ]
+    ok = Figure.model_validate(
+        {"id": "g", "kind": "dumbbell", "x": ["a"], "y": [0.072], "series": series}
+    )
+    assert "ball(" in figure_html(ok)[0]
+    with pytest.raises(ValueError, match="series two minus one"):
+        Figure.model_validate(
+            {"id": "g", "kind": "dumbbell", "x": ["a"], "y": [0.027], "series": series}
+        )
+
+
+def test_layout_check_blocks_overlapping_text(tmp_path: Path) -> None:
+    from padres_analytics.longform.figures import LAYOUT_CHECK
+    from padres_analytics.render.cards import RenderError, html_to_png
+
+    def page(second_y: int) -> str:
+        return (
+            '<svg width="300" height="100"><text x="10" y="40">Cronenworth</text>'
+            f'<text x="10" y="{second_y}">Tatis</text></svg>'
+        )
+
+    html_to_png(page(80), tmp_path / "ok.png", 300, 100, LAYOUT_CHECK)
+    with pytest.raises(RenderError, match="overlaps"):
+        html_to_png(page(42), tmp_path / "bad.png", 300, 100, LAYOUT_CHECK)

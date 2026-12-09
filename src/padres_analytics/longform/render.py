@@ -25,7 +25,7 @@ from markupsafe import Markup, escape
 
 from padres_analytics.tweets.verify import digit_audit
 
-from .figures import CHART_KINDS, render_chart
+from .figures import CHART_KINDS, ROW_KINDS, render_chart, share_path
 from .models import Article, ArticleError, Figure, load_article
 
 logger = logging.getLogger(__name__)
@@ -199,7 +199,10 @@ def render_article(
     else:
         first_chart = next((f for f in article.figures if f.kind in CHART_KINDS), None)
         if first_chart:
-            og_image = f"{public_url}figures/{first_chart.id}.png"
+            png = Path(f"{first_chart.id}.png")
+            if first_chart.kind in ROW_KINDS:
+                png = share_path(png)
+            og_image = f"{public_url}figures/{png}"
 
     template = _JINJA_ENV.get_template("article.html.j2")
     html = template.render(

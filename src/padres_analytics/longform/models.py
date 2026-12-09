@@ -52,7 +52,7 @@ class Point(BaseModel):
     y: float
 
 
-FigureKind = Literal["bar", "line", "scatter", "table", "image"]
+FigureKind = Literal["bar", "line", "scatter", "dumbbell", "table", "image"]
 
 
 class Figure(BaseModel):
@@ -100,6 +100,17 @@ class Figure(BaseModel):
                 raise ValueError(f"figure {self.id!r}: line needs series or x+y")
             if not self.series and len(self.x) != len(self.y):
                 raise ValueError(f"figure {self.id!r}: line x/y length mismatch")
+        elif self.kind == "dumbbell":
+            # x names, two series (actual, expected), y the printed gaps.
+            n = len(self.x)
+            if not n or len(self.series) != 2 or any(len(s.y) != n for s in self.series):
+                raise ValueError(f"figure {self.id!r}: dumbbell needs x and two series that long")
+            got, earned = self.series
+            if len(self.y) != n or any(
+                abs(gap - (e - g)) > 0.0015
+                for gap, g, e in zip(self.y, got.y, earned.y, strict=True)
+            ):
+                raise ValueError(f"figure {self.id!r}: dumbbell y must equal series two minus one")
         elif self.kind == "scatter":
             if not self.points:
                 raise ValueError(f"figure {self.id!r}: scatter needs points")

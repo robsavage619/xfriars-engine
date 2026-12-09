@@ -251,12 +251,16 @@ def _render_table(
     _html_to_png(html, out_path, VIEWPORT_W, VIEWPORT_H)
 
 
-def html_to_png(html: str, out_path: Path, viewport_w: int, viewport_h: int) -> None:
+def html_to_png(
+    html: str, out_path: Path, viewport_w: int, viewport_h: int, check: str | None = None
+) -> None:
     """Public alias of :func:`_html_to_png` for reuse by other renderers."""
-    _html_to_png(html, out_path, viewport_w, viewport_h)
+    _html_to_png(html, out_path, viewport_w, viewport_h, check)
 
 
-def _html_to_png(html: str, out_path: Path, viewport_w: int, viewport_h: int) -> None:
+def _html_to_png(
+    html: str, out_path: Path, viewport_w: int, viewport_h: int, check: str | None = None
+) -> None:
     """Screenshot a rendered HTML string to a PNG via headless Chromium.
 
     The HTML is written to a temp file and loaded over ``file://`` so vendored
@@ -268,9 +272,11 @@ def _html_to_png(html: str, out_path: Path, viewport_w: int, viewport_h: int) ->
         out_path: Destination PNG path.
         viewport_w: CSS-pixel viewport width (PNG width = this x DEVICE_SCALE).
         viewport_h: CSS-pixel viewport height.
+        check: Optional JS function run on the drawn page. It returns a list of
+            layout problems, and any problem blocks the screenshot.
 
     Raises:
-        RenderError: On any Playwright failure.
+        RenderError: On any Playwright failure or a failed ``check``.
     """
     with tempfile.NamedTemporaryFile(
         suffix=".html", delete=False, mode="w", encoding="utf-8"
@@ -288,6 +294,10 @@ def _html_to_png(html: str, out_path: Path, viewport_w: int, viewport_h: int) ->
             # D3/Plot-rendered templates signal completion via #chart-ready sentinel
             with contextlib.suppress(Exception):
                 page.wait_for_selector("#chart-ready", timeout=3000)
+            if check:
+                page.evaluate("() => document.fonts.ready.then(() => true)")
+                if problems := page.evaluate(check):
+                    raise RenderError(f"layout check failed: {'; '.join(problems)}")
             page.screenshot(path=str(out_path), full_page=False)
             page.close()
     except RenderError:
