@@ -127,7 +127,7 @@ baseball facts. Two unstable `ORDER BY` clauses compounded it: Adrian Gonzalez
 and Ryan Klesko tie at 176 franchise doubles, and their row order flipped
 between runs. Excluding volatile render fields and adding deterministic
 tiebreakers took back-to-back runs from **25 new candidates to 0**.
-([commit f6747c0](https://github.com/robsavage619/xfriars/commit/f6747c0), [docs/architecture.md](docs/architecture.md))
+([commit f6747c0](https://github.com/robsavage619/xfriars-engine/commit/f6747c0), [docs/architecture.md](docs/architecture.md))
 
 **A missing team filter claimed Aaron Judge for the Padres.** A leaderboard
 query without a team predicate emitted "Aaron Judge is the Padres' all-time home

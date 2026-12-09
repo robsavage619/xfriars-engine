@@ -39,7 +39,7 @@ ARTICLES_OUT_DIR = DOCS_DIR / "articles"
 # Public base URL for rendered articles. Override with PADRES_PAGES_BASE_URL if a
 # custom domain is configured. Trailing slash is normalized off.
 PAGES_BASE_URL = os.environ.get(
-    "PADRES_PAGES_BASE_URL", "https://robsavage619.github.io/xfriars"
+    "PADRES_PAGES_BASE_URL", "https://robsavage619.github.io/xfriars-engine"
 ).rstrip("/")
 
 

@@ -15,11 +15,11 @@ reports no problem, and `pad discover` still prints present-tense stories about
 a 48-50 team. Every gate compares a card to the database. No gate compares the
 database to the calendar.
 
-A hand check of about ten July 18 calls against the rest of the season went
-well. The team luck call preceded a 43-21 finish, Merrill went from a .612 OPS
-to .941, and Rengifo from .529 to .796. One framing missed: the engine called
-Tatis's contact decline real and he hit .975 afterwards. This is a hand check,
-not a graded scorecard.
+Re-running the engine in December on stored July data gave reads that mostly
+held up over the rest of the season. No call that could be graded was recorded
+on July 18, so those are not a track record. The inputs were also uneven: the
+pitching lines dated from June 21, and the July 18 code read Tatis's 2019 season
+as 2026 in its player luck lens.
 
 ## Phase 1: make the engine true again
 
@@ -51,13 +51,47 @@ About a day.
 | Gap | Evidence | Fix |
 |---|---|---|
 | Coverage gate is off the automated paths | `can_support` is called by `pad coverage --can` and one scanner check | Call it in `daily`, `discover` and `story` |
-| Predictions were never logged | `predictions` has 0 rows | Log on every `daily`. Backfill the July 18 calls as the first graded set |
+| Predictions were never logged | `predictions` has 0 rows | Log on every `daily`. No July 18 backfill; the live scorecard starts with the first 2027 calls |
 | Engagement was never recorded | `post_metrics` has 0 rows | Needs posts first, then a Studio form |
 | Live posting is unbuilt | `tweets/post.py` raises on `--live` | Decide: build it, or keep copy and paste as the posting step |
 | A changed number duplicates a card | Two Machado home run leader cards, 206 and 213 | Supersede on the same claim key |
 | Scout ignores the candidate table | `detect/leads.py` never reads `stat_candidates` | Point scout at it |
 | Copy is not humanized or fully audited | The paste-back path never runs the tell audit. Long-form and `daily` captions have no digit audit. The digit audit only checks that each number exists somewhere in the facts | Add the tell audit to draft ingest. Extend the digit audit to long-form and daily copy. Humanize first, audit second |
 | Voice rules disagree | Five sources: `VOICE.md`, `VOICE_LONGFORM.md`, the prompt list in `app/prompts.py`, `_AI_TELLS` in `caption.py`, and the humanizer skill. `VOICE.md` says not to ask questions and the caption audit flags a post without one | Rule on each conflict, then keep one source with separate tweet and long-form sections |
+
+### The June 21 article's calls
+
+The xwOBA luck article is the one set of forward calls published at the time. It
+is graded on its own and kept out of the live scorecard, because it gave no odds
+or deadline. Direction only, on Savant's season wOBA, with a move under .005
+counted as a push.
+
+| Hitter | June wOBA | Called | Season wOBA | Result |
+|---|---|---|---|---|
+| Cronenworth | .232 | up | .287 | right |
+| Tatis | .314 | up | .358 | right |
+| Machado | .270 | up | .310 | right |
+| Merrill | .280 | up | .320 | right |
+| Fermin | .234 | up | .265 | right |
+| Bogaerts | .293 | up | .306 | right |
+| Sheets | .333 | down | .315 | right |
+| France | .315 | down | .373 | wrong |
+| Andujar | .304 | down | .314 | wrong |
+| Laureano | .293 | up | .292 | not graded, no plate appearance after June 21 |
+
+Seven right and two wrong. Guessing that each hitter would move toward the
+league average of .317 (the article's own figure, not rechecked) would have had
+all nine, although France sat only .002 below it. The set does not show that
+xwOBA beat that simple guess.
+
+The article also has errors to correct:
+
+- Cronenworth was hitting .144, not .198.
+- Sheets was hitting .230, not ".290-something".
+- Seven hitters had positive gaps, not six.
+- It compares Cronenworth's xwOBA with a batting average, and calls .270 a team
+  figure when it is Machado's wOBA.
+- The table is labelled through June 21. Its plate appearances match June 18.
 
 ## Phase 4: offseason and workflow
 
@@ -69,10 +103,10 @@ Sized as content needs it.
   still need a terminal.
 - The README says there is no manager data and no park adjustment. Both exist
   now.
-- The one rendered article dates from June 21 and is stale. The first piece on
-  a new site should be new.
+- The one rendered article dates from June 21, is stale and has the errors listed
+  under Phase 3. The first piece on a new site should be new.
 - Moving article links to a custom domain is one setting here plus a re-render.
-  It also means moving the portfolio site that owns the domain.
+  It also means moving the portfolio site to that domain.
 
 ## Phase 5: automation on the always-on machine
 
@@ -140,12 +174,52 @@ today.
 
 ## Phase 8: a public site
 
-A static site in its own repo and on its own domain. It reads JSON the engine
-exports and never computes a stat.
+A static site in its own repo, hosted as part of the owner's portfolio. It reads
+JSON the engine exports and never computes a stat.
 
-The first page waits for three things: phase 1 is done, the July 18 calls are
-logged and graded as predictions, and a JSON exporter exists whose output
-passes the digit audit and the scope guard. The exporter is new work. Type,
+### Hosting
+
+Decided 2026-12-08. The portfolio deploys to GitHub Pages and no domain has been
+bought yet. Links and file paths must not depend on the address. The owner plans
+to buy `robsavage.ai` (availability and price not checked) and wants the site at
+`robsavage.ai/xfriars`. Move before the site has an audience, since saved and
+posted links may break. Whether GitHub redirects the old address has not been
+checked. Nothing is deployed publicly until the conditions below and the off
+switch are met.
+
+The engine repo was renamed to `xfriars-engine` on 2026-12-08 so the site's repo
+can take the `xfriars` name and path. The engine's `docs/` pages now publish at
+`robsavage619.github.io/xfriars-engine`; links already posted to the old address
+may break once the new repo exists. Those pages also load Google Fonts, against
+the rule below.
+
+A path shares its browser origin with the portfolio, so a script flaw in either
+can reach the other. A subdomain would separate the two, though browsers still
+treat them as the same site for cookies.
+
+### Security
+
+- Static files only: no server, database, login or form.
+- A content security policy with no third-party scripts on every page, the
+  portfolio's included. It has none today. Test the animation libraries below
+  under it on the first page.
+- GitHub Pages cannot send custom response headers. A policy written into the
+  page cannot block framing, and HSTS cannot be set. Full headers need another
+  host or a proxy in front, decided when the domain is bought.
+- Passkeys or hardware keys on GitHub, the registrar and any new host. Transfer
+  lock on the domain.
+- Locked dependency versions, vulnerability alerts, and deploy permissions
+  limited to this site.
+- The exporter writes an allow-listed set of fields and the build fails on
+  anything else.
+- The Studio has no login and has write actions. It stays off the internet, and
+  the phase 5 tunnel is an SSH forward or private network, never a public link.
+- The headshot and logo off switch is built before launch. A takedown aimed at a
+  repo shared with the portfolio could hit both, which is one reason for a
+  separate repo.
+
+The first page waits for two things: phase 1 is done, and a JSON exporter exists
+whose output passes the digit audit and the scope guard. The exporter is new work. Type,
 layout and interactions can be designed earlier against labelled sample values.
 
 | Layer | Pick | Reason |
@@ -188,7 +262,7 @@ None of this is legal advice, and a lawyer should review it before launch.
   `data/mlb_assets` caches them, so removal means a flag that turns both off.
 - No club wordmark, mascot or uniform imagery.
 - A plain statement that the site is not affiliated with the club or the
-  league, and a domain without the team name.
+  league, and an address without the team name.
 - The brand name and its wordmark go to the lawyer together. The wordmark is
   bright gold, louder than the hairline gold the style guide allows.
 
