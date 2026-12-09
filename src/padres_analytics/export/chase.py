@@ -1,0 +1,490 @@
+"""Chase-rate story export for the public site.
+
+Every count comes from SQL over ``statcast_batter_pitches``. The table has no team
+column, so a Padres hitter is proven per game: a batter's team in a Padres game is
+Padres if the MLB season-by-team table holds a Padres row for him and no row for the
+opponent, and the opponent in the reverse case. Batter-games that are ambiguous are
+excluded and counted. The export refuses if the structural checks in
+:func:`prove_padres_filter` fail.
+
+The split date is the calendar midpoint (13 weeks from opening day), a rule fixed
+before any rate is read. No other split is offered, so none can be chosen after
+seeing the numbers.
+"""
+
+from __future__ import annotations
+
+import math
+from datetime import date, timedelta
+from pathlib import Path
+from typing import TYPE_CHECKING, Any, Literal
+
+from pydantic import BaseModel, ConfigDict, field_validator, model_validator
+
+from padres_analytics.config import PADRES_TEAM_ID
+from padres_analytics.detect.aggregates import _SWING
+from padres_analytics.export import Card, ExportError
+from padres_analytics.glossary import explain
+from padres_analytics.tweets.verify import check_scope_upgrade, digit_audit
+
+if TYPE_CHECKING:
+    import duckdb
+
+_HALF_WEEKS = 13
+_ZONE_X = 0.83  # rulebook half-width in feet, as detect/spatial.py
+_LAB = "_chase_lab"
+_REGIONS = {
+    "up": ("High", "above"),
+    "down": ("Low", "below"),
+    "left": ("Leftside", "to the left of"),
+    "right": ("Rightside", "to the right of"),
+}
+_REGION_CASE = f"""CASE
+  WHEN plate_z - sz_top >= GREATEST(
+    sz_bot - plate_z, -plate_x - {_ZONE_X}, plate_x - {_ZONE_X}) THEN 'up'
+  WHEN sz_bot - plate_z >= GREATEST(-plate_x - {_ZONE_X}, plate_x - {_ZONE_X}) THEN 'down'
+  WHEN -plate_x >= plate_x THEN 'left' ELSE 'right' END"""
+
+
+class _Strict(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+
+class Rate(_Strict):
+    """Swings over outside-zone pitches."""
+
+    outside: int
+    swings: int
+    rate: float
+
+    @model_validator(mode="after")
+    def _rate_matches(self) -> Rate:
+        if self.outside <= 0 or abs(100 * self.swings / self.outside - self.rate) >= 0.05:
+            raise ValueError("rate must equal swings over outside pitches")
+        return self
+
+
+class Region(_Strict):
+    """One side of the zone, before and since the split."""
+
+    key: str
+    label: str
+    before: Rate
+    after: Rate
+
+
+class Totals(_Strict):
+    """Before and since rates."""
+
+    before: Rate
+    after: Rate
+
+
+class Headline(_Strict):
+    """The two headline rates; key names are fixed by the site schema."""
+
+    julyStart: float  # noqa: N815 - name fixed by the site schema
+    final: float
+    startLabel: str  # noqa: N815
+
+
+class Annotations(_Strict):
+    """Allow-listed words for the hand-drawn notes."""
+
+    highlight: str
+    startNote: str  # noqa: N815
+    scopeStruck: str  # noqa: N815
+    scopeNote: str  # noqa: N815
+
+
+class Window(_Strict):
+    """Data source and the first season it covers."""
+
+    source: str
+    since: int
+
+
+class Weekly(_Strict):
+    """Weekly rates and the pitch counts behind them."""
+
+    firstHalf: list[float]  # noqa: N815
+    secondHalf: list[float]  # noqa: N815
+    firstHalfPitches: list[int]  # noqa: N815
+    secondHalfPitches: list[int]  # noqa: N815
+    leagueFirstHalf: list[float]  # noqa: N815
+    leagueSecondHalf: list[float]  # noqa: N815
+    weekStarts: list[str]  # noqa: N815
+
+
+class Titles(_Strict):
+    """Chart titles."""
+
+    weekly: str
+    zone: str
+
+
+class Noise(_Strict):
+    """Two-proportion z for the split and its verdict."""
+
+    z: float
+    verdict: Literal["less", "more", "same"]
+
+
+class FilterProof(_Strict):
+    """What the Padres filter proof measured."""
+
+    method: str
+    games: int
+    leadoff_side_matches: int
+    ambiguous_batter_games: int
+    excluded_pitch_share_pct: float
+    half_innings_per_game: float
+    one_at_bat_half_innings: int
+
+
+class ChaseStory(_Strict):
+    """Superset of the site's ``Story`` schema; the extra fields feed teaching blocks."""
+
+    kind: Literal["chase"] = "chase"
+    sample: Literal[False] = False
+    season: int
+    titles: Titles
+    startDate: date  # noqa: N815
+    through: date
+    totals: Totals
+    note: str
+    title: str
+    metric: str
+    unit: str
+    headline: Headline
+    annotations: Annotations
+    card: Card | None = None
+    window: Window
+    weekly: Weekly
+    regions: list[Region]
+    splitReason: str  # noqa: N815
+    gloss: str
+    league: Totals
+    noise: Noise
+    filter: FilterProof
+
+    @field_validator("weekly")
+    @classmethod
+    def _thirteen(cls, w: Weekly) -> Weekly:
+        for name in ("firstHalf", "secondHalf", "firstHalfPitches", "secondHalfPitches"):
+            if len(getattr(w, name)) != _HALF_WEEKS:
+                raise ValueError(f"weekly.{name} must have {_HALF_WEEKS} weeks")
+        return w
+
+    @model_validator(mode="after")
+    def _sums(self) -> ChaseStory:
+        for k in ("before", "after"):
+            for f in ("outside", "swings"):
+                if sum(getattr(getattr(r, k), f) for r in self.regions) != getattr(
+                    getattr(self.totals, k), f
+                ):
+                    raise ValueError(f"regions must sum to the {k} totals")
+        if (self.totals.before.rate, self.totals.after.rate) != (
+            self.headline.julyStart,
+            self.headline.final,
+        ):
+            raise ValueError("totals must match the headline rates")
+        return self
+
+
+def _build_labels(conn: duckdb.DuckDBPyConnection, season: int) -> None:
+    conn.execute(f"DROP TABLE IF EXISTS {_LAB}")
+    conn.execute(
+        f"""CREATE TEMP TABLE {_LAB} AS
+        WITH pg AS (
+          SELECT game_pk, (away_team_id = ?) AS pad_away,
+                 CASE WHEN home_team_id = ? THEN away_team_id ELSE home_team_id END AS opp
+          FROM game_schedule
+          WHERE season = ? AND game_type = 'R' AND ? IN (home_team_id, away_team_id))
+        SELECT b.game_pk, b.batter_id, any_value(pg.pad_away) AS pad_away,
+          CASE WHEN COALESCE(bool_or(p.team_id = ?), false)
+                    AND NOT COALESCE(bool_or(p.team_id = pg.opp), false) THEN 'P'
+               WHEN COALESCE(bool_or(p.team_id = pg.opp), false)
+                    AND NOT COALESCE(bool_or(p.team_id = ?), false) THEN 'O'
+               ELSE 'X' END AS side
+        FROM (SELECT DISTINCT game_pk, batter_id FROM statcast_batter_pitches
+              WHERE season = ? AND game_type = 'R') b
+        JOIN pg USING (game_pk)
+        LEFT JOIN player_season_batting p ON p.player_id = b.batter_id
+             AND p.season = ? AND p.team_id IN (?, pg.opp)
+        GROUP BY 1, 2""",
+        [PADRES_TEAM_ID] * 2
+        + [season, PADRES_TEAM_ID, PADRES_TEAM_ID, PADRES_TEAM_ID]
+        + [season, season, PADRES_TEAM_ID],
+    )
+
+
+def prove_padres_filter(conn: duckdb.DuckDBPyConnection, season: int) -> FilterProof:
+    """Prove the Padres batter filter from structure, or refuse.
+
+    Raises:
+        ExportError: Naming the first failed check.
+    """
+    _build_labels(conn, season)
+    games = conn.execute(
+        "SELECT count(*) FROM game_schedule WHERE season = ? AND game_type = 'R' AND ? IN"
+        " (home_team_id, away_team_id)",
+        [season, PADRES_TEAM_ID],
+    ).fetchone()
+    with_pitches = conn.execute(f"SELECT count(DISTINCT game_pk) FROM {_LAB}").fetchone()
+    assert games and with_pitches
+    if games[0] == 0 or games[0] != with_pitches[0]:
+        raise ExportError(
+            f"cannot prove the Padres filter: {games[0]} scheduled Padres games but pitches "
+            f"for {with_pitches[0]}"
+        )
+    ab = (
+        "SELECT b.game_pk, b.at_bat_number, any_value(b.batter_id) AS batter_id"
+        " FROM statcast_batter_pitches b"
+        f" WHERE b.season = {season} AND b.game_type = 'R'"
+        f" AND b.game_pk IN (SELECT game_pk FROM {_LAB}) GROUP BY 1, 2"
+    )
+    lead = conn.execute(
+        f"""WITH a AS ({ab}), f AS (SELECT game_pk, min_by(batter_id, at_bat_number) AS b
+                                    FROM a GROUP BY 1)
+        SELECT count(*) FILTER (WHERE (l.side = 'P') = l.pad_away),
+               count(*) FILTER (WHERE (l.side = 'P') <> l.pad_away AND l.side <> 'X')
+        FROM f JOIN {_LAB} l ON l.game_pk = f.game_pk AND l.batter_id = f.b""",
+    ).fetchone()
+    assert lead
+    ok, bad = lead
+    if bad or ok == 0:
+        raise ExportError(
+            f"cannot prove the Padres filter: {bad} games open with a batter on the wrong "
+            "side of the home/away order"
+        )
+    amb = conn.execute(f"SELECT count(*) FROM {_LAB} WHERE side = 'X'").fetchone()
+    share = conn.execute(
+        f"""SELECT 100.0 * count(*) FILTER (WHERE l.side = 'X') / count(*)
+        FROM statcast_batter_pitches b JOIN {_LAB} l USING (game_pk, batter_id)
+        WHERE b.season = ? AND b.game_type = 'R'""",
+        [season],
+    ).fetchone()
+    runs = conn.execute(
+        f"""WITH a AS ({ab}),
+        t AS (SELECT a.game_pk, a.at_bat_number, l.side FROM a
+              JOIN {_LAB} l USING (game_pk, batter_id) WHERE l.side <> 'X'),
+        t2 AS (SELECT *, lag(side) OVER (PARTITION BY game_pk ORDER BY at_bat_number) AS prev
+               FROM t),
+        r AS (SELECT game_pk, sum((prev IS NULL OR prev <> side)::int)
+                OVER (PARTITION BY game_pk ORDER BY at_bat_number) AS run FROM t2),
+        x AS (SELECT game_pk, run, count(*) AS len FROM r GROUP BY 1, 2)
+        SELECT 1.0 * count(*) / count(DISTINCT game_pk), count(*) FILTER (WHERE len = 1) FROM x""",
+    ).fetchone()
+    assert amb and share and runs
+    per_game, singles = float(runs[0]), int(runs[1])
+    if share[0] > 1.0:
+        raise ExportError(f"cannot prove the Padres filter: {share[0]:.1f}% of pitches ambiguous")
+    if not 16.0 <= per_game <= 19.0:
+        raise ExportError(
+            f"cannot prove the Padres filter: {per_game:.1f} half-innings per game, "
+            "expected 17 or 18"
+        )
+    return FilterProof(
+        method=(
+            "Padres rows in the MLB season-by-team table, checked against each game's "
+            "home/away order and half-inning runs"
+        ),
+        games=int(games[0]),
+        leadoff_side_matches=int(ok),
+        ambiguous_batter_games=int(amb[0]),
+        excluded_pitch_share_pct=round(float(share[0]), 2),
+        half_innings_per_game=round(per_game, 1),
+        one_at_bat_half_innings=singles,
+    )
+
+
+def _counts(
+    conn: duckdb.DuckDBPyConnection, season: int, opener: date, *, padres: bool, group: str
+) -> list[tuple[Any, ...]]:
+    join = f"JOIN {_LAB} l USING (game_pk, batter_id)" if padres else ""
+    where = "AND l.side = 'P'" if padres else ""
+    sql = f"""
+      WITH p AS (
+        SELECT b.game_date, {_REGION_CASE} AS region, ({_SWING})::int AS swung,
+               LEAST({2 * _HALF_WEEKS - 1}, date_diff('day', ?::date, game_date) // 7) AS week,
+               CASE WHEN game_date < ?::date + {7 * _HALF_WEEKS} THEN 'before' ELSE 'after' END
+                 AS period
+        FROM statcast_batter_pitches b {join}
+        WHERE b.season = ? AND b.game_type = 'R' AND zone > 9 {where}
+          AND plate_x IS NOT NULL AND plate_z IS NOT NULL
+          AND sz_top IS NOT NULL AND sz_bot IS NOT NULL)
+      SELECT {group}, count(*), sum(swung) FROM p GROUP BY {group} ORDER BY {group}"""
+    return conn.execute(sql, [opener, opener, season]).fetchall()
+
+
+def _rate(outside: int, swings: int) -> Rate:
+    return Rate(outside=outside, swings=swings, rate=round(100 * swings / outside, 1))
+
+
+def _series(rows: list[tuple[Any, ...]]) -> tuple[list[float], list[int]]:
+    by = {int(r[0]): (int(r[1]), int(r[2])) for r in rows}
+    missing = [w for w in range(2 * _HALF_WEEKS) if w not in by]
+    if missing:
+        raise ExportError(f"weeks {missing} have no pitches outside the zone")
+    return [round(100 * by[w][1] / by[w][0], 1) for w in by], [by[w][0] for w in by]
+
+
+def _z(a: Rate, b: Rate) -> float:
+    p = (a.swings + b.swings) / (a.outside + b.outside)
+    se = math.sqrt(p * (1 - p) * (1 / a.outside + 1 / b.outside))
+    return round((b.swings / b.outside - a.swings / a.outside) / se, 2)
+
+
+def _day(d: date) -> str:
+    return f"{d:%B} {d.day}"
+
+
+def build_story(conn: duckdb.DuckDBPyConnection, season: int) -> ChaseStory:
+    """Compute the chase story for a season from SQL counts.
+
+    Raises:
+        ExportError: If the Padres filter cannot be proven or a week is empty.
+    """
+    try:
+        proof = prove_padres_filter(conn, season)
+        opener_row = conn.execute(
+            "SELECT min(game_date), max(game_date) FROM statcast_batter_pitches"
+            " WHERE season = ? AND game_type = 'R'",
+            [season],
+        ).fetchone()
+        assert opener_row
+        opener, last = opener_row
+        sched = conn.execute(
+            "SELECT min(game_date) FROM game_schedule WHERE season = ? AND game_type = 'R'",
+            [season],
+        ).fetchone()
+        if not sched or sched[0] != opener:
+            raise ExportError("pitch table and schedule disagree on opening day")
+        split = opener + timedelta(days=7 * _HALF_WEEKS)
+        if last < split + timedelta(days=7 * _HALF_WEEKS - 1):
+            raise ExportError(f"season {season} has fewer than {2 * _HALF_WEEKS} weeks of data")
+
+        def totals(padres: bool) -> tuple[Totals, dict[str, tuple[Rate, Rate]]]:
+            rows = _counts(conn, season, opener, padres=padres, group="period, region")
+            cell = {(r[0], r[1]): (int(r[2]), int(r[3])) for r in rows}
+            regs = {k: (_rate(*cell[("before", k)]), _rate(*cell[("after", k)])) for k in _REGIONS}
+            tot = {
+                p: _rate(
+                    sum(cell[(p, k)][0] for k in _REGIONS), sum(cell[(p, k)][1] for k in _REGIONS)
+                )
+                for p in ("before", "after")
+            }
+            return Totals(before=tot["before"], after=tot["after"]), regs
+
+        pad_tot, pad_regs = totals(True)
+        lg_tot, _ = totals(False)
+        pad_rate, pad_n = _series(_counts(conn, season, opener, padres=True, group="week"))
+        lg_rate, _n = _series(_counts(conn, season, opener, padres=False, group="week"))
+    finally:
+        conn.execute(f"DROP TABLE IF EXISTS {_LAB}")
+
+    z = _z(pad_tot.before, pad_tot.after)
+    verdict: Literal["less", "more", "same"] = (
+        "less" if z <= -1.96 else "more" if z >= 1.96 else "same"
+    )
+    label = _day(split)
+    regions = [
+        Region(key=k, label=_REGIONS[k][0], before=b, after=a) for k, (b, a) in pad_regs.items()
+    ]
+    big = max(pad_regs, key=lambda k: abs(pad_regs[k][1].rate - pad_regs[k][0].rate))
+    title, weekly_title, highlight = {
+        "less": (
+            f"Padres hitters chased less after {label}",
+            f"Fewer swings at pitches outside the zone since {label}",
+            "chasing less",
+        ),
+        "more": (
+            f"Padres hitters chased more after {label}",
+            f"More swings at pitches outside the zone since {label}",
+            "chasing more",
+        ),
+        "same": (
+            f"Padres hitters chased about as often after {label}",
+            f"About the same share of swings outside the zone since {label}",
+            "holding steady",
+        ),
+    }[verdict]
+    story = ChaseStory(
+        season=season,
+        titles=Titles(
+            weekly=weekly_title,
+            zone=f"The largest shift is on pitches {_REGIONS[big][1]} the zone",
+        ),
+        startDate=split,
+        through=last,
+        totals=pad_tot,
+        note=(
+            f"League-wide, the rate went from {lg_tot.before.rate} to {lg_tot.after.rate} "
+            "over the same dates."
+        ),
+        title=title,
+        metric="Chase rate",
+        unit="%",
+        headline=Headline(
+            julyStart=pad_tot.before.rate, final=pad_tot.after.rate, startLabel=label
+        ),
+        annotations=Annotations(
+            highlight=highlight,
+            startNote=f"the rate before {label}",
+            scopeStruck="ever",
+            scopeNote="nothing before 2015 is claimed",
+        ),
+        window=Window(source="Baseball Savant (Statcast)", since=2015),
+        weekly=Weekly(
+            firstHalf=pad_rate[:_HALF_WEEKS],
+            secondHalf=pad_rate[_HALF_WEEKS:],
+            firstHalfPitches=pad_n[:_HALF_WEEKS],
+            secondHalfPitches=pad_n[_HALF_WEEKS:],
+            leagueFirstHalf=lg_rate[:_HALF_WEEKS],
+            leagueSecondHalf=lg_rate[_HALF_WEEKS:],
+            weekStarts=[str(opener + timedelta(days=7 * w)) for w in range(2 * _HALF_WEEKS)],
+        ),
+        regions=regions,
+        splitReason=(
+            f"The split is the halfway point of the schedule: the first {_HALF_WEEKS} weeks "
+            f"from opening day against the last {_HALF_WEEKS}. A calendar rule, not a date "
+            "picked after the numbers moved."
+        ),
+        gloss=explain("chase_pct") or "",
+        league=lg_tot,
+        noise=Noise(z=z, verdict=verdict),
+        filter=proof,
+    )
+    _gate(story)
+    return story
+
+
+def _gate(story: ChaseStory) -> None:
+    facts = story.model_dump(mode="json")
+    framing = f"this season {story.season}"
+    texts = [
+        story.title,
+        story.titles.weekly,
+        story.titles.zone,
+        story.note,
+        story.gloss,
+        story.splitReason,
+        story.annotations.highlight,
+        story.annotations.startNote,
+        story.annotations.scopeNote,
+    ]
+    for text in texts:
+        if bad := digit_audit(text, facts):
+            raise ExportError(f"digit audit failed on {bad} in {text!r}")
+        if violations := check_scope_upgrade(framing, text):
+            raise ExportError("; ".join(violations))
+
+
+def export_chase(conn: duckdb.DuckDBPyConnection, season: int, out_dir: Path) -> Path:
+    """Write ``<out_dir>/chase-<season>.json`` after the filter proof and gates pass."""
+    story = build_story(conn, season)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    path = out_dir / f"chase-{season}.json"
+    path.write_text(story.model_dump_json(indent=1, exclude_none=True), encoding="utf-8")
+    return path

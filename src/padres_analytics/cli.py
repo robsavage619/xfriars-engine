@@ -2419,6 +2419,29 @@ def serve(
     subprocess.run(cmd, check=False)
 
 
+@app.command("export-chase")
+def export_chase_cmd(
+    season: int = typer.Option(None, "--season", help="Season to export (default: current)."),
+    out: Path = typer.Option(Path("data/site"), "--out", help="Directory for chase-<season>.json."),
+) -> None:
+    """Export the chase-rate story record for the public site.
+
+    Refuses, and says why, if the Padres batter filter cannot be proven.
+    """
+    configure_logging()
+    from padres_analytics.export import ExportError
+    from padres_analytics.export.chase import export_chase
+    from padres_analytics.storage.db import connect
+
+    with connect(read_only=True) as conn:
+        try:
+            path = export_chase(conn, season or _default_season(), out)
+        except ExportError as exc:
+            typer.echo(f"export refused: {exc}", err=True)
+            raise typer.Exit(code=1) from exc
+    typer.echo(f"wrote {path}")
+
+
 @app.command()
 def coverage(
     capability: str = typer.Option(

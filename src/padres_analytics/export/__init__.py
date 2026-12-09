@@ -272,7 +272,15 @@ def check_dir(directory: Path) -> int:
 
             check_cutting_room(raw)
             continue
-        record = validate_record(raw, f.name)
+        if raw.get("kind") == "chase":
+            from padres_analytics.export.chase import ChaseStory
+
+            try:
+                record = ChaseStory.model_validate(raw)
+            except ValidationError as exc:
+                raise _fail_fields(exc, f.name) from exc
+        else:
+            record = validate_record(raw, f.name)
         if record.card and not (directory / record.card.file).is_file():
             raise ExportError(f"{f.name}: card file {record.card.file} missing")
     return len(files)

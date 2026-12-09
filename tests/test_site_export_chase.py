@@ -1,0 +1,55 @@
+"""The chase export refuses what it cannot prove and checks its own arithmetic."""
+
+from __future__ import annotations
+
+import duckdb
+import pytest
+
+from padres_analytics.export import ExportError
+from padres_analytics.export.chase import Rate, _z, build_story
+
+
+def _team_table(conn: duckdb.DuckDBPyConnection) -> None:
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS player_season_batting"
+        " (player_id INTEGER, season INTEGER, team_id INTEGER)"
+    )
+
+
+def test_refuses_with_no_padres_games(padres_db: duckdb.DuckDBPyConnection) -> None:
+    _team_table(padres_db)
+    with pytest.raises(ExportError, match="cannot prove the Padres filter"):
+        build_story(padres_db, 2026)
+
+
+def test_refuses_when_leadoff_is_on_the_wrong_side(
+    padres_db: duckdb.DuckDBPyConnection,
+) -> None:
+    _team_table(padres_db)
+    padres_db.execute(
+        "INSERT INTO game_schedule (game_pk, season, game_date, game_type, home_team_id,"
+        " away_team_id) VALUES (1, 2026, '2026-04-01', 'R', 135, 137)"
+    )
+    # Leadoff batter 7 is a Padres hitter, yet Padres are the home team.
+    padres_db.execute(
+        "INSERT INTO player_season_batting (player_id, season, team_id) VALUES (7, 2026, 135)"
+    )
+    padres_db.execute(
+        "INSERT INTO statcast_batter_pitches (batter_id, season, game_type, game_date, game_pk,"
+        " at_bat_number, pitch_number) VALUES (7, 2026, 'R', '2026-04-01', 1, 1, 1)"
+    )
+    with pytest.raises(ExportError, match="wrong side"):
+        build_story(padres_db, 2026)
+
+
+def test_rate_must_match_counts() -> None:
+    assert Rate(outside=200, swings=60, rate=30.0).rate == 30.0
+    with pytest.raises(ValueError, match="rate must equal"):
+        Rate(outside=200, swings=60, rate=31.0)
+
+
+def test_z_sign_follows_direction() -> None:
+    assert (
+        _z(Rate(outside=1000, swings=350, rate=35.0), Rate(outside=1000, swings=300, rate=30.0))
+        < -1.96
+    )
