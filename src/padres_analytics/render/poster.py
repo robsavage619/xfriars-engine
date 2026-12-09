@@ -184,7 +184,8 @@ def _from_percentiles(dataset: ChartDataset) -> dict[str, Any]:
             spec["takeaway"] = dataset.headline or ""
         elif "tools_shown" in f and dataset.framing:
             spec["takeaway"] = dataset.framing
-            spec["note"] = "best mark"
+            if "top 10%" in dataset.framing:
+                spec["note"] = "top 10%"
         else:
             spec["takeaway"] = f"Best mark: {f.get('best_metric', best[name_idx])}"
     return spec

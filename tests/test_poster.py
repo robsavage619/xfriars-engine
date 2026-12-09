@@ -206,7 +206,7 @@ def test_a_card_with_audited_counts_uses_the_detector_takeaway_and_a_pen_note() 
     )
     spec = poster_spec(ds, "slider")
     assert spec["takeaway"] == "2 of 3 tools in MLB's top 10%"
-    assert spec["note"] == "best mark"
+    assert spec["note"] == "top 10%"
 
 
 def test_a_card_without_audited_counts_keeps_the_plain_label_and_no_note() -> None:
