@@ -19,6 +19,8 @@ import pytest
 from padres_analytics.app import prompts
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     import duckdb
 
 
@@ -237,3 +239,43 @@ def test_hypothesis_prompt_points_at_the_explored_ledger(
     spec = prompts.hypothesis_prompt(padres_db, date(2026, 6, 20))
     assert "explored" in _flat(spec.prompt), "re-proposing dead metrics wastes the slot"
     assert "do not evaluate" in _flat(spec.prompt), "the scanner judges, not the proposer"
+
+
+# ── Fan context (private/TASTE.md) ────────────────────────────────────────────
+
+
+def test_fan_context_reaches_the_prompt_as_judgment_not_numbers(
+    padres_db: duckdb.DuckDBPyConnection,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Lore carries real figures, so the block must fence them off from the dossier."""
+    taste = tmp_path / "TASTE.md"
+    taste.write_text("Every closer sits in Hoffman's chair.\n\n## Sourcing\nwikipedia\n")
+    monkeypatch.setattr(prompts, "_PRIVATE_TASTE", taste)
+    cid = _candidate(padres_db)
+
+    spec = prompts.draft_prompt(padres_db, cid)
+
+    assert "Hoffman's chair" in spec.prompt
+    assert "every number in this block is off limits" in _flat(spec.prompt)
+    assert "wikipedia" not in spec.prompt, "sourcing notes are for Rob, not the writer"
+    assert spec.prompt.index("FAN CONTEXT") < spec.prompt.index("VOICE\n")
+
+
+def test_missing_fan_context_leaves_the_prompt_intact(
+    padres_db: duckdb.DuckDBPyConnection,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A public clone has no private/TASTE.md; it gets a warning, not a crash."""
+    monkeypatch.setattr(prompts, "_PRIVATE_TASTE", tmp_path / "absent.md")
+    cid = _candidate(padres_db)
+
+    with caplog.at_level("WARNING"):
+        spec = prompts.draft_prompt(padres_db, cid)
+
+    assert "FAN CONTEXT" not in spec.prompt
+    assert "56.3" in spec.prompt
+    assert "TASTE.md not found" in caplog.text

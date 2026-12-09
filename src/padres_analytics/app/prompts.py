@@ -25,6 +25,7 @@ import json
 import logging
 from dataclasses import dataclass
 from datetime import date
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
@@ -33,6 +34,9 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 MODEL_TAG = "claude-studio-handoff"
+
+# Editorial judgment, so it lives in the closed brain like the metric registry.
+_PRIVATE_TASTE = Path(__file__).resolve().parents[3] / "private" / "TASTE.md"
 
 # ── Shared blocks ─────────────────────────────────────────────────────────────
 
@@ -68,6 +72,35 @@ Banned — any one of these means a rewrite:
 
 Read it aloud before you commit. If it sounds like a brand account, rewrite it. If
 it sounds like a knowledgeable fan on baseball Twitter, ship it."""
+
+
+def _taste_block() -> str:
+    """Fan-context block from private/TASTE.md, or empty when the file is absent.
+
+    Read per call so an edit to the lore map reaches the next prompt. The file
+    carries real numbers as context, so the block repeats the dossier-only rule:
+    the digit audit would reject a borrowed figure anyway, and saying so up front
+    saves the writer a wasted draft.
+    """
+    try:
+        taste = _PRIVATE_TASTE.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        logger.warning("private/TASTE.md not found; prompts carry no fan context.")
+        return ""
+    taste = taste.split("\n## Sourcing", 1)[0].strip()
+    return f"""\
+FAN CONTEXT — judgment only, never a source of numbers
+What a Padres fan already carries: the people, wounds, rival and open questions a
+finding has to attach to before anyone cares. Use it to decide whether this is
+worth posting and what to lead with. Every number in this block is off limits. It
+is not part of the dossier, and the digit audit rejects a post that borrows one.
+If the best angle needs a figure the dossier lacks, say which comparison is
+missing rather than writing the number.
+
+{taste}
+
+"""
+
 
 _COVERAGE = """\
 COVERAGE WINDOWS — these bound every superlative you write
@@ -231,7 +264,7 @@ facts_json (verbatim — every digit you write must appear here):
 
 {_COVERAGE}
 
-{_VOICE}
+{_taste_block()}{_VOICE}
 
 OUTPUT CONTRACT
 Return exactly this JSON shape:
@@ -338,7 +371,7 @@ already run. Your job is the reasoning they cannot do.{candidate_block}
 
 {_COVERAGE}
 
-{_VOICE}
+{_taste_block()}{_VOICE}
 
 OUTPUT CONTRACT
 If the lead survives, return exactly:
@@ -399,7 +432,7 @@ THE PACKET
 Note the "not_checked" field. It lists what the engine did not verify. A referee
 can only catch what the packet exposes; treat that list as where to look hardest.
 
-THE FIVE LENSES — judge each independently
+{_taste_block()}THE FIVE LENSES — judge each independently
 - statistician: sample size, endpoints, denominator, multiplicity, whether a
   conjunction is really independent.
   Failure modes: arbitrary_endpoint, cherry_picked_window, wrong_denominator,
@@ -410,7 +443,8 @@ THE FIVE LENSES — judge each independently
 - coverage: does the claim stay inside the data's window and population?
   Failure modes: scope_overreach, stale_source, coverage_mismatch,
   padres_only_as_league
-- editor: is it worth a reader's attention, or true-but-empty?
+- editor: is it worth a reader's attention, or true-but-empty? Where FAN CONTEXT
+  is given above, judge against it.
   Failure modes: trivial, tautological, filter_artifact
 - voice: does it read as a knowledgeable fan, or as a bot?
   Failure modes: voice_tell, register_mismatch, jargon_ungloss
