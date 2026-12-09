@@ -338,9 +338,12 @@ html, body { width: 540px; height: 675px; overflow: hidden; background: {{ paper
   if (P.pct) {
     const ft0 = document.querySelector(".footer"), bnd0 = document.querySelector(".band");
     const n = P.ticker.length, top0 = bnd0.offsetTop + bnd0.offsetHeight + 14;
-    if (n >= 9) P.gloss = [];   // ten rows leave no room for glosses and still keep their rings
-    const glossH = P.gloss.length ? P.gloss.length * 17 + 10 : 0;
-    const rowH = Math.max(22, Math.min(40, Math.floor((ft0.offsetTop - top0 - 16 - glossH - (glossH ? 8 : 12)) / n)));
+    // Rings win over glosses: the glosses stay only while the rows keep a ring the numerals can fill.
+    const rowFor = g => Math.floor((ft0.offsetTop - top0 - 16 - g - (g ? 8 : 12)) / n);
+    const gh = () => (P.gloss.length ? P.gloss.length * 17 + 10 : 0);
+    if (P.gloss.length && rowFor(gh()) < 32) P.gloss = [];
+    const glossH = gh();
+    const rowH = Math.max(22, Math.min(40, rowFor(glossH)));
     const d = Math.min(32, rowH - 4);
     const head = el("div", "pbar head");
     head.append(el("span", "pl", "Higher is better"));
