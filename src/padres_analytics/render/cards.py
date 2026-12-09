@@ -19,6 +19,7 @@ from padres_analytics.detect.candidates import (
     StoryCard,
     TablePayload,
 )
+from padres_analytics.render.poster import poster_spec
 from padres_analytics.render.select import IMPLEMENTED_CARDS, select_card
 from padres_analytics.render.tokens import (
     BARLOW_BOLD_TTF,
@@ -339,6 +340,12 @@ _CARD_TEMPLATES: dict[str, str] = {
     "poster": "card_poster.html.j2",
 }
 
+# Number-and-name cards share one poster layout, fed by render/poster.py.
+# Bottom edge of the poster photo: "torn", "halftone", "pinstripe" or "slash".
+POSTER_EDGE = "torn2"
+
+_POSTER_CARDS = frozenset({"poster", "hero", "bar", "slider", "conjunction"})
+
 # Spatial (event-level) cards — each carries the rigor harness. Grows per phase.
 _SPATIAL_TEMPLATES: dict[str, str] = {
     "spray": "card_spray.html.j2",
@@ -355,6 +362,14 @@ _SPATIAL_TEMPLATES: dict[str, str] = {
 
 
 _PLAYER_ID_KEYS = ("padre_player_id", "player_id", "subject_id")
+
+
+def _padres_logo() -> str | None:
+    """Absolute path of the Padres logo, the poster's stand-in when there is no headshot."""
+    from padres_analytics.render.mlb_assets import team_logo_path
+
+    path = team_logo_path("SDP")
+    return str(path) if path else None
 
 
 def _resolve_headshot(dataset: ChartDataset) -> str | None:
@@ -416,8 +431,16 @@ def _render_dataset(
     if hero is not None and photo and not hero.get("photo"):
         hero["photo"] = photo
 
-    template = _JINJA_ENV.get_template(_CARD_TEMPLATES[chosen])
+    template = _JINJA_ENV.get_template(
+        _CARD_TEMPLATES["poster"] if chosen in _POSTER_CARDS else _CARD_TEMPLATES[chosen]
+    )
+    poster = (
+        json.dumps(poster_spec(dataset, chosen), default=str) if chosen in _POSTER_CARDS else "null"
+    )
     html = template.render(
+        poster=poster,
+        edge=POSTER_EDGE,
+        team_logo=_padres_logo() if chosen in _POSTER_CARDS else None,
         title=dataset.title,
         subtitle=dataset.subtitle,
         as_of=str(dataset.as_of),
@@ -425,7 +448,6 @@ def _render_dataset(
         hero=hero,
         photo=photo,
         framing=dataset.framing,
-        takeaway=str(dataset.facts.get("takeaway", "")),
         population_label=dataset.population_label,
         n=dataset.n,
         dataset=json.dumps(dataset.model_dump(mode="json"), default=str),
