@@ -277,7 +277,7 @@ class MilestoneWatchDetector:
             ordinal_rank = _ordinal(target_rank)
             dataset = ChartDataset(
                 title=name.upper(),
-                subtitle=f"Career WAR as a Padre · through {as_of}",
+                subtitle="Career WAR as a Padre",
                 as_of=as_of,
                 columns=[
                     Column(key="gap", label="WAR to next rank", role="measure", unit="WAR"),
@@ -287,6 +287,15 @@ class MilestoneWatchDetector:
                     "value": f"{gap}",
                     "label": f"WAR from {ordinal_rank} all-time",
                     "context": f"{career_war} WAR · passing {target_name} ({target_war})",
+                    "scale": {
+                        "kind": "ladder",
+                        "caption": "Padres career WAR leaders",
+                        "line": None,
+                        "rows": [
+                            {"name": n, "value": float(w), "shown": f"{w}", "me": i == rank_0}
+                            for i, (_id, n, w, _f, _l) in enumerate(leaderboard[: rank_0 + 1])
+                        ],
+                    },
                 },
                 framing=headline,
                 source="Baseball Reference",

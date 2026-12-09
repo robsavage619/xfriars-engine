@@ -2,6 +2,8 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<script src="file://{{ d3_js }}"></script>
+<script src="file://{{ baseball_js }}"></script>
 <style>
 @font-face {
   font-family: "Big Shoulders Display";
@@ -15,179 +17,214 @@
 }
 
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
-
-html, body {
-  width: 540px;
-  height: 675px;
-  overflow: hidden;
-  background: {{ paper }};
-}
-
+html, body { width: 540px; height: 675px; overflow: hidden; background: {{ paper }}; }
 .card {
-  width: 540px;
-  height: 675px;
-  display: flex;
-  flex-direction: column;
-  background: {{ paper }};
-  font-family: "Space Grotesk", sans-serif;
-  color: {{ ink }};
+  width: 540px; height: 675px; display: flex; flex-direction: column;
+  background: {{ paper }}; font-family: "Space Grotesk", sans-serif; color: {{ ink }};
 }
 .top-rule { height: 4px; background: {{ brown }}; flex-shrink: 0; }
 
-/* ── Header ─────────────────────────────────────────────────────────── */
 .header {
-  padding: 26px 34px 0;
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  flex-shrink: 0;
+  padding: 22px 30px 16px; border-bottom: 1px solid {{ hairline }};
+  display: flex; align-items: flex-start; justify-content: space-between; flex-shrink: 0;
 }
-.kicker {
-  font-weight: 600;
-  font-size: 13px;
-  color: {{ brown_dim }};
-  letter-spacing: 0.26em;
-  text-transform: uppercase;
-}
-.header-right { display: flex; flex-direction: column; align-items: flex-end; gap: 5px; }
-.logo-img { height: 24px; width: auto; }
-.as-of {
-  font-size: 11px;
-  color: {{ text_muted }};
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  font-variant-numeric: tabular-nums;
-}
-
-/* ── Body ───────────────────────────────────────────────────────────── */
-.body {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  padding: 0 40px;
-  text-align: center;
-}
+.header-left { display: flex; align-items: center; gap: 16px; min-width: 0; flex: 1; }
+.header-left > div:not(.headshot) { min-width: 0; flex: 1; }
 .headshot {
-  position: relative; width: 136px; height: 136px; border-radius: 50%; overflow: hidden;
-  border: 1px solid rgba(28, 23, 20, 0.18); background: {{ paper_panel }}; flex-shrink: 0; margin-bottom: 20px;
+  position: relative; width: 88px; height: 88px; border-radius: 50%; overflow: hidden;
+  border: 1px solid rgba(28, 23, 20, 0.18); background: {{ paper_panel }}; flex-shrink: 0;
 }
 .headshot::before {
   content: ""; position: absolute; inset: -12%;
   background: var(--photo) center top / cover; filter: blur(6px);
 }
 .headshot img { position: relative; display: block; width: 80%; margin: 0 auto; }
+.kicker {
+  font-weight: 600; font-size: 12px; color: {{ brown_dim }};
+  letter-spacing: 0.26em; text-transform: uppercase; margin-bottom: 6px;
+}
 .title {
-  font-family: "Big Shoulders Display", sans-serif;
-  font-weight: 800;
-  font-size: 42px;
-  line-height: 0.96;
-  color: {{ ink }};
-  letter-spacing: 0.01em;
-  text-transform: uppercase;
+  font-family: "Big Shoulders Display", sans-serif; font-weight: 800; font-size: 42px;
+  line-height: 0.94; color: {{ ink }}; letter-spacing: 0.01em; text-transform: uppercase;
 }
 .subtitle {
-  font-size: 13px;
-  color: {{ text_muted }};
-  margin-top: 8px;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
+  font-size: 12px; color: {{ text_muted }}; margin-top: 6px;
+  letter-spacing: 0.14em; text-transform: uppercase;
 }
-.hero-value {
-  font-family: "Big Shoulders Display", sans-serif;
-  font-weight: 900;
-  font-size: 176px;
-  line-height: 0.84;
-  color: {{ ink }};
-  letter-spacing: -0.01em;
-  margin: 22px 0 0;
-  font-variant-numeric: tabular-nums;
+.header-right {
+  display: flex; flex-direction: column; align-items: flex-end; gap: 5px;
+  flex-shrink: 0; margin-left: 16px;
 }
-.accent-rule { width: 44px; height: 4px; background: {{ gold }}; margin: 16px 0 14px; }
-.hero-label {
-  font-weight: 600;
-  font-size: 15px;
-  color: {{ ink_soft }};
-  letter-spacing: 0.2em;
-  text-transform: uppercase;
-}
-.hero-context {
-  font-size: 15px;
-  color: {{ text_muted }};
-  margin-top: 6px;
-  letter-spacing: 0.02em;
-}
-.framing {
-  margin-top: 24px;
-  padding: 9px 20px;
-  border: 1px solid rgba(28, 23, 20, 0.18);
-  font-weight: 600;
-  font-size: 14px;
-  color: {{ ink_soft }};
-  letter-spacing: 0.03em;
+.logo-img { height: 24px; width: auto; }
+.as-of {
+  font-size: 11px; color: {{ text_muted }}; letter-spacing: 0.08em;
+  text-transform: uppercase; font-variant-numeric: tabular-nums;
 }
 
-/* ── Footer ──────────────────────────────────────────────────────────── */
+/* The number and what it means, read together. */
+.hero {
+  display: flex; align-items: center; gap: 22px; padding: 18px 30px 6px; flex-shrink: 0;
+}
+.hero-value {
+  font-family: "Big Shoulders Display", sans-serif; font-weight: 900; font-size: 112px;
+  line-height: 0.82; color: {{ ink }}; letter-spacing: -0.01em; white-space: nowrap;
+  font-variant-numeric: tabular-nums; border-left: 5px solid {{ gold }}; padding-left: 16px;
+}
+.hero-words { min-width: 0; }
+.hero-label { font-weight: 700; font-size: 20px; line-height: 1.2; color: {{ ink }}; text-wrap: balance; }
+.hero-context {
+  font-size: 15px; line-height: 1.3; color: {{ ink_soft }}; margin-top: 6px; text-wrap: balance;
+}
+
+.chart-area { flex: 1; overflow: hidden; position: relative; }
+.solo .hero {
+  flex: 1; flex-direction: column; justify-content: center; text-align: center; gap: 18px;
+}
+.solo .hero-value { font-size: 176px; border-left: 0; padding-left: 0; }
+.solo .hero-words { border-top: 4px solid {{ gold }}; padding-top: 16px; }
+.solo .hero-label { font-size: 22px; }
+.solo .chart-area { display: none; }
+
 .footer {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 16px 34px 24px;
-  border-top: 1px solid {{ hairline }};
-  flex-shrink: 0;
+  display: flex; justify-content: space-between; align-items: center; gap: 16px;
+  padding: 12px 30px 18px; border-top: 1px solid {{ hairline }}; flex-shrink: 0;
 }
-.source {
-  font-size: 11px;
-  color: {{ text_muted }};
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-}
-.handle {
-  font-size: 16px;
-  font-weight: 700;
-  color: {{ brown }};
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-}
-.tagline {
-  font-size: 10px;
-  color: {{ text_muted }};
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-}
+.source { font-size: 10px; color: {{ text_muted }}; letter-spacing: 0.1em; text-transform: uppercase; flex: 1 1 auto; min-width: 0; }
+.tagline { font-size: 10px; color: {{ text_muted }}; letter-spacing: 0.14em; text-transform: uppercase; flex: 0 0 auto; white-space: nowrap; }
 </style>
 </head>
 <body>
-<div class="card">
+<div class="card{% if not (hero and hero.scale) %} solo{% endif %}">
   <div class="top-rule"></div>
-
   <div class="header">
-    <div class="kicker">San Diego Padres</div>
+    <div class="header-left">
+      {% if hero and hero.photo %}<div class="headshot" style="--photo: url('file://{{ hero.photo }}')"><img src="file://{{ hero.photo }}" alt=""></div>{% endif %}
+      <div>
+        <div class="kicker">San Diego Padres</div>
+        <div class="title">{{ title }}</div>
+        {% if subtitle %}<div class="subtitle">{{ subtitle }}</div>{% endif %}
+      </div>
+    </div>
     <div class="header-right">
       <img class="logo-img" src="file://{{ xfriars_logo }}" alt="xFriars">
       <div class="as-of">{{ as_of }}</div>
     </div>
   </div>
 
-  <div class="body">
-    {% if hero and hero.photo %}<div class="headshot" style="--photo: url('file://{{ hero.photo }}')"><img src="file://{{ hero.photo }}" alt=""></div>{% endif %}
-    <div class="title">{{ title }}</div>
-    {% if subtitle %}<div class="subtitle">{{ subtitle }}</div>{% endif %}
-    {% if hero %}
-      <div class="hero-value">{{ hero.value }}</div>
-      <div class="accent-rule"></div>
+  {% if hero %}
+  <div class="hero">
+    <div class="hero-value">{{ hero.value }}</div>
+    <div class="hero-words">
       {% if hero.label %}<div class="hero-label">{{ hero.label }}</div>{% endif %}
       {% if hero.context %}<div class="hero-context">{{ hero.context }}</div>{% endif %}
-    {% endif %}
-    {% if framing %}<div class="framing">{{ framing }}</div>{% endif %}
+    </div>
   </div>
+  {% endif %}
+
+  <div class="chart-area" id="chart-area"></div>
 
   <div class="footer">
     <span class="source">Source: {{ source }}{% if hero and hero.photo %} · Headshot: MLB{% endif %}</span>
     <span class="tagline"><span style="color:{{ brown_dim }};font-weight:600">@xFriars</span></span>
   </div>
-
 </div>
+
+<div id="chart-ready" style="display:none"></div>
+
+<script>
+(function() {
+  // Keep header lines and the big number on one line each, shrinking before wrapping.
+  document.fonts.ready.then(() => {
+    [[".kicker", 10], [".title", 28], [".subtitle", 10], [".hero-value", 64]].forEach(([sel, floor]) => {
+      const el = document.querySelector(sel);
+      if (!el) return;
+      el.style.whiteSpace = "nowrap";
+      let size = parseFloat(getComputedStyle(el).fontSize);
+      const most = document.querySelector(".solo") ? 470 : 260;
+      const room = () => sel === ".hero-value" ? el.scrollWidth > most : el.scrollWidth > el.clientWidth;
+      while (room() && size > floor) el.style.fontSize = --size + "px";
+      if (room() && sel !== ".hero-value") el.style.whiteSpace = "normal";
+    });
+  });
+
+  const HERO = {{ (hero or {}) | tojson }};
+  const scale = HERO.scale;
+  const ready = () => { document.getElementById("chart-ready").style.display = "block"; };
+  if (!scale) { ready(); return; }
+
+  const MARKS = { paper: "{{ paper }}", brown: "{{ brown }}", ink: "{{ ink }}", red: "{{ hot }}" };
+  const container = document.getElementById("chart-area");
+  const W = container.offsetWidth || 540;
+  const H = container.offsetHeight || 300;
+  const PAD = 30;
+  const svg = d3.select("#chart-area").append("svg").attr("width", W).attr("height", H);
+  const add = (tag, attrs) => {
+    const el = svg.append(tag);
+    for (const k in attrs) el.attr(k, attrs[k]);
+    return el;
+  };
+  const text = (x, y, str, size, extra) => add("text", Object.assign(
+    { x, y, "font-size": size, fill: MARKS.ink, "font-family": "Space Grotesk, sans-serif" },
+    extra)).text(str);
+  const quiet = { fill: "{{ ink_soft }}" };
+
+  if (scale.kind === "ladder") {
+    // The club the player is chasing, ranked, with the line he has to reach.
+    const rows = scale.rows;
+    const TOP = 40, NAME_W = 176, VALUE_W = 62;
+    const rowH = Math.min(46, (H - TOP - 16) / rows.length);
+    const hi = d3.max(rows, d => d.value) * 1.02;
+    const x = d3.scaleLinear().domain([0, hi]).range([PAD + NAME_W, W - PAD - VALUE_W]);
+    text(PAD, 22, scale.caption, 14, quiet);
+    if (scale.line != null) {
+      add("line", { x1: x(scale.line), x2: x(scale.line), y1: TOP - 6, y2: TOP + rows.length * rowH,
+                    stroke: "{{ brown }}", "stroke-width": 1.5, "stroke-dasharray": "3 3" });
+    }
+    rows.forEach((d, i) => {
+      const cy = TOP + i * rowH + rowH / 2;
+      const me = !!d.me;
+      text(PAD, cy + 6, d.name, me ? 17 : 16,
+           { "font-weight": me ? 700 : 400, fill: me ? MARKS.ink : "{{ ink_soft }}" });
+      add("rect", { class: "mark", x: x(0), y: cy - (me ? 7 : 4), width: x(d.value) - x(0),
+                    height: me ? 14 : 8, rx: me ? 7 : 4, fill: me ? "{{ gold }}" : "rgba(28,23,20,0.22)" });
+      if (me) Baseball.ball(svg.node(), x(d.value), cy, Math.min(12, rowH * 0.36), MARKS);
+      text(W - PAD, cy + 6, d.shown, me ? 17 : 16,
+           { "text-anchor": "end", "font-weight": me ? 700 : 400, "font-variant-numeric": "tabular-nums" });
+    });
+  } else if (scale.kind === "tally") {
+    // One mark per game or at-bat, so the length of the run is something you see.
+    const n = scale.filled + scale.empty;
+    const per = Math.min(10, Math.max(5, Math.ceil(Math.sqrt(n * 2.2))));
+    const lines = Math.ceil(n / per);
+    const gap = Math.min(44, (W - 2 * PAD) / per, (H - 70) / lines);
+    const r = gap * 0.36;
+    const left = (W - per * gap) / 2 + gap / 2;
+    const top = Math.max(30, (H - 40 - lines * gap) / 2) + gap / 2;
+    for (let i = 0; i < n; i++) {
+      const cx = left + (i % per) * gap, cy = top + Math.floor(i / per) * gap;
+      if (i < scale.filled) Baseball.ball(svg.node(), cx, cy, r, MARKS);
+      else Baseball.ring(svg.node(), cx, cy, Object.assign({ r }, MARKS));
+    }
+    text(W / 2, top + lines * gap + 6, scale.caption, 14, Object.assign({ "text-anchor": "middle" }, quiet));
+  } else if (scale.kind === "percentile") {
+    // Savant's ramp, so the colour says how far from the league middle he sits.
+    const savant = d3.scaleLinear().domain([0, 50, 100])
+      .range(["#3b6bb5", "#8c8c8c", "#d22d49"]).clamp(true);
+    const x = d3.scaleLinear().domain([0, 100]).range([PAD + 10, W - PAD - 10]);
+    const cy = H / 2 - 10, BAR = 18;
+    text(x(0), cy - 44, "worse", 13, quiet);
+    text(x(100), cy - 44, "better", 13, Object.assign({ "text-anchor": "end" }, quiet));
+    add("rect", { class: "mark", x: x(0), y: cy - BAR / 2, width: x(100) - x(0), height: BAR,
+                  rx: BAR / 2, fill: "rgba(28,23,20,0.07)" });
+    add("rect", { class: "mark", x: x(0), y: cy - BAR / 2, width: Math.max(BAR, x(scale.at) - x(0)),
+                  height: BAR, rx: BAR / 2, fill: savant(scale.at) });
+    add("line", { x1: x(50), x2: x(50), y1: cy - 26, y2: cy + 26, stroke: "{{ brown }}", "stroke-width": 1.5 });
+    Baseball.ball(svg.node(), Math.max(x(0) + 14, x(scale.at)), cy, 14, MARKS);
+    [[0, "0"], [50, "50 = league middle"], [100, "100"]].forEach(([v, label]) =>
+      text(x(v), cy + 50, label, 13, Object.assign({ "text-anchor": v === 0 ? "start" : v === 100 ? "end" : "middle" }, quiet)));
+  }
+  ready();
+})();
+</script>
 </body>
 </html>

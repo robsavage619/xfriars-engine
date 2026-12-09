@@ -339,6 +339,21 @@ class MilestoneClubDetector:
                     "value": str(gap),
                     "label": f"{abbr} from {milestone}",
                     "context": f"{total} now · would be {club_line.replace('the ', '')}",
+                    "scale": {
+                        "kind": "ladder",
+                        "caption": f"Padres with {milestone}+ career {noun}s, and {pname}",
+                        "line": milestone,
+                        "rows": [
+                            {
+                                "name": fmt_name(n),
+                                "value": int(t),
+                                "shown": str(int(t)),
+                                "me": p == pid,
+                            }
+                            for p, n, t, _ in board
+                            if t >= milestone or p == pid
+                        ],
+                    },
                 },
                 framing=headline,
                 source="MLB Stats API",
@@ -461,6 +476,12 @@ class HitStreakDetector:
                 "value": str(best_streak),
                 "label": "Game hit streak",
                 "context": "Active — and counting",
+                "scale": {
+                    "kind": "tally",
+                    "filled": best_streak,
+                    "empty": 0,
+                    "caption": "One ball per game with a hit",
+                },
             },
             framing=headline,
             source="MLB Stats API",

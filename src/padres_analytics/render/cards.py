@@ -431,7 +431,7 @@ def _render_dataset(
     )
 
     # ponytail: only the redesigned cards are gated; add each as it is redrawn.
-    check = LAYOUT_CHECK if chosen == "slider" else None
+    check = LAYOUT_CHECK if chosen in {"slider", "hero"} else None
     _html_to_png(html, out_path, CARD_VIEWPORT_W, CARD_VIEWPORT_H, check)
     return chosen
 
