@@ -369,17 +369,23 @@ class PitchMixChangeDetector:
             for t in g.counts
             if sum(x.counts.get(t, 0) for x in window) / grand >= MIX_MIN_SHARE
         }
-        best: tuple[float, str, list[float], list[float]] | None = None
+
+        # Shares shown are pooled (pitches of a type over all pitches in the window), which is what
+        # "X% of the time over his last N outings" means; the p-value tests per-outing shares.
+        def pooled(gs: list[_Game], t: str) -> float:
+            return 100.0 * sum(g.counts.get(t, 0) for g in gs) / sum(g.total for g in gs)
+
+        best: tuple[float, str] | None = None
         for t in sorted(types):
-            bs = [100.0 * g.counts.get(t, 0) / g.total for g in base]
-            rs = [100.0 * g.counts.get(t, 0) / g.total for g in recent]
-            d = sum(rs) / len(rs) - sum(bs) / len(bs)
+            d = pooled(recent, t) - pooled(base, t)
             if best is None or abs(d) > abs(best[0]):
-                best = (d, t, bs, rs)
+                best = (d, t)
         if best is None:
             return None
-        _, ptype, bs, rs = best
-        b_share, r_share = round(sum(bs) / len(bs), 1), round(sum(rs) / len(rs), 1)
+        _, ptype = best
+        bs = [100.0 * g.counts.get(ptype, 0) / g.total for g in base]
+        rs = [100.0 * g.counts.get(ptype, 0) / g.total for g in recent]
+        b_share, r_share = round(pooled(base, ptype), 1), round(pooled(recent, ptype), 1)
         delta = round(r_share - b_share, 1)
         p = min(1.0, permutation_p(bs, rs) * len(types))
         pn = PITCH_NAMES.get(ptype, ptype)

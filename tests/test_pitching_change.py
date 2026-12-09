@@ -266,3 +266,26 @@ def test_mix_gap_is_the_difference_of_the_shares_shown(conn) -> None:
     assert abs(round(f["recent_share_pct"] - f["baseline_share_pct"], 1)) == f["delta_points"]
     assert f"{f['recent_share_pct']:.1f}%" in facts_json["headline"]
     assert f"{f['baseline_share_pct']:.1f}%" in facts_json["headline"]
+
+
+def test_mix_shares_are_pooled_not_averaged_per_outing(conn) -> None:
+    _roster(conn, [2])
+    base = [{"FF": 30, "SL": 20, "CH": 10}] * 7
+    recent = [
+        {"FF": 10, "SL": 40, "CH": 10},
+        {"FF": 50, "SL": 10, "CH": 10},
+        {"FF": 50, "SL": 10, "CH": 10},
+    ]
+    _season(conn, 2, [95.0] * 10, base + recent)
+    games_by, names = pc._subjects(conn, 2026, AS_OF)
+
+    result = PitchMixChangeDetector._test(2, names[2], games_by[2], AS_OF)
+
+    assert result is not None
+    f = result[0].facts
+    ptype = str(f["pitch_type"])
+    last = games_by[2][-3:]
+    pooled = 100 * sum(g.counts.get(ptype, 0) for g in last) / sum(g.total for g in last)
+    outing_mean = sum(100 * g.counts.get(ptype, 0) / g.total for g in last) / 3
+    assert round(pooled, 1) != round(outing_mean, 1)
+    assert f["recent_share_pct"] == round(pooled, 1)
