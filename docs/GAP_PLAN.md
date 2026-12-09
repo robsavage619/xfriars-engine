@@ -80,14 +80,14 @@ counted as a push.
 | Laureano | .293 | up | .292 | not graded, no plate appearance after June 21 |
 
 Seven right and two wrong. Guessing that each hitter would move toward the
-league average of .317 (the article's own figure, not rechecked) would have had
-all nine, although France sat only .002 below it. The set does not show that
+league average would have had all nine, whether that average is the .317 the
+article printed or the .324 that pitch data gives through June 18. The set does not show that
 xwOBA beat that simple guess.
 
-The article also has errors to correct:
+The article had these errors, corrected on December 8:
 
 - Cronenworth was hitting .144, not .198.
-- Sheets was hitting .230, not ".290-something".
+- Sheets was hitting .225, not ".290-something".
 - Seven hitters had positive gaps, not six.
 - It compares Cronenworth's xwOBA with a batting average, and calls .270 a team
   figure when it is Machado's wOBA.
@@ -103,8 +103,8 @@ Sized as content needs it.
   still need a terminal.
 - The README says there is no manager data and no park adjustment. Both exist
   now.
-- The one rendered article dates from June 21, is stale and has the errors listed
-  under Phase 3. The first piece on a new site should be new.
+- The one rendered article dates from June 21, is stale and has been corrected
+  once (see Phase 3). The first piece on a new site should be new.
 - Moving article links to a custom domain is one setting here plus a re-render.
   It also means moving the portfolio site to that domain.
 
