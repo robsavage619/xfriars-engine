@@ -91,3 +91,11 @@ def test_bar_with_no_rank_flag_shows_no_ranks() -> None:
         "Preller (2014-2025)",
     ]
     assert all(r["rank"] == "" for r in spec["ticker"])
+
+
+def test_hero_rate_drops_the_leading_zero() -> None:
+    hero = {"value": "0.0251", "label": "xwOBA gap", "context": "Top 4% in MLB"}
+    base = {"columns": [Column(key="v", label="v", role="measure")], "rows": [[0.0251]]}
+    assert poster_spec(_ds(hero=hero, **base), "hero")["big"] == ".0251"
+    assert poster_spec(_ds(hero={**hero, "value": "-0.0251"}, **base), "hero")["big"] == "-.0251"
+    assert poster_spec(_ds(hero={**hero, "value": "6.7 ft"}, **base), "hero")["big"] == "6.7 ft"

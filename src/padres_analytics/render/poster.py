@@ -6,6 +6,7 @@ or facts and only reformatted (leading zero dropped on rates, ordinals spelled o
 
 from __future__ import annotations
 
+import re
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
@@ -92,7 +93,7 @@ def _from_hero(dataset: ChartDataset) -> dict[str, Any]:
     spec.update(
         kicker=dataset.subtitle or dataset.title,
         who=dataset.title,
-        big=str(hero.get("value", "")),
+        big=re.sub(r"^(-?)0\.(\d{2,})", r"\1.\2", str(hero.get("value", ""))),
         pill=hero.get("label"),
         takeaway=str(hero.get("context") or dataset.subtitle or ""),
         ticker=ticker,
@@ -130,9 +131,6 @@ def _from_bar(dataset: ChartDataset) -> dict[str, Any]:
     if top is not None:
         spec["who"] = str(top[name_idx])
         spec["big"] = _num(float(top[value_idx]), fmt)  # type: ignore[arg-type]
-        label = cols[value_idx].label
-        if len(label) <= 4:
-            spec["panel"] = {"n": label.upper(), "u": ""}
     return spec
 
 
@@ -155,14 +153,12 @@ def _from_percentiles(dataset: ChartDataset) -> dict[str, Any]:
     spec.update(kicker=dataset.subtitle or dataset.title, who=dataset.title)
     if best is not None:
         spec["big"] = _ordinal(int(best[pct_idx]))  # type: ignore[arg-type]
-        spec["pill"] = f"percentile · {best[name_idx]}"
+        spec["pill"] = "percentile"
         spec["takeaway"] = (
-            dataset.subtitle or ""
+            dataset.headline or ""
             if "n_metrics" in f
             else f"Best mark: {f.get('best_metric', best[name_idx])}"
         )
-        if len(str(best[name_idx])) <= 4:
-            spec["panel"] = {"n": str(best[name_idx]), "u": ""}
     return spec
 
 
