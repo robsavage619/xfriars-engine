@@ -43,6 +43,17 @@ def default_season(today: date) -> int:
     return today.year if (today.month, today.day) >= (3, 20) else today.year - 1
 
 
+def data_through(conn: duckdb.DuckDBPyConnection, season: int) -> date | None:
+    """The last game date stored for a season, for stamping cards with what they know."""
+    try:
+        row = conn.execute(
+            "SELECT MAX(game_date) FROM game_box WHERE year(game_date) = ?", [season]
+        ).fetchone()
+    except duckdb.Error:
+        return None
+    return row[0] if row else None
+
+
 # Analytical capabilities a claim can require. The gate is keyed on these.
 CAREER_BASELINE = "career-baseline"  # multi-season aggregate comparison
 SEASON_LUCK = "season-luck"  # wOBA vs xwOBA, season aggregate

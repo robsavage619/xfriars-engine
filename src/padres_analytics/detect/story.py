@@ -12,6 +12,7 @@ from datetime import date
 import duckdb
 
 from padres_analytics.detect.candidates import StoryBlock, StoryCard
+from padres_analytics.storage.coverage import data_through
 
 # Curated funk panels: (name LIKE, percentile column, metric label, tone, read).
 # The number is pulled live; the framing is the editorial choice.
@@ -50,12 +51,14 @@ def build_funk_story(
     Args:
         conn: Read connection to padres.db.
         season: Season year.
-        as_of: Card date; defaults to today.
+        as_of: Card date; defaults to the last stored game, else today.
 
     Returns:
         A validated ``StoryCard``, or ``None`` if the standings/percentile data
         needed for the hook isn't ingested.
     """
+    as_of = as_of or data_through(conn, season) or date.today()
+
     # Macro hook — Padres record + games back of the division leader.
     try:
         pad = conn.execute(
@@ -115,8 +118,8 @@ def build_funk_story(
     return StoryCard(
         title="Treading Water",
         kicker="San Diego Padres · State of the Lineup",
-        subtitle=f"{season} · through {as_of or date.today()}",
-        as_of=as_of or date.today(),
+        subtitle=f"{season} · through {as_of}",
+        as_of=as_of,
         hero={
             "value": f"{gb:.0f}",
             "label": "Games Back",

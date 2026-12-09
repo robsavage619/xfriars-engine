@@ -66,6 +66,22 @@ def test_funk_story_composes(padres_db: duckdb.DuckDBPyConnection) -> None:
     assert by_name["Fernando Tatis Jr."].percentile == 96
 
 
+def test_funk_story_says_through_the_last_stored_game(
+    padres_db: duckdb.DuckDBPyConnection,
+) -> None:
+    """A finished season's card is dated by its last game, not by the day it was built."""
+    _create_standings(padres_db)
+    _standings(padres_db, "Padres", 135, 91, 71, "10.0")
+    _standings(padres_db, "Dodgers", 119, 98, 64, "-")
+    _pctile(padres_db, 665487, "Tatis Jr., Fernando", hard_hit_percent=96.0)
+    padres_db.execute("INSERT INTO game_box (game_pk, game_date) VALUES (1, DATE '2026-09-27')")
+
+    card = build_funk_story(padres_db, 2026)
+    assert card is not None
+    assert card.as_of == date(2026, 9, 27)
+    assert card.subtitle == "2026 · through 2026-09-27"
+
+
 def test_funk_story_none_without_standings(padres_db: duckdb.DuckDBPyConnection) -> None:
     """No Padres standings row → no story."""
     assert build_funk_story(padres_db, 2026) is None
