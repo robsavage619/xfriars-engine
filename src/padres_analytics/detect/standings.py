@@ -20,6 +20,7 @@ from padres_analytics.detect.candidates import (
     StatCandidate,
     make_candidate_id,
 )
+from padres_analytics.detect.sql import ordinal
 
 if TYPE_CHECKING:
     import duckdb
@@ -178,4 +179,181 @@ class NlWestRaceDetector:
         ]
 
 
+# Every club's running record on every game date, then its rank by win percentage.
+# Equal fractions give equal doubles, so ties share a rank.
+_HISTORY_SQL = """
+WITH g AS (
+    SELECT game_date AS d, home_team_id AS t,
+           (home_score > away_score)::INT AS w, (home_score < away_score)::INT AS l
+    FROM game_schedule
+    WHERE season = ? AND game_type = 'R' AND status = 'F' AND home_score IS NOT NULL
+      AND home_team_id IN ({ids})
+    UNION ALL
+    SELECT game_date, away_team_id,
+           (away_score > home_score)::INT, (away_score < home_score)::INT
+    FROM game_schedule
+    WHERE season = ? AND game_type = 'R' AND status = 'F' AND home_score IS NOT NULL
+      AND away_team_id IN ({ids})
+), grid AS (
+    SELECT d, t FROM (SELECT DISTINCT d FROM g) CROSS JOIN (SELECT DISTINCT t FROM g)
+), daily AS (
+    SELECT grid.d, grid.t, COALESCE(SUM(g.w), 0)::INT AS w, COALESCE(SUM(g.l), 0)::INT AS l
+    FROM grid LEFT JOIN g ON g.d = grid.d AND g.t = grid.t GROUP BY 1, 2
+), cum AS (
+    SELECT d, t, SUM(w) OVER (PARTITION BY t ORDER BY d)::INT AS w,
+           SUM(l) OVER (PARTITION BY t ORDER BY d)::INT AS l
+    FROM daily
+)
+SELECT d, t, w, l, RANK() OVER (PARTITION BY d ORDER BY w / (w + l)::DOUBLE DESC) AS rk
+FROM cum WHERE w + l > 0 ORDER BY d, rk, t
+"""
+
+
+def _short(d: date) -> str:
+    return f"{d.strftime('%b')} {d.day}"
+
+
+class NlWestHistoryDetector:
+    """The Padres' rank in the NL West on every game date, for the standings board."""
+
+    name = "nl_west_history"
+
+    def run(self, conn: duckdb.DuckDBPyConnection, as_of: date) -> list[StatCandidate]:
+        """Emit one season-long NL West rank card, only if it reconciles to the standings.
+
+        Args:
+            conn: Read-mode padres.db connection.
+            as_of: Reference date. The card is dated by its last game, not by this.
+
+        Returns:
+            A single-element list, or empty when the schedule is missing, the Padres
+            are absent, or the rebuilt records disagree with the standings table.
+        """
+        ids = ",".join(str(i) for i in _NL_WEST)
+        try:
+            season_row = conn.execute(
+                f"SELECT MAX(season) FROM standings WHERE team_id IN ({ids})"
+            ).fetchone()
+            if not season_row or season_row[0] is None:
+                return []
+            season = int(season_row[0])
+            series = conn.execute(_HISTORY_SQL.format(ids=ids), [season, season]).fetchall()
+            table = dict(
+                (
+                    (int(t), (int(w), int(ls)))
+                    for t, w, ls in conn.execute(
+                        f"SELECT team_id, wins, losses FROM standings "
+                        f"WHERE season = ? AND team_id IN ({ids})",
+                        [season],
+                    ).fetchall()
+                )
+            )
+        except Exception as exc:
+            logger.warning("nl_west_history: query failed: %s", exc)
+            return []
+        if not series or _SD_ID not in table:
+            return []
+
+        last = series[-1][0]
+        final = {int(t): (int(w), int(ls), int(rk)) for d, t, w, ls, rk in series if d == last}
+        rebuilt = {t: (w, ls) for t, (w, ls, _rk) in final.items()}
+        if rebuilt != table:
+            logger.warning(
+                "nl_west_history: schedule records %s do not match standings %s", rebuilt, table
+            )
+            return []
+
+        mine = [(d, int(rk), int(w), int(ls)) for d, t, w, ls, rk in series if int(t) == _SD_ID]
+        days = {r: sum(1 for m in mine if m[1] == r) for r in range(1, len(_NL_WEST) + 1)}
+        final_rank = mine[-1][1]
+        modal = max(days, key=lambda r: (days[r], -r))
+
+        leader_id = min(final, key=lambda t: (final[t][2], t))
+        sd_w, sd_l, _ = final[_SD_ID]
+        if final_rank == 1:
+            runner = min((t for t in final if t != _SD_ID), key=lambda t: (final[t][2], t))
+            gap = _games_back((sd_w, sd_l), final[runner][:2])
+            ending = "in front at the end"
+        else:
+            gap = _games_back(final[leader_id][:2], (sd_w, sd_l))
+            ending = f"{gap:g} back at the end"
+        headline = f"{ordinal(modal)} for {days[modal]} days, {ending}"
+
+        facts: dict[str, str | int | float] = {
+            "season": season,
+            "game_days": len(mine),
+            "padres_wins": sd_w,
+            "padres_losses": sd_l,
+            "padres_final_rank": final_rank,
+            "leader": _NL_WEST[leader_id],
+            "games_back": round(gap, 1),
+            "modal_rank": modal,
+        }
+        for r, n in days.items():
+            facts[f"days_rank_{r}"] = n
+        for t, (w, ls, _rk) in final.items():
+            facts[f"{_NL_WEST[t].lower()}_wins"] = w
+            facts[f"{_NL_WEST[t].lower()}_losses"] = ls
+
+        firsts = [m for m in mine if m[1] == 1]
+        if firsts:
+            for key, m in (("lead_first", firsts[0]), ("lead_last", firsts[-1])):
+                facts[f"{key}_date"] = m[0].isoformat()
+                facts[f"{key}_wins"], facts[f"{key}_losses"] = m[2], m[3]
+        start = len(mine) - 1
+        while start > 0 and mine[start - 1][1] == final_rank:
+            start -= 1
+        if start > 0:
+            facts["settled_date"] = mine[start][0].isoformat()
+            facts["settled_wins"], facts["settled_losses"] = mine[start][2], mine[start][3]
+
+        rows: list[list[str | int | float | None]] = [
+            [d.isoformat(), _NL_WEST[int(t)], int(rk)] for d, t, _w, _l, rk in series
+        ]
+        sd_last_row = max(i for i, r in enumerate(rows) if r[1] == _NL_WEST[_SD_ID])
+        dataset = ChartDataset(
+            title=headline,
+            subtitle=(
+                f"NL West rank by win percentage on each game day, {_short(series[0][0])} "
+                f"to {_short(last)}. {ordinal(modal)} on {days[modal]} of {len(mine)} game days; "
+                f"finished {sd_w}-{sd_l}."
+            ),
+            as_of=last,
+            columns=[
+                Column(key="date", label="Date", role="temporal"),
+                Column(key="team", label="Team", role="dimension"),
+                Column(key="rank", label="Rank", role="rank", domain=(1.0, float(len(_NL_WEST)))),
+            ],
+            rows=rows,
+            highlight=[Mark(row_index=sd_last_row, label="Padres")],
+            framing=headline,
+            source="MLB Stats API · regular season · win percentage, ties share a rank",
+            headline=headline,
+            claim_scope=f"{season}",
+            population_label="NL West",
+            card_hint="bump",
+            facts=facts,
+        )
+
+        subject = f"SDP|{self.name}|{season}"
+        cid = make_candidate_id(self.name, subject, dataset.model_dump(mode="json"))
+        return [
+            StatCandidate(
+                candidate_id=cid,
+                detector=self.name,
+                subject=subject,
+                as_of=last,
+                category="standings",
+                payload_kind="dataset",
+                facts_json=dataset.model_dump(mode="json"),
+                provenance_json=[{"source_table": "game_schedule", "as_of": str(last)}],
+                coverage_window=f"{season}-{season}",
+                claim_scope=f"{season}",
+                novelty_score=0.0,
+                rarity_evidence=RarityEvidence(kind="none"),
+            )
+        ]
+
+
 register(NlWestRaceDetector())
+register(NlWestHistoryDetector())

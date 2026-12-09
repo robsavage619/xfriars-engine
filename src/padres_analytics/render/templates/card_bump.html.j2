@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<script src="file://{{ d3_js }}"></script>
+<script src="file://{{ roughjs }}"></script>
+<style>
+@font-face {
+  font-family: "Big Shoulders Display";
+  src: url("file://{{ big_shoulders_ttf }}") format("truetype");
+  font-weight: 400 900;
+}
+@font-face {
+  font-family: "Caveat";
+  src: url("file://{{ caveat_ttf }}") format("truetype");
+  font-weight: 400 700;
+}
+@font-face {
+  font-family: "Space Grotesk";
+  src: url("file://{{ space_grotesk_ttf }}") format("truetype");
+  font-weight: 100 900;
+}
+
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+html, body { width: 540px; height: 675px; overflow: hidden; background: {{ paper }}; }
+
+.paper { position: absolute; inset: 0; z-index: -1; pointer-events: none; mix-blend-mode: overlay;
+  background: url("file://{{ paper_grain }}") 0 0/512px 512px; }
+.card { position: relative; isolation: isolate; width: 540px; height: 675px; display: flex; flex-direction: column; background: {{ paper }}; font-family: "Space Grotesk", sans-serif; color: {{ ink }}; }
+.top-rule { height: 4px; background: {{ brown }}; flex-shrink: 0; }
+
+.header { padding: 22px 30px 0; flex-shrink: 0; }
+.kicker { font-weight: 600; font-size: 11px; color: {{ brown_dim }}; letter-spacing: 0.24em; text-transform: uppercase; margin-bottom: 8px; }
+.title { font-family: "Big Shoulders Display", sans-serif; font-weight: 800; font-size: 34px; line-height: 0.92; color: {{ ink }}; letter-spacing: 0.01em; text-transform: uppercase; }
+.deck { font-size: 14px; font-weight: 500; line-height: 1.35; color: {{ ink }}; margin-top: 10px; padding-top: 9px; border-top: 2px solid {{ ink }}; }
+
+.chart-area { flex: 1; overflow: visible; position: relative; margin-top: 4px; }
+.chart-area svg { overflow: visible; }
+
+.footer { display: flex; justify-content: space-between; align-items: center; padding: 12px 30px 18px; border-top: 1px solid {{ hairline }}; flex-shrink: 0; gap: 14px; }
+.source { font-size: 10px; color: {{ text_muted }}; letter-spacing: 0.1em; text-transform: uppercase; flex: 1 1 auto; min-width: 0; }
+.logo-img { height: 22px; width: auto; flex: 0 0 auto; }
+</style>
+</head>
+<body>
+<div class="card">
+  <div class="paper"></div>
+  <div class="top-rule"></div>
+
+  <div class="header">
+    <div class="kicker">San Diego Padres · {{ population_label }}</div>
+    <div class="title">{{ title }}</div>
+    {% if subtitle %}<div class="deck">{{ subtitle }}</div>{% endif %}
+  </div>
+
+  <div class="chart-area" id="chart-area"></div>
+
+  <div class="footer">
+    <span class="source">Source: {{ source }}</span>
+    <img class="logo-img" src="file://{{ xfriars_logo }}" alt="xFriars">
+  </div>
+</div>
+
+<div id="chart-ready" style="display:none"></div>
+
+<script>
+(function() {
+  // Standings board: five rank bands, 1st at the top. Every club is a step line, so a rank
+  // only changes on the day it changed. The Padres' line is heavy; the rivals stay quiet.
+  const DATA = {{ dataset | safe }}, F = DATA.facts;
+  const at = role => DATA.columns.findIndex(c => c.role === role);
+  const iD = at("temporal"), iT = at("dimension"), iR = at("rank");
+  const SD = DATA.rows[DATA.highlight[0].row_index][iT];
+  const ORDER = ["LAD", "AZ", SD, "SF", "COL"].filter((v, i, a) => a.indexOf(v) === i);
+    const INK = "{{ ink }}", SOFT = "{{ ink_soft }}", GOLD = "{{ gold }}", PAPER = "{{ paper }}",
+        DIM = "{{ brown_dim }}", NOTE = "#7A5206";
+  const ord = n => n + (n % 100 >= 11 && n % 100 <= 13 ? "th" : ({1: "st", 2: "nd", 3: "rd"}[n % 10] || "th"));
+  const day = iso => new Date(iso + "T12:00:00");
+  const short = iso => day(iso).toLocaleDateString("en-US", { month: "short", day: "numeric" });
+  const BY = {};
+  DATA.rows.forEach(r => (BY[r[iT]] = BY[r[iT]] || []).push({ d: day(r[iD]), iso: r[iD], rk: +r[iR] }));
+
+  function draw() {
+    const box = document.getElementById("chart-area");
+    const W = box.offsetWidth, H = box.offsetHeight;
+    const m = { t: 58, b: 64, l: 98, r: 118 };
+    const RIGHT = document.documentElement.clientWidth - 30;
+    const svg = d3.select(box).append("svg").attr("width", W).attr("height", H);
+    const n = 5, bandH = (H - m.t - m.b) / n;
+    const dates = DATA.rows.map(r => day(r[iD]));
+    const x = d3.scaleTime([d3.min(dates), d3.max(dates)], [m.l, W - m.r]);
+    const yBand = rk => m.t + (rk - 0.5) * bandH;
+    const rc = rough.svg(svg.node());
+    const sk = { roughness: 0.5, bowing: 0.3, preserveVertices: true };
+    const put = (node, round) => { svg.node().appendChild(node);
+      if (round) node.querySelectorAll("path").forEach(p => { p.setAttribute("stroke-linecap", "round"); p.setAttribute("stroke-linejoin", "round"); });
+      return node; };
+    const txt = (px, py, s, o = {}) => svg.append("text").attr("x", px).attr("y", py)
+      .attr("font-family", o.font || "Space Grotesk").attr("font-weight", o.weight || 700)
+      .attr("font-size", o.size || 12).attr("fill", o.fill || INK)
+      .attr("text-anchor", o.anchor || "start").attr("dominant-baseline", "central")
+      .attr("paint-order", "stroke").attr("stroke", PAPER).attr("stroke-width", o.halo == null ? 3 : o.halo)
+      .attr("stroke-linejoin", "round").text(s);
+
+    // Band rules, hand-drawn and faint, with the rank and the Padres' days at that rank at left.
+    for (let rk = 1; rk <= n + 1; rk++) {
+      const yy = m.t + (rk - 1) * bandH;
+      put(rc.line(m.l - 6, yy, W - m.r + 6, yy, { ...sk, roughness: 1, bowing: 0.6, stroke: "rgba(28,23,20,0.34)", strokeWidth: 1.2, seed: 20 + rk }));
+    }
+    for (let rk = 1; rk <= n; rk++) {
+      const k = F["days_rank_" + rk];
+      txt(30, yBand(rk) - 12, ord(rk).toUpperCase(), { font: "Big Shoulders Display", weight: 800, size: 22, halo: 0 });
+      txt(30, yBand(rk) + 15, k ? k + (k === 1 ? " day" : " days") : "never",
+        rk === +F.modal_rank ? { weight: 700, size: 15, halo: 0 } : { weight: 600, size: 13, fill: SOFT, halo: 0 });
+    }
+    txt(30, m.t - 9, "PADRES' GAME DAYS", { weight: 700, size: 11, fill: NOTE, halo: 0 });
+    txt(RIGHT, m.t - 9, "FINAL STANDINGS", { weight: 700, size: 11, fill: NOTE, halo: 0, anchor: "end" });
+    txt(30, H - 28, "Each bar is a stretch in that place. Width is time.", { weight: 600, size: 12, fill: SOFT, halo: 0 });
+    txt(30, H - 11, "Gold is 2nd place. Hatched is any other place.", { weight: 600, size: 12, fill: SOFT, halo: 0 });
+
+    // Months along the bottom.
+    const first = d3.min(dates), last = d3.max(dates);
+    d3.timeMonth.range(d3.timeMonth.ceil(first), last).forEach(mo => {
+      const px = x(mo), yy = H - m.b + 2;
+      put(rc.line(px, yy, px, yy + 5, { ...sk, stroke: "rgba(28,23,20,0.55)", strokeWidth: 1.2, seed: 40 }));
+      txt(px, yy + 15, mo.toLocaleDateString("en-US", { month: "short" }).toUpperCase(), { anchor: "middle", weight: 600, size: 12, fill: SOFT });
+    });
+
+    // Padres tape: one tile per run of game days at the same rank, held until the next game date.
+    const tileH = bandH * 0.4, sd = BY[SD], runs = [];
+    sd.forEach((q, i) => {
+      const prev = runs[runs.length - 1];
+      if (prev && prev.rk === q.rk) { prev.end = sd[i + 1] ? sd[i + 1].d : q.d; return; }
+      if (prev) prev.end = q.d;
+      runs.push({ rk: q.rk, start: q.d, end: sd[i + 1] ? sd[i + 1].d : q.d });
+    });
+    const modal = +F.modal_rank;
+    runs.forEach((r, i) => {
+      const w = Math.max(2, x(r.end) - x(r.start)), y0 = yBand(r.rk) - tileH / 2;
+      if (r.rk === modal && w >= 6) {
+        svg.append("rect").attr("x", x(r.start)).attr("y", y0).attr("width", w).attr("height", tileH).attr("fill", GOLD);
+        put(rc.rectangle(x(r.start), y0, w, tileH, { roughness: 0.6, bowing: 0, stroke: INK, strokeWidth: 1.4, fill: "none", seed: 90 + i }));
+      } else if (w >= 6) {
+        put(rc.rectangle(x(r.start), y0, w, tileH, { roughness: 0.5, bowing: 0, stroke: INK, strokeWidth: 1.2,
+          fill: INK, fillStyle: "hachure", hachureGap: 3.2, fillWeight: 1.1, seed: 90 + i }));
+      } else {
+        svg.append("rect").attr("x", x(r.start)).attr("y", y0).attr("width", w).attr("height", tileH).attr("fill", INK);
+      }
+    });
+
+    // End labels: the final standings ladder, the Padres' gap to the leader in type.
+    ORDER.forEach(c => {
+      const p = BY[c], endRk = p[p.length - 1].rk, lc = c.toLowerCase();
+      const px = RIGHT, py = yBand(endRk);
+      const rec = c + " " + F[lc + "_wins"] + "-" + F[lc + "_losses"];
+      if (c === SD) {
+        txt(px, py - 9, rec, { size: 14, anchor: "end" });
+        txt(px, py + 9, F.padres_final_rank === 1 ? "in front" : +F.games_back + " back", { size: 13, anchor: "end" });
+      } else {
+        txt(px, py, rec, { size: 13, weight: 600, fill: SOFT, anchor: "end" });
+      }
+    });
+
+    // Pen notes at moments the detector picked. Arrows land on the edge of a Padres tile.
+    const top = rk => yBand(rk) - tileH / 2 - 6;
+    const sdAt = iso => { const q = sd.find(z => z.iso === iso); return [x(q.d), top(q.rk)]; };
+    const note = (iso, text, tx, ty, anchor) => {
+      const [ex, ey] = sdAt(iso);
+      const t = txt(tx, ty, text, { font: "Caveat", weight: 700, size: 21, fill: NOTE, anchor, halo: 5 });
+      if (anchor === "end") { const w = t.node().getComputedTextLength(); if (tx - w < 30) { tx = 30 + w; t.attr("x", tx); } }
+      const sx = tx + (anchor === "end" ? -14 : 14), sy = ty + 12;
+      const pts = [[sx, sy], [(sx + ex) / 2 - 8, (sy + ey) / 2], [ex, ey]];
+      put(rc.curve(pts, { ...sk, roughness: 0.4, stroke: PAPER, strokeWidth: 7, seed: 71 }), true);
+      put(rc.curve(pts, { ...sk, roughness: 0.6, stroke: NOTE, strokeWidth: 2.4, seed: 71 }), true);
+      const ang = Math.atan2(ey - pts[1][1], ex - pts[1][0]);
+      [-1, 1].forEach(sg => put(rc.line(ex, ey, ex - 9 * Math.cos(ang + sg * 0.52), ey - 9 * Math.sin(ang + sg * 0.52),
+        { ...sk, roughness: 0.3, stroke: NOTE, strokeWidth: 2.4, seed: 73 }), true));
+      return t;
+    };
+    if (F.lead_first_date) {
+      note(F.lead_first_date, short(F.lead_first_date) + ": 1st at " + F.lead_first_wins + "-" + F.lead_first_losses,
+        sdAt(F.lead_first_date)[0] + 6, m.t - 32, "end");
+      if (F.lead_last_date !== F.lead_first_date)
+        note(F.lead_last_date, short(F.lead_last_date) + ": last day in 1st, " + F.lead_last_wins + "-" + F.lead_last_losses,
+          sdAt(F.lead_last_date)[0] + 10, m.t - 32, "start");
+    }
+    if (F.settled_date)
+      note(F.settled_date, ord(F.padres_final_rank) + " from " + short(F.settled_date) + ", " + F.settled_wins + "-" + F.settled_losses,
+        W - m.r - 36, yBand(1) + 4, "end");
+
+    document.getElementById("chart-ready").style.display = "block";
+  }
+
+  Promise.all(['800 20px "Big Shoulders Display"', '700 15px "Caveat"', '700 12px "Space Grotesk"']
+    .map(f => document.fonts.load(f))).then(draw);
+})();
+</script>
+</body>
+</html>

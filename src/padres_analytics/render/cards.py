@@ -403,6 +403,7 @@ _CARD_TEMPLATES: dict[str, str] = {
     "poster": "card_poster.html.j2",
     "nameplates": "card_nameplates.html.j2",
     "pricefan": "card_pricefan.html.j2",
+    "bump": "card_bump.html.j2",
 }
 
 # Number-and-name cards share one poster layout, fed by render/poster.py.
@@ -535,7 +536,7 @@ def _render_dataset(
         check = f"() => [...({check or '() => []'})(), ...({TICKER_CHECK})()]"
     if chosen == "nameplates":
         check = NAMEPLATE_CHECK
-    if chosen == "pricefan":
+    if chosen in {"pricefan", "bump"}:
         check = LAYOUT_CHECK
     _html_to_png(html, out_path, CARD_VIEWPORT_W, CARD_VIEWPORT_H, check)
     return chosen
