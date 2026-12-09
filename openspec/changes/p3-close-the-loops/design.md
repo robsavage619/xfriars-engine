@@ -22,6 +22,10 @@
 - Open decision: each voice conflict gets a ruling from Rob before the sources are merged. The merge does not pick winners.
 - The supersede work shipped in f11f8f5 and is recorded here so the spec exists.
 
+- Most of this change shipped on 2026-12-08 in 61860af and f11f8f5. Tasks were checked against the code, the tests and the database on 2026-12-09.
+- The tell audit on pasted drafts is advisory by design, the same as for `daily` captions. The spec first said reject; it now matches what shipped. Say if a tell should block a draft.
+- Still open: the one-pass re-audit of paths that skip the referee and digit gates, the claim-by-claim digit check (the audit still checks only that a number appears somewhere in the facts), humanize-before-audit order, the voice merge (`VOICE.md` still says "Don't ask. Tell." while the caption audit requires a closing question), and the live posting decision (`--live` still raises).
+
 ## Risks / Trade-offs
 
 - Tightening the digit audit to check a number against its claim will fail copy that passes today. Expect a round of fixture updates.

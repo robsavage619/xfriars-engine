@@ -2,22 +2,22 @@
 
 ## 1. Gates
 
-- [ ] 1.1 Call `can_support` in `daily`, `discover` and `story`
+- [ ] 1.1 Call `can_support` in `daily`, `discover` and `story` (done for `daily`, `discover` and `story-infographic`, through `gate_lenses`; `pad story funk` is not gated)
 - [ ] 1.2 Re-audit which paths still skip the referee and the digit gates
 
 ## 2. Predictions
 
-- [ ] 2.1 Log predictions on every `daily` run
-- [ ] 2.2 Grade matured calls on every `daily` run
+- [x] 2.1 Log predictions on every `daily` run (`tests/test_gate_and_daily_log.py`; the `predictions` table has 0 rows until the first `daily` run after 61860af)
+- [x] 2.2 Grade matured calls on every `daily` run (`grade_predictions`, `tests/test_daily.py`)
 
 ## 3. Scout
 
-- [ ] 3.1 Point scout at `stat_candidates`
+- [x] 3.1 Point scout at `stat_candidates` (`tests/test_leads.py`; a shipped, rejected or superseded claim is not surfaced)
 
 ## 4. Copy
 
-- [ ] 4.1 Add the tell audit to draft ingest
-- [ ] 4.2 Extend the digit audit to long-form and daily copy
+- [x] 4.1 Add the tell audit to draft ingest (advisory: flags and does not reject, `tests/test_results.py`)
+- [x] 4.2 Extend the digit audit to long-form and daily copy (`longform/render.py`, `daily.py`)
 - [ ] 4.3 Check each digit against the fact it states
 - [ ] 4.4 Enforce humanize first, audit second
 

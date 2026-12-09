@@ -8,11 +8,11 @@ The stored roster, transactions and contract terms match the live club, so every
 
 ### Requirement: Roster matches the 40-man
 
-After a sync, the stored roster SHALL equal the live 40-man roster.
+After a sync, the stored 40-man for the coming season SHALL equal the live 40-man roster. A finished season's roster is kept apart from it.
 
 #### Scenario: Roster diff after sync
 
-- **WHEN** a sync finishes and the stored roster is compared to the live 40-man
+- **WHEN** a sync finishes and the stored 40-man is compared to the live 40-man
 - **THEN** no player is missing and no player is extra
 
 ### Requirement: One row per transaction
@@ -26,9 +26,9 @@ Transactions SHALL be stored keyed on transaction id, so a move that the feed re
 
 ### Requirement: Contracts cover new signings
 
-Contract terms SHALL be available for players signed after the season ends.
+Contract terms for the coming season SHALL be available for players who joined after the season ended.
 
 #### Scenario: December signing
 
-- **WHEN** `dollar_per_war` is asked to price a December 2026 signing
-- **THEN** the contract terms are found and the price is computed
+- **WHEN** a December arrival such as Duran is looked up in the 2027 contracts
+- **THEN** his 2027 salary and club are found. A price per WAR is computed only for a season that has been played

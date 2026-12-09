@@ -8,12 +8,12 @@ Every piece of copy, whatever path it took, passes the humanizer, the tell audit
 
 ### Requirement: Pasted drafts get the tell audit
 
-Draft ingest SHALL run the tell audit on pasted model output.
+Draft ingest SHALL run the tell audit on pasted model output and SHALL report every tell it finds. The audit flags and does not rewrite or reject the draft.
 
 #### Scenario: Pasted draft with a tell
 
 - **WHEN** a pasted draft contains a banned tell
-- **THEN** the draft is rejected and the tell is named
+- **THEN** the draft is flagged, the tell is named and the summary says to fix it before posting
 
 ### Requirement: Digit audit covers all copy
 
