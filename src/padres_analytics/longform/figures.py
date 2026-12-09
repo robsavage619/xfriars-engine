@@ -19,7 +19,7 @@ from pathlib import Path
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 
 from padres_analytics.render import tokens
-from padres_analytics.render.cards import RenderError, html_to_png
+from padres_analytics.render.cards import LAYOUT_CHECK, RenderError, html_to_png
 from padres_analytics.render.story_infographic import xfriars_logo_uri
 
 from .models import Figure
@@ -55,28 +55,6 @@ CHART_KINDS = frozenset(_CHART_TEMPLATES)
 ROW_KINDS = frozenset({"bar", "dumbbell"})
 
 
-# Readability gate: no text may touch other text or a data mark, or leave the canvas.
-LAYOUT_CHECK = """() => {
-  const items = [...document.querySelectorAll("svg text, svg image, svg .mark")].map(el => ({
-    text: el.tagName !== "image" && !el.classList.contains("mark"),
-    mark: el.classList.contains("mark"),
-    name: el.textContent || el.tagName,
-    box: el.getBoundingClientRect(),
-  }));
-  const hit = (a, b) => a.left < b.right - 1 && b.left < a.right - 1 &&
-                        a.top < b.bottom - 1 && b.top < a.bottom - 1;
-  const out = [];
-  items.forEach((a, i) => {
-    if (a.text && (a.box.left < 0 || a.box.right > innerWidth || a.box.bottom > innerHeight))
-      out.push(`"${a.name}" runs off the chart`);
-    items.slice(i + 1).forEach(b => {
-      if (!(a.mark && b.mark) && hit(a.box, b.box)) out.push(`"${a.name}" overlaps "${b.name}"`);
-    });
-  });
-  return out;
-}"""
-
-
 class FigureRenderError(RuntimeError):
     """Raised when a chart figure cannot be rendered. Never silently swallowed."""
 
@@ -98,6 +76,7 @@ def _figure_tokens() -> dict[str, str]:
         "positive": tokens.POSITIVE,
         "negative": tokens.NEGATIVE,
         "d3_js": str(tokens.D3_JS),
+        "baseball_js": str(tokens.BASEBALL_JS),
         "space_grotesk_ttf": str(tokens.SPACE_GROTESK_TTF),
         "big_shoulders_ttf": str(tokens.BIG_SHOULDERS_TTF),
     }

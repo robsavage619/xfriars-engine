@@ -251,6 +251,28 @@ def _render_table(
     _html_to_png(html, out_path, VIEWPORT_W, VIEWPORT_H)
 
 
+# Readability gate: no text may touch other text or a data mark, or leave the canvas.
+LAYOUT_CHECK = """() => {
+  const items = [...document.querySelectorAll("svg text, svg image, svg .mark")].map(el => ({
+    text: el.tagName !== "image" && !el.classList.contains("mark"),
+    mark: el.classList.contains("mark"),
+    name: el.textContent || el.tagName,
+    box: el.getBoundingClientRect(),
+  }));
+  const hit = (a, b) => a.left < b.right - 1 && b.left < a.right - 1 &&
+                        a.top < b.bottom - 1 && b.top < a.bottom - 1;
+  const out = [];
+  items.forEach((a, i) => {
+    if (a.text && (a.box.left < 0 || a.box.right > innerWidth || a.box.bottom > innerHeight))
+      out.push(`"${a.name}" runs off the chart`);
+    items.slice(i + 1).forEach(b => {
+      if (!(a.mark && b.mark) && hit(a.box, b.box)) out.push(`"${a.name}" overlaps "${b.name}"`);
+    });
+  });
+  return out;
+}"""
+
+
 def html_to_png(
     html: str, out_path: Path, viewport_w: int, viewport_h: int, check: str | None = None
 ) -> None:
@@ -408,7 +430,9 @@ def _render_dataset(
         **_token_kwargs(),
     )
 
-    _html_to_png(html, out_path, CARD_VIEWPORT_W, CARD_VIEWPORT_H)
+    # ponytail: only the redesigned cards are gated; add each as it is redrawn.
+    check = LAYOUT_CHECK if chosen == "slider" else None
+    _html_to_png(html, out_path, CARD_VIEWPORT_W, CARD_VIEWPORT_H, check)
     return chosen
 
 

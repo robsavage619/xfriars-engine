@@ -122,5 +122,44 @@ window.Baseball = (function () {
     return { toPx: toPx, s: s };
   }
 
-  return { spray: spray, zone: zone };
+  var NS = "http://www.w3.org/2000/svg";
+
+  function add(svg, tag, attrs) {
+    var el = svg.ownerDocument.createElementNS(NS, tag);
+    Object.keys(attrs).forEach(function (k) { el.setAttribute(k, attrs[k]); });
+    svg.appendChild(el);
+    return el;
+  }
+
+  /* The reference point of a gap mark: what happened, or the league middle. */
+  function ring(svg, cx, cy, opts) {
+    add(svg, "circle", { "class": "mark", cx: cx, cy: cy, r: opts.r || 7.5, fill: opts.paper,
+                         stroke: opts.brown, "stroke-width": 2.2 });
+  }
+
+  /* The house mark: a drawn baseball sits on the value that matters. */
+  function ball(svg, cx, cy, r, opts) {
+    add(svg, "circle", { "class": "mark", cx: cx, cy: cy, r: r, fill: "#FFFDF8",
+                         stroke: opts.ink, "stroke-width": 1.4 });
+    [-1, 1].forEach(function (d) {
+      add(svg, "path", { d: "M" + (cx + d * r * 0.45) + "," + (cy - r * 0.86) +
+                            "Q" + (cx + d * r * 0.02) + "," + cy + " " +
+                            (cx + d * r * 0.45) + "," + (cy + r * 0.86),
+                         fill: "none", stroke: opts.red, "stroke-width": 1.3 });
+      [-0.5, 0, 0.5].forEach(function (k) {
+        add(svg, "line", { x1: cx + d * r * 0.1, y1: cy + k * r - r * 0.14,
+                           x2: cx + d * r * 0.46, y2: cy + k * r + r * 0.1,
+                           stroke: opts.red, "stroke-width": 1.1 });
+      });
+    });
+  }
+
+  /* A tail that widens toward the ball, so direction reads without an arrowhead. */
+  function tail(svg, from, to, cy, wide, fill) {
+    add(svg, "path", { d: "M" + from + "," + (cy - 2) + "L" + to + "," + (cy - wide) +
+                          "L" + to + "," + (cy + wide) + "L" + from + "," + (cy + 2) + "Z",
+                       fill: fill });
+  }
+
+  return { spray: spray, zone: zone, ring: ring, ball: ball, tail: tail };
 })();

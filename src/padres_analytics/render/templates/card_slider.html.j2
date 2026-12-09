@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <script src="file://{{ d3_js }}"></script>
+<script src="file://{{ baseball_js }}"></script>
 <style>
 @font-face {
   font-family: "Big Shoulders Display";
@@ -112,23 +113,18 @@ html, body {
 
 <script>
 (function() {
-  const DS    = {{ dataset | safe }};
-  const INK   = "{{ ink }}";
-  const TEXTS = "{{ text_muted }}";
+  const DS = {{ dataset | safe }};
+  const MARKS = { paper: "{{ paper }}", brown: "{{ brown }}", ink: "{{ ink }}", red: "{{ hot }}" };
 
   // Resolve role columns: one dimension (metric label) + one measure (0-100 percentile)
   const dimIdx = DS.columns.findIndex(c => c.role === "dimension");
   const valIdx = DS.columns.findIndex(c => c.role === "measure");
   const data = DS.rows.map(r => ({ label: String(r[dimIdx]), pct: +r[valIdx] }));
 
-  const ordinal = n => {
-    const i = Math.round(n);
-    if (i % 100 >= 11 && i % 100 <= 13) return i + "th";
-    return i + (["th","st","nd","rd","th","th","th","th","th","th"][i % 10]);
-  };
+  const suffix = i => (i % 100 >= 11 && i % 100 <= 13) ? "th"
+    : (["th","st","nd","rd","th","th","th","th","th","th"][i % 10]);
 
-  // Baseball Savant percentile ramp: cold blue (low) → neutral gray → hot red (elite).
-  // Percentiles already encode good-direction, so high percentile = red regardless of stat.
+  // Baseball Savant percentile ramp: cold blue (low), neutral gray, hot red (elite).
   const savant = d3.scaleLinear()
     .domain([0, 50, 100])
     .range(["#3b6bb5", "#9a9a9a", "#d22d49"])
@@ -138,65 +134,46 @@ html, body {
   const W = container.offsetWidth  || 540;
   const H = container.offsetHeight || 480;
 
-  const padL = 30, padR = 30, labelW = 150, valueW = 58;
-  const trackX = padL + labelW;
-  const trackW = W - trackX - valueW - padR;
-
-  const n = data.length;
-  const rowH = Math.floor(H / n);
-  const dotR = Math.min(11, Math.floor(rowH * 0.30));
-
-  const x = d3.scaleLinear().domain([0, 100]).range([trackX, trackX + trackW]);
+  const PAD = 30, TOP = 46, LABEL_W = 148, VALUE_W = 92;
+  const x = d3.scaleLinear().domain([0, 100]).range([PAD + LABEL_W, W - PAD - VALUE_W]);
+  const rowH = (H - TOP - 6) / data.length;
+  const r = Math.min(13, rowH * 0.24);
 
   const svg = d3.select("#chart-area").append("svg").attr("width", W).attr("height", H);
+  const add = (tag, attrs) => {
+    const el = svg.append(tag);
+    for (const k in attrs) el.attr(k, attrs[k]);
+    return el;
+  };
+  const text = (px, py, str, size, extra) => add("text", Object.assign(
+    { x: px, y: py, "font-size": size, fill: MARKS.ink, "font-family": "Space Grotesk, sans-serif" },
+    extra)).text(str);
 
-  const rows = svg.selectAll(".row").data(data).join("g")
-    .attr("transform", (d, i) => `translate(0, ${i * rowH})`);
+  // Legend drawn with the real marks.
+  Baseball.ring(svg.node(), PAD + 8, 22, MARKS);
+  text(PAD + 24, 27, "League middle", 14, { fill: "{{ ink_soft }}" });
+  Baseball.ball(svg.node(), PAD + 156, 22, 9, MARKS);
+  text(PAD + 172, 27, "Percentile rank", 14, { fill: "{{ ink_soft }}" });
 
-  const cy = rowH / 2;
+  add("line", { x1: x(50), x2: x(50), y1: TOP, y2: H - 6, stroke: "{{ hairline }}",
+                "stroke-width": 1.5, "stroke-dasharray": "2 4" });
 
-  // Metric label
-  rows.append("text")
-    .attr("x", padL).attr("y", cy).attr("dy", "0.35em")
-    .attr("font-family", "Space Grotesk, sans-serif")
-    .attr("font-size", 13).attr("font-weight", 600)
-    .attr("fill", INK)
-    .attr("letter-spacing", "0.04em")
-    .text(d => d.label);
+  data.forEach((d, i) => {
+    const cy = TOP + i * rowH + rowH / 2;
+    if (i) add("line", { x1: PAD, x2: W - PAD, y1: TOP + i * rowH, y2: TOP + i * rowH,
+                         stroke: "rgba(28,23,20,0.08)" });
+    text(PAD, cy + 6, d.label, 17, { "font-weight": 600 });
+    add("line", { x1: x(0), x2: x(100), y1: cy, y2: cy, stroke: "rgba(28,23,20,0.10)",
+                  "stroke-width": 2, "stroke-linecap": "round" });
+    Baseball.tail(svg.node(), x(50), x(d.pct), cy, r * 0.6, savant(d.pct));
+    Baseball.ring(svg.node(), x(50), cy, Object.assign({ r: 6 }, MARKS));
+    Baseball.ball(svg.node(), x(d.pct), cy, r, MARKS);
 
-  // Track background
-  rows.append("rect")
-    .attr("x", trackX).attr("y", cy - 4).attr("width", trackW).attr("height", 8)
-    .attr("rx", 4).attr("fill", "rgba(28,23,20,0.08)");
-
-  // 50th-percentile (league average) tick
-  rows.append("line")
-    .attr("x1", x(50)).attr("x2", x(50)).attr("y1", cy - 10).attr("y2", cy + 10)
-    .attr("stroke", "rgba(28,23,20,0.22)").attr("stroke-width", 1).attr("stroke-dasharray", "2 2");
-
-  // Filled portion — colored by Savant percentile ramp
-  rows.append("rect")
-    .attr("x", trackX).attr("y", cy - 4)
-    .attr("width", d => Math.max(x(d.pct) - trackX, 2)).attr("height", 8)
-    .attr("rx", 4).attr("fill", d => savant(d.pct)).attr("fill-opacity", 0.85);
-
-  // Thumb dot
-  rows.append("circle")
-    .attr("cx", d => x(d.pct)).attr("cy", cy).attr("r", dotR)
-    .attr("fill", d => savant(d.pct)).attr("stroke", "{{ paper }}").attr("stroke-width", 1.5);
-
-  // Percentile value
-  rows.append("text")
-    .attr("x", W - padR).attr("y", cy).attr("dy", "0.35em").attr("text-anchor", "end")
-    .attr("font-family", "Space Grotesk, sans-serif")
-    .attr("font-size", 15).attr("font-weight", 700).attr("fill", d => savant(d.pct))
-    .attr("font-variant-numeric", "tabular-nums")
-    .text(d => ordinal(d.pct));
-
-  // Hairline separators
-  rows.filter((d, i) => i < n - 1).append("line")
-    .attr("x1", padL).attr("x2", W - padR).attr("y1", rowH).attr("y2", rowH)
-    .attr("stroke", "rgba(28,23,20,0.08)").attr("stroke-width", 1);
+    const pct = Math.round(d.pct);
+    const value = text(W - PAD, cy + 12, String(pct), 36,
+      { "text-anchor": "end", "font-family": "Big Shoulders Display, sans-serif", "font-weight": 900 });
+    value.append("tspan").attr("font-size", 18).attr("font-weight", 700).text(suffix(pct));
+  });
 
   document.getElementById("chart-ready").style.display = "block";
 })();

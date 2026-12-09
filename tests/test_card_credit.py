@@ -59,7 +59,9 @@ def _card_html(kind: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> st
     photo = tmp_path / "photo.png"
     pages: list[str] = []
 
-    def capture(html: str, out_path: Path, width: int, height: int) -> None:
+    def capture(
+        html: str, out_path: Path, width: int, height: int, check: str | None = None
+    ) -> None:
         pages.append(html)
 
     monkeypatch.setattr(cards, "_resolve_headshot", lambda _: str(photo))

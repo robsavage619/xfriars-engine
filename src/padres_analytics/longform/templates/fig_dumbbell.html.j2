@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <script src="file://{{ d3_js }}"></script>
+<script src="file://{{ baseball_js }}"></script>
 <style>
 @font-face { font-family: "Space Grotesk"; src: url("file://{{ space_grotesk_ttf }}") format("truetype"); font-weight: 100 900; }
 @font-face { font-family: "Big Shoulders Display"; src: url("file://{{ big_shoulders_ttf }}") format("truetype"); font-weight: 400 900; }
@@ -42,18 +43,9 @@ svg { display: block; margin: 0 auto; font-variant-numeric: tabular-nums; }
   const line = (x1, y1, x2, y2, stroke, extra) =>
     add("line", Object.assign({ x1, y1, x2, y2, stroke }, extra));
 
-  const ring = (cx, cy) =>
-    add("circle", { class: "mark", cx, cy, r: 7.5, fill: "{{ paper }}", stroke: "{{ brown }}", "stroke-width": 2.2 });
-
-  const ball = (cx, cy, r) => {
-    add("circle", { class: "mark", cx, cy, r, fill: "#FFFDF8", stroke: "{{ ink }}", "stroke-width": 1.4 });
-    [-1, 1].forEach(d => {
-      add("path", { d: `M${cx + d * r * 0.45},${cy - r * 0.86}Q${cx + d * r * 0.02},${cy} ${cx + d * r * 0.45},${cy + r * 0.86}`,
-                    fill: "none", stroke: RED, "stroke-width": 1.3 });
-      [-0.5, 0, 0.5].forEach(k =>
-        line(cx + d * r * 0.1, cy + k * r - 1.8, cx + d * r * 0.46, cy + k * r + 1.2, RED, { "stroke-width": 1.1 }));
-    });
-  };
+  const MARKS = { paper: "{{ paper }}", brown: "{{ brown }}", ink: "{{ ink }}", red: RED };
+  const ring = (cx, cy) => Baseball.ring(svg.node(), cx, cy, MARKS);
+  const ball = (cx, cy, r) => Baseball.ball(svg.node(), cx, cy, r, MARKS);
 
   add("rect", { x: 0, y: 0, width: W, height: 6, fill: "{{ brown }}" });
   if (S.y_label) text(PAD, 58, S.y_label.toUpperCase(), 40, "{{ ink }}", { class: "display" });
@@ -73,10 +65,8 @@ svg { display: block; margin: 0 auto; font-variant-numeric: tabular-nums; }
   names.forEach((name, i) => {
     const y = TOP + i * ROW + ROW / 2, a = x(got[i]), b = x(earned[i]), hero = name === S.highlight;
     text(PAD, y + 9, name, 25, "{{ ink }}", { "font-weight": hero ? 700 : 500 });
-    // The tail widens toward the ball, so direction reads without an arrowhead.
-    const wide = hero ? 9 : 6;
-    add("path", { d: `M${a},${y - 2}L${b},${y - wide}L${b},${y + wide}L${a},${y + 2}Z`,
-                  fill: hero ? "{{ gold }}" : earned[i] > got[i] ? "{{ brown }}" : "{{ text_muted }}" });
+    Baseball.tail(svg.node(), a, b, y, hero ? 9 : 6,
+                  hero ? "{{ gold }}" : earned[i] > got[i] ? "{{ brown }}" : "{{ text_muted }}");
     ring(a, y);
     ball(b, y, hero ? 16 : 12.5);
     text(W - PAD, y + 11, gap(S.y[i]), hero ? 38 : 30, "{{ ink }}", { class: "display", "text-anchor": "end" });
