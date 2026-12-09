@@ -163,13 +163,20 @@ def _from_percentiles(dataset: ChartDataset) -> dict[str, Any]:
     spec = _empty(dataset)
     best = rows[0] if rows else None
     spec["ticker"] = [
-        {"rank": "", "label": str(r[name_idx]), "value": _ordinal(int(r[pct_idx])), "hot": i == 0}  # type: ignore[arg-type]
+        {
+            "rank": "",
+            "label": str(r[name_idx]),
+            "value": _ordinal(int(r[pct_idx])),  # type: ignore[arg-type]
+            "pct": int(r[pct_idx]),  # type: ignore[arg-type]
+            "hot": i == 0,
+        }
         for i, r in enumerate(rows)
     ]
+    spec["pct"] = bool(rows)
     spec.update(kicker=dataset.subtitle or dataset.title, who=dataset.title)
     if best is not None:
         spec["big"] = _ordinal(int(best[pct_idx]))  # type: ignore[arg-type]
-        spec["pill"] = "percentile"
+        spec["pill"] = str(best[name_idx])
         spec["takeaway"] = (
             dataset.headline or ""
             if "n_metrics" in f

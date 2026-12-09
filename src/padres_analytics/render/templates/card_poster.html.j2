@@ -92,6 +92,17 @@ html, body { width: 540px; height: 675px; overflow: hidden; background: {{ paper
 .row.me { background: rgba(201,154,46,0.2); color: {{ ink }}; font-weight: 700; }
 .row.me .rk { color: {{ ink }}; }
 
+/* Percentile cards: a shorter hero so a Savant-style bar per metric fits on one shared scale. */
+.card.compact .face, .card.compact .gapmark, .card.compact .tear, .card.compact .fiberwrap { height: 252px !important; }
+.card.compact .band { top: 270px; }
+.card.compact .num.me, .card.compact .solo .num.me { font-size: 118px; }
+.card.compact .takeaway { font-size: 30px; }
+.pbar { display: grid; grid-template-columns: 138px 330px; column-gap: 12px; align-items: center; }
+.pbar .pl { font-size: 14px; font-weight: 600; color: {{ ink }}; text-align: right; white-space: nowrap; }
+.pbar.me .pl { font-family: "Big Shoulders Display", sans-serif; font-weight: 800; font-size: 17px; letter-spacing: 0.02em; text-transform: uppercase; }
+.pbar svg { display: block; overflow: visible; }
+.pbar.head .pl { font-size: 10px; font-weight: 700; letter-spacing: 0.14em; color: {{ brown_dim }}; text-transform: uppercase; }
+
 .footer {
   position: absolute; left: 30px; right: 30px; bottom: 18px; display: flex;
   justify-content: space-between; align-items: center;
@@ -264,10 +275,72 @@ html, body { width: 540px; height: 675px; overflow: hidden; background: {{ paper
   }
 
   const tk = document.getElementById("ticker");
+  if (P.pct) document.querySelector(".card").classList.add("compact");
   if (!P.ticker.length) { document.querySelector(".band").classList.add("roomy"); document.querySelector(".card").classList.add("short"); }
   if (P.ticker.length && P.ticker.every(r => !r.rank)) tk.classList.add("norank");
-  if (P.ticker.length > 6) tk.classList.add("cols2");
-  P.ticker.forEach(r => {
+  if (P.ticker.length > 6 && !P.pct) tk.classList.add("cols2");
+  // Percentile ramp (blue, warm stone, red), interpolated in Lab so the middle stays neutral.
+  const STOPS = [[0, "#2B4C8C"], [25, "#7D9BC9"], [50, "#B9B0A4"], [75, "#D9826B"], [100, "#B3202A"]];
+  const lin = c => (c /= 255) <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+  const unlin = c => 255 * (c <= 0.0031308 ? 12.92 * c : 1.055 * Math.pow(c, 1 / 2.4) - 0.055);
+  const toLab = hex => {
+    const [r, g, b] = [1, 3, 5].map(i => lin(parseInt(hex.slice(i, i + 2), 16)));
+    const f = t => t > 216 / 24389 ? Math.cbrt(t) : (24389 / 27 * t + 16) / 116;
+    const x = f((0.4124564 * r + 0.3575761 * g + 0.1804375 * b) / 0.95047);
+    const y = f(0.2126729 * r + 0.7151522 * g + 0.0721750 * b);
+    const z = f((0.0193339 * r + 0.1191920 * g + 0.9503041 * b) / 1.08883);
+    return [116 * y - 16, 500 * (x - y), 200 * (y - z)];
+  };
+  const fromLab = ([L, a, b]) => {
+    const fy = (L + 16) / 116, fx = fy + a / 500, fz = fy - b / 200;
+    const inv = t => t ** 3 > 216 / 24389 ? t ** 3 : (116 * t - 16) / (24389 / 27);
+    const X = inv(fx) * 0.95047, Y = inv(fy), Z = inv(fz) * 1.08883;
+    const rgb = [3.2404542 * X - 1.5371385 * Y - 0.4985314 * Z, -0.9692660 * X + 1.8760108 * Y + 0.0415560 * Z,
+      0.0556434 * X - 0.2040259 * Y + 1.0572252 * Z].map(c => Math.max(0, Math.min(255, Math.round(unlin(Math.max(0, c))))));
+    return "#" + rgb.map(c => c.toString(16).padStart(2, "0")).join("");
+  };
+  const ramp = p => {
+    const i = Math.min(STOPS.length - 2, Math.floor(Math.max(0, Math.min(99.999, p)) / 25));
+    const t = (p - STOPS[i][0]) / 25, a = toLab(STOPS[i][1]), b = toLab(STOPS[i + 1][1]);
+    return fromLab(a.map((v, k) => v + (b[k] - v) * Math.max(0, Math.min(1, t))));
+  };
+  const lum = hex => { const [r, g, b] = [1, 3, 5].map(i => lin(parseInt(hex.slice(i, i + 2), 16))); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+  const onFill = hex => (1.05 / (lum(hex) + 0.05) > (lum(hex) + 0.05) / (0.0117 + 0.05) ? "#FFFFFF" : "{{ ink }}");
+
+  const SVGNS = "http://www.w3.org/2000/svg";
+  const sv = (tag, attrs) => { const n = document.createElementNS(SVGNS, tag); for (const k in attrs) n.setAttribute(k, attrs[k]); return n; };
+  const TX = 15, TW = 300;   // track starts 15px in so a circle on 0 or 100 does not leave the svg
+  if (P.pct) {
+    const ft0 = document.querySelector(".footer"), bnd0 = document.querySelector(".band");
+    const n = P.ticker.length, top0 = bnd0.offsetTop + bnd0.offsetHeight + 14;
+    const rowH = Math.max(22, Math.min(40, Math.floor((ft0.offsetTop - top0 - 12 - 16) / n)));
+    const d = Math.min(32, rowH - 4);
+    const head = el("div", "pbar head");
+    head.append(el("span", "pl", "Higher is better"));
+    const hs = sv("svg", { width: 330, height: 16 });
+    [[0, "0"], [50, "50"], [100, "100"]].forEach(([v, t]) => {
+      const x = sv("text", { x: TX + TW * v / 100, y: 11, "text-anchor": "middle", "font-size": 10, "font-weight": 700, fill: "{{ brown_dim }}", "font-family": "Space Grotesk" });
+      x.textContent = t; hs.append(x);
+    });
+    head.append(hs); tk.append(head);
+    P.ticker.forEach(r => {
+      const row = el("div", "pbar" + (r.hot ? " me" : ""));
+      row.style.height = rowH + "px";
+      const fill = ramp(r.pct), cx = TX + TW * r.pct / 100, cy = rowH / 2;
+      const svg = sv("svg", { width: 330, height: rowH });
+      svg.append(sv("rect", { x: TX, y: cy - 5, width: TW, height: 10, rx: 5, fill: "#E2DACB" }));
+      svg.append(sv("rect", { x: TX, y: cy - 5, width: Math.max(0.1, cx - TX), height: 10, rx: 5, fill }));
+      svg.append(sv("line", { x1: TX + TW / 2, x2: TX + TW / 2, y1: 0, y2: rowH, stroke: "{{ ink_soft }}", "stroke-width": 1.5, opacity: 0.7 }));
+      const c = sv("circle", { cx, cy, r: d / 2, fill, stroke: r.hot ? "{{ ink }}" : "{{ paper }}", "stroke-width": r.hot ? 2.5 : 2 });
+      c.setAttribute("data-pct", r.pct); c.setAttribute("data-fill", fill); svg.append(c);
+      const t = sv("text", { x: cx, y: cy, "text-anchor": "middle", "dominant-baseline": "central", fill: onFill(fill),
+        "font-family": "Space Grotesk", "font-weight": 700, "font-size": r.pct >= 100 ? 13 : d >= 30 ? 16 : d >= 28 ? 15 : d >= 24 ? 13 : 12 });
+      t.textContent = r.pct; svg.append(t);
+      row.append(el("span", "pl", r.label), svg);
+      tk.append(row);
+    });
+  }
+  if (!P.pct) P.ticker.forEach(r => {
     const row = el("div", "row" + (r.hot ? " me" : ""));
     const nm = el("span", "nm"); nm.append(el("span", "", r.label), el("i"));
     row.append(el("span", "rk", r.rank), nm, el("span", "v", r.value));
@@ -294,8 +367,14 @@ html, body { width: 540px; height: 675px; overflow: hidden; background: {{ paper
     const tkr = document.getElementById("ticker"), bnd = document.querySelector(".band"), ft = document.querySelector(".footer");
     if (tkr.children.length) {
       const bottom = bnd.offsetTop + bnd.offsetHeight, room = ft.offsetTop - bottom - tkr.offsetHeight;
+      if (P.pct) {
+        // Few rows float to the middle of the free space instead of hugging the headline.
+        const free = ft.offsetTop - bottom - 26 - tkr.offsetHeight;
+        tkr.style.top = (bottom + 14 + Math.max(0, free) * 0.4) + "px";
+      } else {
       const want = tkr.children.length < 5 ? bottom + room / 2 - 8 : Math.min(498, ft.offsetTop - tkr.offsetHeight - 22);
       tkr.style.top = Math.max(bottom + 24, Math.min(498, want)) + "px";
+      }
     }
     const gn = document.getElementById("gap-n");
     const room = gn.parentElement.clientWidth - 44;

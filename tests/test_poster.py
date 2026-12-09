@@ -55,6 +55,31 @@ def test_percentile_card_leads_with_the_best_mark() -> None:
     spec = poster_spec(_ds(columns=cols, rows=rows), "slider")
     assert spec["big"] == "100th"
     assert spec["ticker"][0]["label"] == "Hard-Hit %"
+    assert spec["pill"] == "Hard-Hit %"  # the number is bound to the stat it belongs to
+
+
+def test_percentile_rows_carry_the_number_the_bars_are_drawn_from() -> None:
+    cols = [
+        Column(key="metric", label="Metric", role="dimension"),
+        Column(key="percentile", label="Pctl", role="measure"),
+    ]
+    rows = [["Arm", 12.0], ["xBA", 95.0], ["Speed", 61.0]]
+    spec = poster_spec(_ds(columns=cols, rows=rows), "slider")
+    assert spec["pct"] is True
+    assert [r["pct"] for r in spec["ticker"]] == [95, 61, 12]
+    assert [r["value"] for r in spec["ticker"]] == ["95th", "61st", "12th"]
+
+
+def test_a_ranked_list_is_not_drawn_as_percentile_bars() -> None:
+    cols = [
+        Column(key="player", label="Player", role="dimension"),
+        Column(key="value", label="Gap", role="measure"),
+    ]
+    spec = poster_spec(
+        _ds(columns=cols, rows=[["A", 0.072], ["B", 0.046]], headline="A leads"), "bar"
+    )
+    assert not spec.get("pct")
+    assert all("pct" not in r for r in spec["ticker"])
 
 
 def test_hero_ladder_rows_become_the_ticker() -> None:
