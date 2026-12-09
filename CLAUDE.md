@@ -26,6 +26,10 @@ Engine behind @xFriars. Deterministic SQL-first stat detection, rendered as narr
 - **Statistical guards are load-bearing**: ECDF extremeness + empirical-Bayes shrinkage (small samples shrink toward population mean) + Benjamini-Hochberg FDR *within metric families* for one run + an alpha-investing wealth budget across the whole season's exploration (`detect/investing.py`, ADR-015). Naive "highest rate" rankings bypass all of it and produce noise.
 - **Coverage preflight**: `storage` exposes `can_support()` gates; check before promising a stat exists for a date range.
 
+## Visual review
+
+Every new or changed visual is reviewed by the `dataviz-designer` agent (`.claude/agents/dataviz-designer.md`) on the rendered PNG before it is called done.
+
 ## Stack & commands
 
 - Python 3.12, DuckDB (schema v19), Typer CLI, Playwright render, React 18 + Vite studio.
