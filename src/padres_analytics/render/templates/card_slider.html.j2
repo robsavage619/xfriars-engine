@@ -134,10 +134,13 @@ html, body {
   const W = container.offsetWidth  || 540;
   const H = container.offsetHeight || 480;
 
-  const PAD = 30, TOP = 46, LABEL_W = 148, VALUE_W = 92;
+  // One mark per row on a labelled 0-100 scale, best first, measured from the middle.
+  data.sort((a, b) => b.pct - a.pct);
+
+  const PAD = 30, TOP = 58, LABEL_W = 148, VALUE_W = 92;
   const x = d3.scaleLinear().domain([0, 100]).range([PAD + LABEL_W, W - PAD - VALUE_W]);
   const rowH = (H - TOP - 6) / data.length;
-  const r = Math.min(13, rowH * 0.24);
+  const r = Math.min(11, rowH * 0.2);
 
   const svg = d3.select("#chart-area").append("svg").attr("width", W).attr("height", H);
   const add = (tag, attrs) => {
@@ -149,30 +152,26 @@ html, body {
     { x: px, y: py, "font-size": size, fill: MARKS.ink, "font-family": "Space Grotesk, sans-serif" },
     extra)).text(str);
 
-  // Legend drawn with the real marks.
-  Baseball.ring(svg.node(), PAD + 8, 22, MARKS);
-  text(PAD + 24, 27, "League middle", 14, { fill: "{{ ink_soft }}" });
-  Baseball.ball(svg.node(), PAD + 156, 22, 9, MARKS);
-  text(PAD + 172, 27, "Percentile rank", 14, { fill: "{{ ink_soft }}" });
-
-  add("line", { x1: x(50), x2: x(50), y1: TOP, y2: H - 6, stroke: "{{ hairline }}",
-                "stroke-width": 1.5, "stroke-dasharray": "2 4" });
+  const quiet = { fill: "{{ ink_soft }}" };
+  text(x(0), 22, "\u2190 worse", 12, quiet);
+  text(x(100), 22, "better \u2192", 12, Object.assign({ "text-anchor": "end" }, quiet));
+  [[0, "0"], [50, "50 = league middle"], [100, "100"]].forEach(([v, label]) => {
+    text(x(v), 44, label, 12, Object.assign({ "text-anchor": "middle" }, quiet));
+    add("line", { x1: x(v), x2: x(v), y1: TOP - 4, y2: H - 6,
+                  stroke: v === 50 ? "{{ brown }}" : "{{ hairline }}", "stroke-width": v === 50 ? 1.5 : 1 });
+  });
 
   data.forEach((d, i) => {
     const cy = TOP + i * rowH + rowH / 2;
-    if (i) add("line", { x1: PAD, x2: W - PAD, y1: TOP + i * rowH, y2: TOP + i * rowH,
-                         stroke: "rgba(28,23,20,0.08)" });
     text(PAD, cy + 6, d.label, 17, { "font-weight": 600 });
-    add("line", { x1: x(0), x2: x(100), y1: cy, y2: cy, stroke: "rgba(28,23,20,0.10)",
-                  "stroke-width": 2, "stroke-linecap": "round" });
-    Baseball.tail(svg.node(), x(50), x(d.pct), cy, r * 0.6, savant(d.pct));
-    Baseball.ring(svg.node(), x(50), cy, Object.assign({ r: 6 }, MARKS));
+    add("rect", { x: Math.min(x(50), x(d.pct)), y: cy - 3, width: Math.abs(x(d.pct) - x(50)),
+                  height: 6, fill: savant(d.pct) });
     Baseball.ball(svg.node(), x(d.pct), cy, r, MARKS);
 
     const pct = Math.round(d.pct);
-    const value = text(W - PAD, cy + 12, String(pct), 36,
+    const value = text(W - PAD, cy + 11, String(pct), 32,
       { "text-anchor": "end", "font-family": "Big Shoulders Display, sans-serif", "font-weight": 900 });
-    value.append("tspan").attr("font-size", 18).attr("font-weight", 700).text(suffix(pct));
+    value.append("tspan").attr("font-size", 17).attr("font-weight", 700).text(suffix(pct));
   });
 
   document.getElementById("chart-ready").style.display = "block";
