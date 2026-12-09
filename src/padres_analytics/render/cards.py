@@ -34,6 +34,7 @@ from padres_analytics.render.tokens import (
     BROWN_DIM,
     CARD_VIEWPORT_H,
     CARD_VIEWPORT_W,
+    CAVEAT_TTF,
     D3_JS,
     DENSITY_RAMP,
     DEVICE_SCALE,
@@ -56,6 +57,7 @@ from padres_analytics.render.tokens import (
     PLOT_JS,
     POSITIVE,
     ROUGH_JS,
+    ROUGHJS,
     ROW_ALT,
     SLATE,
     SPACE_GROTESK_TTF,
@@ -206,6 +208,8 @@ def _token_kwargs() -> dict[str, object]:
         "d3_js": str(D3_JS),
         "plot_js": str(PLOT_JS),
         "rough_js": str(ROUGH_JS),
+        "roughjs": str(ROUGHJS),
+        "caveat_ttf": str(CAVEAT_TTF),
         "dm_sans_ttf": str(DM_SANS_TTF),
         "big_shoulders_ttf": str(BIG_SHOULDERS_TTF),
         "space_grotesk_ttf": str(SPACE_GROTESK_TTF),
@@ -274,6 +278,27 @@ LAYOUT_CHECK = """() => {
   });
   return out;
 }"""
+
+
+# Accuracy gate for hand-drawn charts: pen wobble must never move a mark off its data position.
+# Dots carry data-expect="cx,cy" (tolerance 1.5px); bars carry data-box="x,y,w,h" (3px, edges bow).
+DRIFT_CHECK = """() => {
+  const out = [];
+  document.querySelectorAll("[data-expect]").forEach(g => {
+    const [cx, cy] = g.dataset.expect.split(",").map(Number), b = g.getBBox();
+    const d = Math.hypot(b.x + b.width / 2 - cx, b.y + b.height / 2 - cy);
+    if (d > 1.5) out.push(`dot at ${cx.toFixed(0)},${cy.toFixed(0)} drifted ${d.toFixed(1)}px`);
+  });
+  document.querySelectorAll("[data-box]").forEach(g => {
+    const [x, y, w, h] = g.dataset.box.split(",").map(Number), b = g.getBBox();
+    const d = Math.max(Math.abs(b.x - x), Math.abs(b.y - y),
+                       Math.abs(b.x + b.width - x - w), Math.abs(b.y + b.height - y - h));
+    if (d > 3) out.push(`bar at ${x.toFixed(0)},${y.toFixed(0)} drifted ${d.toFixed(1)}px`);
+  });
+  return out.slice(0, 5);
+}"""
+
+_HANDDRAWN_CARDS = frozenset({"spray", "batspeed"})
 
 
 def html_to_png(
@@ -515,7 +540,8 @@ def _render_spatial(dataset: SpatialDataset, out_path: Path) -> str:
         team_logo=None if photo else _padres_logo(),
         **_token_kwargs(),
     )
-    _html_to_png(html, out_path, CARD_VIEWPORT_W, CARD_VIEWPORT_H)
+    check = DRIFT_CHECK if dataset.card in _HANDDRAWN_CARDS else None
+    _html_to_png(html, out_path, CARD_VIEWPORT_W, CARD_VIEWPORT_H, check)
     return dataset.card
 
 

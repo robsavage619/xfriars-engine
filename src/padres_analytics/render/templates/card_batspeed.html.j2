@@ -3,11 +3,17 @@
 <head>
 <meta charset="utf-8">
 <script src="file://{{ d3_js }}"></script>
+<script src="file://{{ roughjs }}"></script>
 <style>
 @font-face {
   font-family: "Big Shoulders Display";
   src: url("file://{{ big_shoulders_ttf }}") format("truetype");
   font-weight: 400 900;
+}
+@font-face {
+  font-family: "Caveat";
+  src: url("file://{{ caveat_ttf }}") format("truetype");
+  font-weight: 400 700;
 }
 @font-face {
   font-family: "Space Grotesk";
@@ -43,7 +49,7 @@ html, body { width: 540px; height: 675px; overflow: hidden; background: {{ paper
 
 .key { display: flex; justify-content: center; gap: 16px; padding: 8px 30px 0; flex-shrink: 0; }
 .key span { font-size: 11px; color: {{ text_muted }}; letter-spacing: 0.06em; text-transform: uppercase; display: flex; align-items: center; gap: 6px; }
-.sw { width: 11px; height: 9px; display: inline-block; }
+.sw { width: 11px; height: 11px; display: inline-block; border: 1.2px solid {{ ink }}; }
 
 .harness { display: flex; justify-content: center; flex-wrap: wrap; gap: 8px 14px; padding: 8px 30px 4px; flex-shrink: 0; }
 .chip { font-size: 11px; color: {{ ink_soft }}; letter-spacing: 0.08em; text-transform: uppercase; font-variant-numeric: tabular-nums; }
@@ -82,8 +88,8 @@ html, body { width: 540px; height: 675px; overflow: hidden; background: {{ paper
   {% endif %}
 
   <div class="key">
-    <span><i class="sw" style="background:{{ brown_dim }}"></i>Swing</span>
-    <span><i class="sw" style="background:{{ gold }}"></i>Fast (75+ mph)</span>
+    <span><i class="sw" style="background:repeating-linear-gradient(128deg, rgba(28,23,20,0.55) 0 1.4px, transparent 1.4px 3.2px)"></i>Swing</span>
+    <span><i class="sw" style="background:repeating-linear-gradient(128deg, {{ gold }} 0 1.4px, transparent 1.4px 3.2px)"></i>Fast (75+ mph)</span>
   </div>
 
   <div class="harness">
@@ -118,31 +124,36 @@ html, body { width: 540px; height: 675px; overflow: hidden; background: {{ paper
   const Y = c => (H - m.b) - c / maxC * (H - m.b - m.t);
   const bw = (X(52) - X(50)) * 0.46; // half bin width in px (2 mph bins)
 
-  // Baseline.
-  svg.append("line").attr("x1", m.l).attr("x2", W - m.r).attr("y1", H - m.b).attr("y2", H - m.b)
-    .attr("stroke", "rgba(28,23,20,0.25)").attr("stroke-width", 1);
+  // Hand-drawn layer. preserveVertices keeps every corner at its true data position;
+  // only the strokes between them wobble, and the seed makes a re-render identical.
+  const rc = rough.svg(svg.node());
+  const sketch = { roughness: 0.9, bowing: 0.8, preserveVertices: true };
+  const put = node => svg.node().appendChild(node);
+  const INK = "{{ ink }}", GOLD = "{{ gold }}";
 
-  // Bars — fast swings (>= 75) in gold, the rest muted brown.
-  svg.append("g").selectAll("rect").data(BINS).join("rect")
-    .attr("x", d => X(d.x) - bw).attr("y", d => Y(d.value))
-    .attr("width", bw * 2).attr("height", d => (H - m.b) - Y(d.value))
-    .attr("fill", d => d.x >= FAST ? "{{ gold }}" : "rgba(28,23,20,0.30)");
+  put(rc.line(m.l, H - m.b, W - m.r, H - m.b, { ...sketch, stroke: "rgba(28,23,20,0.55)", strokeWidth: 1.4, seed: 3 }));
 
-  // Average line.
-  svg.append("line").attr("x1", X(AVG)).attr("x2", X(AVG)).attr("y1", m.t).attr("y2", H - m.b)
-    .attr("stroke", "{{ ink }}").attr("stroke-width", 1.5).attr("stroke-dasharray", "4 3");
-  svg.append("text").attr("x", X(AVG)).attr("y", m.t + 2).attr("text-anchor", "middle")
-    .attr("font-family", "Space Grotesk").attr("font-size", 10).attr("font-weight", 700).attr("fill", "{{ ink }}")
-    .attr("paint-order", "stroke").attr("stroke", "{{ paper }}").attr("stroke-width", 3).text("AVG " + AVG.toFixed(0));
-
-  // x-axis ticks.
-  [60, 70, 80, 90].forEach(t => {
-    svg.append("text").attr("x", X(t)).attr("y", H - m.b + 16).attr("text-anchor", "middle")
-      .attr("font-family", "Space Grotesk").attr("font-size", 10).attr("fill", "{{ text_muted }}").text(t);
+  BINS.forEach((d, i) => {
+    const x = X(d.x) - bw, y = Y(d.value), w = bw * 2, h = (H - m.b) - y, fast = d.x >= FAST;
+    svg.append("rect").attr("x", x).attr("y", y).attr("width", w).attr("height", h)
+      .attr("fill", fast ? GOLD : "rgba(28,23,20,0.30)").attr("opacity", 0.28);
+    const bar = put(rc.rectangle(x, y, w, h, { ...sketch, seed: 11 + i, stroke: INK, strokeWidth: 1.3,
+      fill: fast ? GOLD : "rgba(28,23,20,0.55)", fillStyle: "hachure", hachureGap: 3.4, fillWeight: 1.7, hachureAngle: -52 }));
+    bar.dataset.box = [x, y, w, h].join(",");
   });
-  svg.append("text").attr("x", (m.l + W - m.r) / 2).attr("y", H - 4).attr("text-anchor", "middle")
-    .attr("font-family", "Space Grotesk").attr("font-size", 10).attr("fill", "{{ text_muted }}")
-    .attr("letter-spacing", "0.12em").text("BAT SPEED (MPH)");
+
+  put(rc.line(X(AVG), m.t, X(AVG), H - m.b, { ...sketch, stroke: INK, strokeWidth: 1.8, strokeLineDash: [6, 5], seed: 5 }));
+  svg.append("text").attr("x", X(AVG) - 8).attr("y", m.t + 6).attr("text-anchor", "end")
+    .attr("font-family", "Caveat").attr("font-size", 19).attr("font-weight", 700).attr("fill", INK)
+    .attr("paint-order", "stroke").attr("stroke", "{{ paper }}").attr("stroke-width", 4).text("avg " + AVG.toFixed(1));
+
+  [50, 60, 70, 80, 90].forEach(t => {
+    svg.append("text").attr("x", X(t)).attr("y", H - m.b + 18).attr("text-anchor", "middle")
+      .attr("font-family", "Caveat").attr("font-size", 17).attr("font-weight", 600).attr("fill", "{{ ink_soft }}").text(t);
+  });
+  svg.append("text").attr("x", (m.l + W - m.r) / 2).attr("y", H - 6).attr("text-anchor", "middle")
+    .attr("font-family", "Caveat").attr("font-size", 18).attr("font-weight", 600).attr("fill", "{{ text_muted }}")
+    .text("bat speed (mph)");
 
   const ttl = document.querySelector(".title"), hbox = document.querySelector(".header-left");
   document.fonts.ready.then(() => {

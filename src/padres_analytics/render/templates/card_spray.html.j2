@@ -4,11 +4,17 @@
 <meta charset="utf-8">
 <script src="file://{{ d3_js }}"></script>
 <script src="file://{{ plot_js }}"></script>
+<script src="file://{{ roughjs }}"></script>
 <style>
 @font-face {
   font-family: "Big Shoulders Display";
   src: url("file://{{ big_shoulders_ttf }}") format("truetype");
   font-weight: 400 900;
+}
+@font-face {
+  font-family: "Caveat";
+  src: url("file://{{ caveat_ttf }}") format("truetype");
+  font-weight: 400 700;
 }
 @font-face {
   font-family: "Space Grotesk";
@@ -150,12 +156,25 @@ html, body { width: 540px; height: 675px; overflow: hidden; background: {{ paper
     r: { type: "identity" },
     marks: [
       Plot.density(PTS, { x: "x", y: "y", bandwidth: 20, thresholds: 7, fill: BROWN, fillOpacity: 0.055, stroke: BROWN, strokeOpacity: 0.18 }),
-      Plot.line([[-R * D, R * D], [0, 0], [R * D, R * D]], { stroke: BROWN, strokeOpacity: 0.45 }),
-      Plot.line(arc, { stroke: BROWN, strokeOpacity: 0.5, strokeWidth: 1.5 }),
-      Plot.dot([[0, 0]], { r: 6, fill: BROWN }),
-      Plot.dot(pts, { x: "x", y: "y", r: d => hr(d) ? 5.5 : 3.6, fill: d => FILLS[d.kind] || FILLS.out, stroke: PAPER, strokeWidth: 0.8 }),
     ],
   }));
+
+  // Hand-drawn layer over Plot's soft density. px/py reproduce Plot's scales exactly, so each
+  // dot sits at its true coordinate; only the pen strokes wobble (seeded, so renders repeat).
+  const svg = el.querySelector("svg"), rc = rough.svg(svg);
+  const px = x => W / 2 + x * k, py = y => H - y * k - 72;
+  const pen = { roughness: 0.8, bowing: 1, preserveVertices: true };
+  const put = n => svg.appendChild(n);
+  put(rc.linearPath([[px(-R * D), py(R * D)], [px(0), py(0)], [px(R * D), py(R * D)]], { ...pen, stroke: BROWN, strokeWidth: 1.4, seed: 4 }));
+  put(rc.linearPath(arc.map(([x, y]) => [px(x), py(y)]), { ...pen, bowing: 0.6, stroke: BROWN, strokeWidth: 1.7, seed: 9 }));
+  pts.forEach((d, i) => {
+    const r = hr(d) ? 5.5 : (d.kind === "out" ? 2.8 : 3.6), col = FILLS[d.kind] || FILLS.out;
+    const dot = put(rc.circle(px(d.x), py(d.y), r * 2, { roughness: 0.3, maxRandomnessOffset: 0.3, seed: 100 + i,
+      fill: col, fillStyle: "solid", stroke: col, strokeWidth: 0.6 }));
+    dot.setAttribute("opacity", 0.82);
+    dot.dataset.expect = px(d.x) + "," + py(d.y);
+  });
+  put(rc.circle(px(0), py(0), 12, { ...pen, seed: 2, fill: BROWN, fillStyle: "solid", stroke: BROWN }));
 
   const ttl = document.querySelector(".title"), box = document.querySelector(".header-left");
   document.fonts.ready.then(() => {
