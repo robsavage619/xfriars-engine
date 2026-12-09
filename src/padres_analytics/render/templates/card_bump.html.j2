@@ -150,9 +150,13 @@ html, body { width: 540px; height: 675px; overflow: hidden; background: {{ paper
     });
 
     // End labels: the final standings ladder, the Padres' gap to the leader in type.
+    const endRk = c => BY[c][BY[c].length - 1].rk;
     ORDER.forEach(c => {
-      const p = BY[c], endRk = p[p.length - 1].rk, lc = c.toLowerCase();
-      const px = RIGHT, py = yBand(endRk);
+      const lc = c.toLowerCase();
+      // Clubs tied at the end share a band; stack their labels so none sit on another.
+      const mates = ORDER.filter(o => endRk(o) === endRk(c));
+      const gap = Math.min(30, (bandH - 8) / mates.length);
+      const px = RIGHT, py = yBand(endRk(c)) + (mates.indexOf(c) - (mates.length - 1) / 2) * gap;
       const rec = c + " " + F[lc + "_wins"] + "-" + F[lc + "_losses"];
       if (c === SD) {
         txt(px, py - 9, rec, { size: 14, anchor: "end" });
