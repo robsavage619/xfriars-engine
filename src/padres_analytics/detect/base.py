@@ -287,6 +287,40 @@ def _supersede(
         logger.info("Superseded candidate %s with %s", old_id, candidate.candidate_id)
 
 
+def _retire_batch_twins(conn: duckdb.DuckDBPyConnection, candidates: list[StatCandidate]) -> None:
+    """Keep one card per claim when a single batch holds several figures for it.
+
+    :func:`_supersede` spares every id in the batch, so two figures for one claim
+    emitted together would both stay on the Board. The higher-scoring one is
+    kept, the later one on a tie; a card with a draft is left as it is.
+    """
+    groups: dict[tuple[str, str | None, str | None], list[StatCandidate]] = {}
+    for c in candidates:
+        window = c.coverage_window if c.payload_kind == "spatial" else None
+        groups.setdefault((c.detector, c.subject, window), []).append(c)
+
+    drafted: set[str] | None = None
+    for twins in groups.values():
+        keep = max(reversed(twins), key=lambda c: c.novelty_score)
+        for other in twins:
+            if other.candidate_id == keep.candidate_id:
+                continue
+            if drafted is None:
+                drafted = {
+                    r[0] for r in conn.execute("SELECT candidate_id FROM tweet_drafts").fetchall()
+                }
+            if other.candidate_id in drafted:
+                continue
+            conn.execute(
+                "UPDATE stat_candidates SET status = 'superseded' "
+                "WHERE candidate_id = ? AND status = 'new'",
+                [other.candidate_id],
+            )
+            logger.info(
+                "Superseded %s with %s in the same batch", other.candidate_id, keep.candidate_id
+            )
+
+
 def outdated_by(conn: duckdb.DuckDBPyConnection, candidate_id: str) -> str | None:
     """Why this candidate's figures can no longer be used, or None if they can.
 
@@ -391,6 +425,8 @@ def emit(
                 threshold,
                 "; ".join(interest.flags) or "no reason recorded",
             )
+            # Dull now still means the old figures are stale.
+            _supersede(conn, c, batch_ids)
             continue
 
         existing = conn.execute(
@@ -413,6 +449,7 @@ def emit(
             continue
 
         if budget is not None and not _fund(budget, c, charges):
+            _supersede(conn, c, batch_ids)
             continue
 
         conn.execute(
@@ -441,6 +478,8 @@ def emit(
         _supersede(conn, c, batch_ids)
         inserted += 1
         logger.info("Emitted candidate %s (%s)", c.candidate_id, c.detector)
+
+    _retire_batch_twins(conn, candidates)
 
     if budget is not None:
         _settle(conn, budget, charges, battery_size)

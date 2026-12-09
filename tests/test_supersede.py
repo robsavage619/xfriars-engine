@@ -5,9 +5,11 @@ from __future__ import annotations
 from datetime import date
 
 import duckdb
+import pytest
 
 from padres_analytics.detect.base import emit
 from padres_analytics.detect.candidates import StatCandidate, make_candidate_id
+from padres_analytics.detect.interest import Interest
 
 
 def _card(
@@ -59,7 +61,10 @@ def test_figure_that_reverts_revives_its_row(padres_db) -> None:
 
 
 def test_re_emitting_current_card_clears_existing_duplicates(padres_db) -> None:
-    emit(padres_db, [_card(206), _card(213)])  # the pair already on the board
+    emit(padres_db, [_card(206)])
+    padres_db.execute("UPDATE stat_candidates SET status = 'superseded'")
+    emit(padres_db, [_card(213)])
+    padres_db.execute("UPDATE stat_candidates SET status = 'new'")  # the pair already on the board
     emit(padres_db, [_card(213)])
 
     assert _statuses(padres_db) == {"206 HR": "superseded", "213 HR": "new"}
@@ -92,3 +97,28 @@ def test_spatial_cards_for_other_seasons_both_stay(padres_db) -> None:
         )
 
     assert set(_statuses(padres_db).values()) == {"new"}
+
+
+def test_two_figures_for_one_claim_in_one_batch_leave_one_card(padres_db) -> None:
+    emit(padres_db, [_card(206), _card(213)])
+
+    assert sorted(_statuses(padres_db).values()) == ["new", "superseded"]
+
+
+def test_one_batch_keeps_a_card_for_each_distinct_claim(padres_db) -> None:
+    emit(padres_db, [_card(206), _card(1, subject="SDP|career_sb|665487|2026")])
+
+    assert set(_statuses(padres_db).values()) == {"new"}
+
+
+def test_a_dull_restatement_still_retires_the_stale_card(
+    padres_db, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    emit(padres_db, [_card(206)])
+    monkeypatch.setattr(
+        "padres_analytics.detect.interest.score_candidate",
+        lambda *a, **k: Interest(score=0.0, surprise_bits=0.0, search_bits=0.0, scored=True),
+    )
+
+    assert emit(padres_db, [_card(213)]) == 0
+    assert _statuses(padres_db) == {"206 HR": "superseded"}
