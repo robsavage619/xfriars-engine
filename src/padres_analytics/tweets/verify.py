@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
@@ -384,11 +385,114 @@ def check_scope_upgrade(framing: str, caption: str) -> list[str]:
     return violations
 
 
-def digit_audit(text: str, facts_json: dict | str) -> list[str]:
-    """Check that every number token in text appears in facts_json.
+# Words that name what a number is. The same table reads a caption's words and a
+# fact's key path, so "38 homers" and a column keyed "hr" land on one claim.
+_CLAIMS: dict[str, tuple[str, ...]] = {
+    "rank": ("rank", "ranks", "ranked", "ranking"),
+    "percentile": ("percentile", "percentiles"),
+    "hr": ("hr", "hrs", "homer", "homers", "homerun"),
+    "rbi": ("rbi", "rbis"),
+    "sb": ("sb", "steals", "stolen", "stolenbases"),
+    "hits": ("hits",),
+    "war": ("war", "bwar", "fwar"),
+    "era": ("era",),
+    "fip": ("fip",),
+    "ops": ("ops",),
+    "games": ("games",),
+    "pa": ("pa", "pas"),
+}
+_CLAIM_OF = {word: claim for claim, words in _CLAIMS.items() for word in words}
+_NUMBER = re.compile(r"\b\d+(?:\.\d+)?(?:st|nd|rd|th)?\b|\.\d+\b")
+_CLAUSE_BREAK = re.compile(r"[,;:!?()\[\]\u2014\u2013\n]|\.(?=\s|$)")
+_ITEM = re.compile(rf"{_NUMBER.pattern}|[a-z]+")
 
-    Every digit token in the caption must be present in the raw JSON string
-    of facts_json. Years, ranks, and stat values are all checked.
+
+def _value(tok: str) -> float | None:
+    try:
+        return float(re.sub(r"(st|nd|rd|th)$", "", tok))
+    except ValueError:
+        return None
+
+
+def _claims_in(words: str) -> set[str]:
+    words = re.sub(r"home[\s_-]?runs?", "homerun", words.lower())
+    return {_CLAIM_OF[w] for w in re.findall(r"[a-z]+", words) if w in _CLAIM_OF}
+
+
+def _numeric_facts(facts: Any) -> list[tuple[float, set[str]]]:
+    """Every number in the facts with the claims its key path names.
+
+    Prose leaves (headline, framing, notes) are skipped: a number inside a sentence
+    is bound to whatever that sentence says, which no key records. Table cells take
+    their column's key and label.
+    """
+    out: list[tuple[float, set[str]]] = []
+
+    def walk(node: Any, path: str) -> None:
+        if isinstance(node, dict):
+            cols = node.get("columns")
+            for key, child in node.items():
+                if key == "rows" and isinstance(cols, list) and isinstance(child, list):
+                    for row in child:
+                        cells = row if isinstance(row, list) else [row]
+                        for col, cell in zip(cols, cells, strict=False):
+                            name = (
+                                f"{col.get('key', '')} {col.get('label', '')}"
+                                if isinstance(col, dict)
+                                else str(col)
+                            )
+                            walk(cell, f"{path} {name}")
+                else:
+                    walk(child, f"{path} {key}")
+        elif isinstance(node, list):
+            for child in node:
+                walk(child, path)
+        elif not isinstance(node, bool) and isinstance(node, int | float | str):
+            val = _value(str(node).strip()) if isinstance(node, str) else float(node)
+            if val is not None:
+                out.append((val, _claims_in(path)))
+
+    walk(facts, "")
+    return out
+
+
+def _stated_claim(clause: str, start: int, end: int) -> str | None:
+    """The claim a number's own words give it: the next word, else the two before."""
+    before = [m.group(0) for m in _ITEM.finditer(clause[:start])][-2:][::-1]
+    after = [m.group(0) for m in _ITEM.finditer(clause[end:])][:1]
+    for word in after + before:
+        if claims := _claims_in(word):
+            return next(iter(claims))
+    return None
+
+
+def _claim_offenders(text: str, facts: Any) -> list[str]:
+    """Numbers whose stated claim the facts contradict.
+
+    A number fails only when the facts hold it solely under other named claims,
+    e.g. "38 homers" where 38 is only a rank. A number with no claim word next to
+    it, or one the facts also hold under an unnamed key, passes here and rests on
+    the existence check.
+    """
+    facts_nums = _numeric_facts(facts)
+    offenders: list[str] = []
+    for clause in _CLAUSE_BREAK.split(re.sub(r"home[\s_-]?runs?", "homerun", text.lower())):
+        for m in _NUMBER.finditer(clause):
+            claim = _stated_claim(clause, m.start(), m.end())
+            val = _value(m.group(0))
+            held = [claims for v, claims in facts_nums if v == val]
+            if claim and held and all(held) and not any(claim in c for c in held):
+                bound = sorted(set().union(*held))
+                offenders.append(f"{m.group(0)} (stated as {claim}, facts hold it as {bound})")
+    return offenders
+
+
+def digit_audit(text: str, facts_json: dict | str) -> list[str]:
+    """Check every number token in text against facts_json, and against its claim.
+
+    Two checks. Existence: every number, ordinals included, must appear in the raw
+    JSON string of facts_json. Claim: a number whose words name what it is must not
+    be held by the facts only under a different claim (see :func:`_claim_offenders`).
 
     Args:
         text: The tweet caption (≤280 chars).
@@ -397,18 +501,15 @@ def digit_audit(text: str, facts_json: dict | str) -> list[str]:
     Returns:
         List of offending tokens (empty = audit passed).
     """
-    import re
-
     facts_str = (
         json.dumps(facts_json, sort_keys=True, default=str)
         if isinstance(facts_json, dict)
         else facts_json
     )
 
-    # Extract all number tokens: integers and decimals (including leading-dot form)
-    tokens = re.findall(r"\b\d+(?:\.\d+)?\b|\.\d+\b", text)
     offenders: list[str] = []
-    for tok in tokens:
+    for match in _NUMBER.finditer(text):
+        tok = re.sub(r"(st|nd|rd|th)$", "", match.group(0))
         # Normalize: "0.394" and ".394" should both match ".394" in facts
         normalized = [tok]
         if tok.startswith("0."):
@@ -419,4 +520,10 @@ def digit_audit(text: str, facts_json: dict | str) -> list[str]:
         if not any(n in facts_str for n in normalized):
             offenders.append(tok)
 
-    return offenders
+    if offenders:
+        return offenders
+    try:
+        facts = json.loads(facts_json) if isinstance(facts_json, str) else facts_json
+    except json.JSONDecodeError:
+        return offenders
+    return _claim_offenders(text, facts)

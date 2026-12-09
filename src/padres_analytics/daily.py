@@ -249,7 +249,8 @@ def run_briefing(
     caption = build_caption(chosen)
     # Stats and caveats only: auditing against the angle's own prose would pass anything.
     facts = {
-        "stats": [sorted(_stat_tokens(s)) for s in chosen.stats],
+        # Keyed by stat so the audit can bind each number to the claim it states.
+        "stats": [{s.key: sorted(_stat_tokens(s))} for s in chosen.stats],
         "caveats": chosen.caveats,
     }
     offenders = digit_audit(caption, facts)

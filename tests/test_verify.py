@@ -94,3 +94,36 @@ def test_path_b_fails_on_too_many_rows(padres_db: duckdb.DuckDBPyConnection) -> 
     prov = [{"source_table": "hist.game_logs", "sql": "SELECT 1", "as_of": "2024-06-09"}]
     with pytest.raises(VerificationError, match="10"):
         verify_path_b(padres_db, "cid_rows", facts, prov)
+
+
+# The SB leaderboard shape: rank in facts, season totals in the table rows.
+_SB_LEADERS = {
+    "kind": "dataset",
+    "columns": [{"key": "player", "label": "Player"}, {"key": "value", "label": "SB"}],
+    "rows": [["Chandler Simpson", 31], ["Fernando Tatis Jr.", 17]],
+    "headline": "Fernando Tatis Jr. ranks #7 in MLB SB (17) in 2026",
+    "facts": {"season": 2026, "padre_rank": 7, "padre_value_raw": "17"},
+}
+
+
+def test_digit_audit_fails_a_rank_stated_as_a_total() -> None:
+    assert digit_audit("Tatis has 7 steals in 2026.", _SB_LEADERS) == [
+        "7 (stated as sb, facts hold it as ['rank'])"
+    ]
+
+
+def test_digit_audit_passes_each_number_on_its_own_claim() -> None:
+    text = "Tatis has 17 steals in 2026, ranked 7th in MLB."
+    assert digit_audit(text, _SB_LEADERS) == []
+
+
+def test_digit_audit_fails_a_total_stated_as_a_rank() -> None:
+    assert digit_audit("Tatis ranks 17th with 7 steals.", _SB_LEADERS) != []
+
+
+def test_digit_audit_checks_ordinals_exist() -> None:
+    assert digit_audit("Tatis ranks 4th in MLB.", _SB_LEADERS) == ["4"]
+
+
+def test_digit_audit_ignores_numbers_with_no_claim_word() -> None:
+    assert digit_audit("Tatis, 7 of them in May.", _SB_LEADERS) == []
