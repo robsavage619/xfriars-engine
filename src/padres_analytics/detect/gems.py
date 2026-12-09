@@ -40,6 +40,7 @@ _STATS: tuple[tuple[str, str, str, int], ...] = (
     ("doubles", "double", "2B", 12),
 )
 _TOP_N = 10  # rows shown on the all-time bar card
+_WINDOW = 7  # rows on a leaderboard card, centred on its subject
 _RANK_CEILING = 15  # only surface an active player inside the all-time top N
 
 
@@ -146,33 +147,58 @@ def _build_chase_card(
     tied = sum(r[2] == total for r in board) > 1
     place = f"{'tied for ' if tied else ''}{ordinal(rank)}"
 
+    rival: tuple[int, str, int, int] | None
     if rank == 1:
         lead = "tied for the Padres' all-time" if tied else "the Padres' all-time"
         word = "lead" if tied else "leader"
         headline = f"{pname} is {lead} {noun} {word} ({total} {abbr})"
+        takeaway = f"{pname} leads the Padres' career {noun} list"
         tier = "franchise_record"
+        # The player closest behind him is the one the poster sets him against.
+        rival = next((r for r in board if r[2] < total), None)
     else:
         # rank - 1 players hold a bigger total; the last of them is next up.
-        _, ahead_raw, ahead_total, _ = board[rank - 2]
-        gap = ahead_total - total
+        rival = board[rank - 2]
+        gap = rival[2] - total
         if gap <= gap_thresh:
             headline = (
-                f"{pname} ({total} {abbr}) is {gap} behind {fmt_name(ahead_raw)} "
-                f"({ahead_total}) on the Padres' all-time {noun} list"
+                f"{pname} ({total} {abbr}) is {gap} behind {fmt_name(rival[1])} "
+                f"({rival[2]}) on the Padres' all-time {noun} list"
             )
+            takeaway = f"{pname} is chasing {fmt_name(rival[1])}"
             tier = "chase"
         else:
             headline = f"{pname} is {place} on the Padres' all-time {noun} list ({total} {abbr})"
+            takeaway = f"{pname} is {place} on the Padres' career {noun} list"
             tier = "rank"
 
-    shown = board[:_TOP_N]
+    # Seven rows around the subject: enough to see who is above and below him.
+    lo = max(0, min(index - 3, len(board) - _WINDOW))
+    shown = board[lo : lo + _WINDOW]
     rows: list[list[str | int | float | None]] = [[fmt_name(r[1]), int(r[2])] for r in shown]
-    if index >= _TOP_N:
-        shown = [*shown, board[index]]
-        rows.append([pname, int(total)])
-    highlight = [
-        Mark(row_index=i, label=fmt_name(r[1])) for i, r in enumerate(shown) if r[0] in active
-    ]
+    highlight = [Mark(row_index=index - lo, label=pname)]
+    row_ranks = [1 + sum(o[2] > r[2] for o in board) for r in shown]
+
+    facts: dict[str, str | int | float] = {
+        "padre_player_id": pid,
+        "player_name": pname,
+        "career_total": int(total),
+        "franchise_rank": rank,
+        "place": place,
+        "stat": abbr,
+        "tier": tier,
+        "takeaway": takeaway,
+        "row_ranks": ",".join(str(r) for r in row_ranks),
+    }
+    if rival is not None:
+        rival_rank = 1 + sum(o[2] > rival[2] for o in board)
+        facts.update(
+            rival_name=fmt_name(rival[1]),
+            rival_total=int(rival[2]),
+            rival_place=ordinal(rival_rank),
+            gap=abs(int(rival[2]) - int(total)),
+            relation="ahead" if rank == 1 else "behind",
+        )
 
     dataset = ChartDataset(
         title=f"PADRES ALL-TIME {abbr}",
@@ -189,15 +215,8 @@ def _build_chase_card(
         headline=headline,
         claim_scope="franchise_1969",
         population_label=f"Padres franchise, 1969-{as_of.year}",
-        card_hint="bar",
-        facts={
-            "player_name": pname,
-            "career_total": int(total),
-            "franchise_rank": rank,
-            "row_ranks": ",".join(str(1 + sum(o[2] > r[2] for o in board)) for r in shown),
-            "stat": abbr,
-            "tier": tier,
-        },
+        card_hint="poster",
+        facts=facts,
     )
 
     # A franchise record or a countdown to passing a legend has no statistical

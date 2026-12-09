@@ -336,6 +336,7 @@ _CARD_TEMPLATES: dict[str, str] = {
     "scatter": "card_scatter.html.j2",
     "bar": "card_bar.html.j2",
     "conjunction": "card_conjunction.html.j2",
+    "poster": "card_poster.html.j2",
 }
 
 # Spatial (event-level) cards — each carries the rigor harness. Grows per phase.
@@ -424,6 +425,7 @@ def _render_dataset(
         hero=hero,
         photo=photo,
         framing=dataset.framing,
+        takeaway=str(dataset.facts.get("takeaway", "")),
         population_label=dataset.population_label,
         n=dataset.n,
         dataset=json.dumps(dataset.model_dump(mode="json"), default=str),

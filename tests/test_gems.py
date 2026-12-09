@@ -65,7 +65,7 @@ def test_active_player_highlighted_on_card() -> None:
         if c.facts_json["facts"]["stat"] == "HR"
     )
     assert any(m["label"] == "Active Star" for m in hr.facts_json["highlight"])
-    assert hr.facts_json["card_hint"] == "bar"
+    assert hr.facts_json["card_hint"] == "poster"
 
 
 def test_every_ranked_active_padre_gets_a_card_and_ties_share_a_place() -> None:
@@ -83,8 +83,14 @@ def test_every_ranked_active_padre_gets_a_card_and_ties_share_a_place() -> None:
     second = hr["Second Active"]
     assert second["facts"]["franchise_rank"] == 12
     assert "is tied for 12th on" in second["headline"]
-    assert second["rows"][-1] == ["Second Active", 90]
-    assert second["facts"]["row_ranks"].endswith(",10,12")
+    assert len(second["rows"]) == 7
+    assert [m["label"] for m in second["highlight"]] == ["Second Active"]
+    assert second["rows"][second["highlight"][0]["row_index"]] == ["Second Active", 90]
+    assert second["facts"]["row_ranks"].endswith("12,12")
+    assert (
+        second["facts"]["takeaway"]
+        == "Second Active is tied for 12th on the Padres' career home run list"
+    )
 
 
 def test_no_active_player_no_gem() -> None:
@@ -424,3 +430,22 @@ def test_emit_never_suppresses_an_unscored_candidate() -> None:
         novelty_score=0.9,
     )
     assert emit(conn, [cand]) == 1
+
+
+def test_chase_card_sets_the_subject_against_his_rival() -> None:
+    cands = CareerChaseDetector().run(_conn(_legends_plus(277)), date(2026, 6, 16))
+    hr = next(c for c in cands if c.facts_json["facts"]["stat"] == "HR")
+    facts = hr.facts_json["facts"]
+
+    assert facts["takeaway"] == "Active Star is chasing Legend 1"
+    assert (facts["rival_name"], facts["rival_total"], facts["gap"]) == ("Legend 1", 280, 3)
+    assert facts["relation"] == "behind"
+    assert facts["padre_player_id"] == 1
+
+
+def test_franchise_leader_card_is_set_against_the_runner_up() -> None:
+    cands = CareerChaseDetector().run(_conn(_legends_plus(320)), date(2026, 6, 16))
+    hr = next(c for c in cands if c.facts_json["facts"]["stat"] == "HR")
+    facts = hr.facts_json["facts"]
+
+    assert (facts["relation"], facts["rival_name"], facts["gap"]) == ("ahead", "Legend 0", 20)

@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<style>
+@font-face {
+  font-family: "Big Shoulders Display";
+  src: url("file://{{ big_shoulders_ttf }}") format("truetype");
+  font-weight: 400 900;
+}
+@font-face {
+  font-family: "Space Grotesk";
+  src: url("file://{{ space_grotesk_ttf }}") format("truetype");
+  font-weight: 100 900;
+}
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { width: 540px; height: 675px; overflow: hidden; background: {{ paper }}; }
+.card {
+  position: relative; width: 540px; height: 675px; overflow: hidden;
+  background: {{ paper }}; font-family: "Space Grotesk", sans-serif; color: {{ ink }};
+}
+.top-rule { position: absolute; left: 0; right: 0; top: 0; height: 4px; background: {{ brown }}; z-index: 3; }
+
+/* The face: a gold-and-ink duotone cut off by the top and right edges. */
+.face, .gapmark {
+  position: absolute; right: 0; top: 4px; width: 262px; height: 372px; overflow: hidden;
+  background: #E2B94E;
+}
+/* Torn paper edge along the bottom, a soft fade into the paper on the left,
+   and a darker gold tear peeking out underneath. */
+.face, .tear {
+  clip-path: polygon(0 0, 100% 0, 100.0% 94.0%, 97.8% 93.6%, 95.7% 94.9%, 93.5% 94.2%, 91.3% 94.6%, 89.1% 94.2%, 87.0% 93.4%, 84.8% 94.5%, 82.6% 93.3%, 80.4% 94.3%, 78.3% 94.2%, 76.1% 93.4%, 73.9% 94.3%, 71.7% 95.3%, 69.6% 93.5%, 67.4% 93.8%, 65.2% 94.8%, 63.0% 96.5%, 60.9% 94.7%, 58.7% 94.2%, 56.5% 95.7%, 54.3% 93.3%, 52.2% 95.4%, 50.0% 94.0%, 47.8% 94.4%, 45.7% 93.5%, 43.5% 94.0%, 41.3% 95.3%, 39.1% 93.7%, 37.0% 94.7%, 34.8% 94.9%, 32.6% 95.0%, 30.4% 94.6%, 28.3% 93.4%, 26.1% 93.4%, 23.9% 93.7%, 21.7% 95.0%, 19.6% 94.3%, 17.4% 94.8%, 15.2% 94.7%, 13.0% 94.4%, 10.9% 94.0%, 8.7% 95.3%, 6.5% 95.0%, 4.3% 93.8%, 2.2% 95.5%, 0.0% 94.6%);
+}
+.face { -webkit-mask-image: linear-gradient(to right, transparent 0, #000 38%); mask-image: linear-gradient(to right, transparent 0, #000 38%); }
+.tear { position: absolute; right: 0; top: 14px; width: 262px; height: 372px; background: {{ gold }}; -webkit-mask-image: linear-gradient(to right, transparent 0, #000 38%); mask-image: linear-gradient(to right, transparent 0, #000 38%); z-index: 0; }
+.face { z-index: 1; }
+.face img { width: 100%; height: 100%; object-fit: cover; object-position: center top;
+            filter: grayscale(1) contrast(1.2) brightness(1.25); mix-blend-mode: multiply; }
+.gapmark { /* stands in for the face when there is no photo */
+  display: none; flex-direction: column; align-items: center; justify-content: center;
+  font-family: "Big Shoulders Display", sans-serif; font-weight: 800; color: {{ ink }};
+}
+.gapmark .n { font-size: 250px; line-height: 0.8; }
+.gapmark .u { font-size: 26px; letter-spacing: 0.08em; text-transform: uppercase; margin-top: 14px; }
+
+.left { position: absolute; left: 30px; top: 20px; width: 232px; z-index: 2; }
+.kicker { font-weight: 600; font-size: 13px; color: {{ brown_dim }}; letter-spacing: 0.22em; text-transform: uppercase; }
+.duel { margin-top: 14px; }
+.who { display: inline-block; font-size: 13px; font-weight: 600; letter-spacing: 0.08em;
+       text-transform: uppercase; color: {{ ink_soft }}; white-space: nowrap; }
+.num {
+  display: block; font-family: "Big Shoulders Display", sans-serif; font-weight: 800;
+  line-height: 0.8; white-space: nowrap; margin-left: -3px;
+}
+.num span { display: inline-block; }
+.num.me { font-size: 160px; color: {{ ink }}; margin-top: 8px; }
+.num.rival { font-size: 116px; color: {{ brown_dim }}; margin-top: 8px; }
+.pill {
+  display: inline-block; margin: 16px 0 14px; padding: 5px 12px; border-radius: 999px;
+  background: {{ ink }}; color: {{ paper }}; font-weight: 700; font-size: 15px;
+  letter-spacing: 0.08em; text-transform: uppercase;
+}
+
+/* The headline gets its own band: the one typographic moment on the card. */
+.band { position: absolute; left: 30px; right: 30px; top: 392px; padding-top: 14px; border-top: 3px solid {{ gold }}; }
+.takeaway {
+  font-family: "Big Shoulders Display", sans-serif; font-weight: 800; font-size: 40px;
+  line-height: 0.96; text-transform: uppercase; letter-spacing: 0.005em;
+}
+
+.ticker { position: absolute; left: 30px; right: 30px; top: 498px; }
+.row { display: flex; align-items: baseline; font-size: 15px; line-height: 22px; color: {{ ink_soft }}; padding: 0 8px; }
+.row .rk { width: 34px; font-family: "Big Shoulders Display", sans-serif; font-weight: 800; font-size: 17px; color: {{ text_muted }}; }
+.row .nm { display: flex; flex: 1; align-items: baseline; }
+.row .nm i { flex: 1; margin: 0 8px; border-bottom: 1.5px dotted rgba(28,23,20,0.22); transform: translateY(-4px); }
+.row .v { font-variant-numeric: tabular-nums; font-weight: 600; }
+.row.me { background: rgba(201,154,46,0.2); color: {{ ink }}; font-weight: 700; }
+.row.me .rk { color: {{ ink }}; }
+
+.footer {
+  position: absolute; left: 30px; right: 30px; bottom: 18px; display: flex;
+  justify-content: space-between; align-items: center;
+}
+.source { font-size: 12px; color: {{ text_muted }}; letter-spacing: 0.08em; text-transform: uppercase; }
+.logo-img { height: 22px; width: auto; }
+</style>
+</head>
+<body>
+<div class="card">
+  <div class="top-rule"></div>
+  {% if photo %}<div class="tear"></div><div class="face"><img src="file://{{ photo }}" alt=""></div>{% endif %}
+  <div class="gapmark" id="gapmark"><div class="n" id="gap-n"></div><div class="u" id="gap-u"></div></div>
+  <div class="left">
+    <div class="kicker">{{ title }}</div>
+    <div class="duel" id="duel"></div>
+  </div>
+  <div class="band"><div class="takeaway">{{ takeaway }}</div></div>
+  <div class="ticker" id="ticker"></div>
+  <div class="footer">
+    <span class="source">Source: {{ source }} · {{ as_of }}</span>
+    <img class="logo-img" src="file://{{ xfriars_logo }}" alt="xFriars">
+  </div>
+</div>
+<div id="chart-ready" style="display:none"></div>
+<script>
+(function() {
+  const DS = {{ dataset | safe }};
+  const F = DS.facts || {};
+  const stat = F.stat || "";
+  const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+  const short = p => String(p).replace("tied for ", "T-").toUpperCase();
+  const numeral = (cls, value) => { const n = el("div", "num " + cls); n.append(el("span", "", String(value))); return n; };
+
+  const duel = document.getElementById("duel");
+  duel.append(el("div", "who", F.player_name + " · " + short(F.place)), numeral("me", F.career_total));
+  if (F.rival_name) {
+    const ahead = F.relation === "ahead";
+    duel.append(el("div", "pill", ahead ? "Leads by " + F.gap + " " + stat : F.gap + " " + stat + " behind"));
+    duel.append(el("div", "", ""));
+    duel.lastChild.append(el("div", "who", F.rival_name + " · " + short(F.rival_place)), numeral("rival", F.rival_total));
+    if (!document.querySelector(".face")) {
+      const g = document.getElementById("gapmark");
+      g.style.display = "flex";
+      document.getElementById("gap-n").textContent = String(F.gap);
+      document.getElementById("gap-u").textContent = stat + (ahead ? " lead" : " to go");
+    }
+  }
+
+  // Five rows around the subject, ranked as the data ranks them.
+  const ranks = (F.row_ranks || "").split(",");
+  const hotIdx = (DS.highlight || []).map(m => m.row_index)[0] || 0;
+  const start = Math.max(0, Math.min(hotIdx - 2, DS.rows.length - 5));
+  const tk = document.getElementById("ticker");
+  DS.rows.slice(start, start + 5).forEach((r, k) => {
+    const i = start + k;
+    const row = el("div", "row" + (i === hotIdx ? " me" : ""));
+    const nm = el("span", "nm"); nm.append(el("span", "", r[0]), el("i"));
+    row.append(el("span", "rk", ranks[i] || String(i + 1)), nm, el("span", "v", String(r[1])));
+    tk.append(row);
+  });
+
+  // Shrink only what overflows: widths are measured on the text itself, not its box.
+  document.fonts.ready.then(() => {
+    document.querySelectorAll(".num span, .who").forEach(n => {
+      const box = n.closest(".left");
+      let size = parseFloat(getComputedStyle(n).fontSize);
+      while (n.offsetWidth > box.clientWidth && size > 11) n.style.fontSize = --size + "px";
+    });
+    const t = document.querySelector(".takeaway");
+    let size = parseFloat(getComputedStyle(t).fontSize);
+    while (t.offsetHeight > size * 0.96 * 2 + 2 && size > 24) t.style.fontSize = --size + "px";
+    document.getElementById("chart-ready").style.display = "block";
+  });
+})();
+</script>
+</body>
+</html>
