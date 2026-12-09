@@ -104,6 +104,7 @@ html, body { width: 540px; height: 675px; overflow: hidden; background: {{ paper
 /* A: one irregular torn edge, panel closed up to the rule. */
 .edge-torn2 .face, .edge-torn2 .gapmark { height: 386px; }
 .edge-torn2 .gapmark { background: #E6DECB; }
+.edge-torn2.short .face, .edge-torn2.short .gapmark { height: 484px; }
 .fiberwrap { position: absolute; right: 0; top: 4px; width: 262px; height: 386px; z-index: 0; filter: drop-shadow(0 0 0.8px rgba(28,23,20,0.75)); }
 .fiber { width: 100%; height: 100%; background: #FFFFFF; }
 .fiber::after { content: ""; position: absolute; inset: 0; opacity: 0.22; mix-blend-mode: multiply;
@@ -194,7 +195,7 @@ html, body { width: 540px; height: 675px; overflow: hidden; background: {{ paper
   const tearEl = faceEl || document.getElementById("gapmark");
   if (tearEl && document.querySelector(".card").className.includes("edge-torn2")) {
     // A real tear: fractal (midpoint-displacement) edge, plus a lighter fibre rim where the top layer peeled away.
-    const W = 262, H = 386, N = 256;
+    const W = 262, H = P.ticker.length ? 386 : 484, N = 256;
     const rng = seed => () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
     const edge = (seed, base, amp) => {
       const r = rng(seed), y = new Array(N + 1).fill(0);
@@ -205,10 +206,10 @@ html, body { width: 540px; height: 675px; overflow: hidden; background: {{ paper
       const bites = [0, 1, 2].map(() => [r() * N * 0.85, 6 + r() * 12, 5 + r() * 10]); bites.push([N * 0.9, 9, 7]);
       return y.map((v, i) => base + (0.4 + 0.6 * Math.min(1, i / (0.12 * N))) * (v + Math.sin(i / N * 9.4 + ph) * 3.4 + bites.reduce((s, [c, w, d]) => s + d * Math.exp(-Math.pow((i - c) / w, 2)), 0)) + (r() - 0.5) * 3.2 + (i % 3 === 0 ? (r() - 0.5) * 3.5 : 0));
     };
-    const top = edge(11, 352, 26), low = edge(29, 362, 24);
+    const top = edge(11, H - 34, 26), low = edge(29, H - 24, 24);
     const poly = (ys, floorTo) => "polygon(0 0, 100% 0, " + ys.map((v, i) => `${(100 - i / N * 100).toFixed(2)}% ${Math.min(Math.max(v, floorTo ? floorTo[i] + 0.6 : 0), H).toFixed(1)}px`).join(", ") + ")";
     tearEl.style.clipPath = poly(top);
-    const wrap = document.createElement("div"); wrap.className = "fiberwrap";
+    const wrap = document.createElement("div"); wrap.className = "fiberwrap"; wrap.style.height = H + "px";
     const fib = document.createElement("div"); fib.className = "fiber";
     fib.style.clipPath = poly(low, top);
     wrap.append(fib);
