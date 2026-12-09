@@ -258,6 +258,30 @@ def _raw_values(
     return out
 
 
+def _season_pa(conn: duckdb.DuckDBPyConnection, year: int, player_id: int) -> int | None:
+    """Plate appearances in the season, summed over team stints; None if unknown."""
+    try:
+        row = conn.execute(
+            f"SELECT SUM(pa) FROM {_tbl(conn, 'player_season_batting')} "
+            "WHERE season = ? AND player_id = ?",
+            [year, player_id],
+        ).fetchone()
+    except duckdb.Error as exc:
+        logger.warning("statcast_profile: no PA count: %s", exc)
+        return None
+    return int(row[0]) if row and row[0] else None
+
+
+def _profile_subtitle(year: int, as_of: date, pa: int | None) -> str:
+    """Kicker line: season, how far through it the data runs, and the sample size."""
+    parts = [f"{year} Statcast"]
+    if as_of.year == year and as_of.month < 10:
+        parts.append(f"Through {as_of:%b} {as_of.day}")
+    if pa:
+        parts.append(f"{pa} PA")
+    return " · ".join(parts)
+
+
 def _profile_takeaway(valid: list[tuple[str, float]]) -> tuple[str, dict[str, int]]:
     """Name the profile's point in one line, using only counts of the percentiles shown.
 
@@ -392,13 +416,16 @@ class StatcastProfileDetector:
             }
             takeaway, counts = _profile_takeaway(valid)
             facts.update(counts)
+            pa = _season_pa(conn, statcast_year, player_id)
+            if pa:
+                facts["pa"] = pa
             shown = {label: raw.get(column_of[label], {}).get(player_id, "") for label, _ in valid}
             facts.update({f"{label} value": text for label, text in shown.items() if text})
 
             # Slider-shaped dataset: one 0-100 measure, one row per metric → select_card → "slider"
             dataset = ChartDataset(
                 title=player_name.upper(),
-                subtitle=f"{statcast_year} · Statcast Percentile Rankings",
+                subtitle=_profile_subtitle(statcast_year, as_of, pa),
                 as_of=as_of,
                 columns=[
                     Column(key="metric", label="Metric", role="dimension"),

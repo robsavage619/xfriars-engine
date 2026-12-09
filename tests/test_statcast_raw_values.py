@@ -2,9 +2,16 @@
 
 from __future__ import annotations
 
+from datetime import date
+
 import duckdb
 
-from padres_analytics.detect.statcast import _profile_takeaway, _raw_values
+from padres_analytics.detect.statcast import (
+    _profile_subtitle,
+    _profile_takeaway,
+    _raw_values,
+    _season_pa,
+)
 from padres_analytics.storage.schemas import initialize
 
 
@@ -65,3 +72,24 @@ def test_profile_takeaway_names_the_point() -> None:
     text, counts = _profile_takeaway(middling)
     assert text == "Best tool: Exit Velo, 72nd percentile"
     assert counts["tools_shown"] == 4
+
+
+def test_season_pa_sums_stints_and_is_none_without_the_table_or_player() -> None:
+    conn = duckdb.connect()
+    assert _season_pa(conn, 2026, 1) is None  # no table at all
+    conn.execute(
+        "CREATE TABLE player_season_batting (player_id INTEGER, season INTEGER, "
+        "team_id INTEGER, pa INTEGER, so INTEGER)"
+    )
+    for team, pa in ((135, 300), (109, 100)):
+        conn.execute("INSERT INTO player_season_batting VALUES (1, 2026, ?, ?, 0)", [team, pa])
+    assert _season_pa(conn, 2026, 1) == 400
+    assert _season_pa(conn, 2026, 2) is None
+
+
+def test_profile_subtitle_says_how_far_through_the_season_and_the_sample() -> None:
+    assert (
+        _profile_subtitle(2026, date(2026, 7, 19), 312) == "2026 Statcast · Through Jul 19 · 312 PA"
+    )
+    assert _profile_subtitle(2026, date(2026, 12, 9), 640) == "2026 Statcast · 640 PA"
+    assert _profile_subtitle(2026, date(2026, 7, 19), None) == "2026 Statcast · Through Jul 19"

@@ -120,6 +120,7 @@ html, body { width: 540px; height: 675px; overflow: hidden; background: {{ paper
 .card.compact .pbar.me .pl { font-size: 20px; }
 .card.compact .pbar.head .pl { font-size: 12px; }
 .card.compact .who { font-size: 17px; }
+.kicker.nowrap .seg { white-space: nowrap; }
 .card.compact .source { font-size: 13px; letter-spacing: 0.02em; color: {{ ink_soft }}; }
 .gloss { position: absolute; left: 30px; right: 30px; font-size: 13px; line-height: 17px; color: {{ ink_soft }}; }
 .gloss b { font-weight: 700; color: {{ ink }}; }
@@ -254,6 +255,7 @@ html, body { width: 540px; height: 675px; overflow: hidden; background: {{ paper
     tearEl.before(wrap);
   }
   const kick = document.querySelector(".kicker");
+  if (P.pct && P.kicker.split(" · ").every(sg => sg.length <= 24)) kick.classList.add("nowrap");
   P.kicker.split(" · ").forEach((seg, i) => { if (i) kick.append(el("span", "sep", " · ")); kick.append(el("span", "seg", seg)); });
   if (faceEl && document.querySelector(".card").className.includes("edge-card") && P.who) {
     const plate = document.createElement("div");
@@ -336,9 +338,9 @@ html, body { width: 540px; height: 675px; overflow: hidden; background: {{ paper
   if (P.pct) {
     const ft0 = document.querySelector(".footer"), bnd0 = document.querySelector(".band");
     const n = P.ticker.length, top0 = bnd0.offsetTop + bnd0.offsetHeight + 14;
-    if (n >= 9) P.gloss = P.gloss.slice(0, 1);   // ten rows: one gloss line, so the rings keep their size
-    const glossH = P.gloss.length ? P.gloss.length * 17 + 2 : 0;
-    const rowH = Math.max(22, Math.min(40, Math.floor((ft0.offsetTop - top0 - 12 - (glossH ? 0 : 16) - glossH) / n)));
+    if (n >= 9) P.gloss = [];   // ten rows leave no room for glosses and still keep their rings
+    const glossH = P.gloss.length ? P.gloss.length * 17 + 10 : 0;
+    const rowH = Math.max(22, Math.min(40, Math.floor((ft0.offsetTop - top0 - 16 - glossH - (glossH ? 8 : 12)) / n)));
     const d = Math.min(32, rowH - 4);
     const head = el("div", "pbar head");
     head.append(el("span", "pl", "Higher is better"));
@@ -395,9 +397,9 @@ html, body { width: 540px; height: 675px; overflow: hidden; background: {{ paper
     const mid = (x0 + x1) / 2, k = P.ticker.findIndex(r => r.pct < 85) + 1;
     const from = k > 0 ? rows[k].getBoundingClientRect().top - cr.top : bot;
     let fs = 28;
-    while (fs > 22 && t.getBBox().width > bot - from - 12) t.setAttribute("font-size", fs -= 2);
+    while (fs > 20 && t.getBBox().width > bot - from - 8) t.setAttribute("font-size", fs -= 2);
     const w = t.getBBox().width;
-    if (bot - from >= w + 12) {
+    if (bot - from >= w + 8) {
       const cy = (from + bot) / 2;
       t.setAttribute("x", mid); t.setAttribute("y", cy + 9);
       t.setAttribute("transform", `rotate(-90 ${mid} ${cy})`);
@@ -431,7 +433,7 @@ html, body { width: 540px; height: 675px; overflow: hidden; background: {{ paper
       const bottom = bnd.offsetTop + bnd.offsetHeight, room = ft.offsetTop - bottom - tkr.offsetHeight;
       if (P.pct) {
         // Few rows float to the middle of the free space instead of hugging the headline.
-        const free = ft.offsetTop - bottom - 26 - tkr.offsetHeight - (P.gloss.length ? P.gloss.length * 17 + 2 : 0);
+        const free = ft.offsetTop - bottom - 26 - tkr.offsetHeight - (P.gloss.length ? P.gloss.length * 17 + 10 : 0);
         tkr.style.top = (bottom + 14 + Math.max(0, free) * 0.4) + "px";
         if (P.gloss.length) {
           const gl = el("div", "gloss");
