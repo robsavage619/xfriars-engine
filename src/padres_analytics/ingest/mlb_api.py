@@ -446,6 +446,10 @@ class MlbStatsClient:
                 )
         return out
 
+    def boxscore(self, game_pk: int) -> dict[str, Any]:
+        """Fetch a game's boxscore (per-player batting and pitching lines)."""
+        return self._get(f"game/{game_pk}/boxscore")
+
     def live_feed(self, game_pk: int) -> dict[str, Any]:
         """Fetch the GUMBO live feed for a game (v1.1) — per-pitch, near-real-time.
 

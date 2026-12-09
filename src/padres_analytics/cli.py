@@ -621,6 +621,33 @@ def ingest_gamebox_cmd(
     typer.echo(f"Done. {n} games written to game_box.")
 
 
+@ingest_app.command("pitching-lines")
+def ingest_pitching_lines_cmd(
+    season: int = typer.Option(
+        0, "--season", help="Season year. Defaults to the latest season started."
+    ),
+) -> None:
+    """Fetch each Padres pitcher's per-game line from the boxscores (needs game_box)."""
+    configure_logging()
+    from padres_analytics.ingest.pitching_lines import ingest_pitching_lines
+    from padres_analytics.storage.db import connect
+    from padres_analytics.storage.schemas import initialize
+
+    ref_season = season or _default_season()
+    with connect() as conn:
+        initialize(conn)
+        try:
+            n, missed = ingest_pitching_lines(conn, ref_season)
+        except Exception as exc:
+            typer.echo(f"Error: {exc}", err=True)
+            raise typer.Exit(ERR) from exc
+
+    typer.echo(f"Done. {n} pitching lines written to player_game_logs.")
+    if missed:
+        typer.echo(f"No lines for {len(missed)} games: {missed}", err=True)
+        raise typer.Exit(ERR)
+
+
 @ingest_app.command("transactions")
 def ingest_transactions_cmd(
     since: str = typer.Option("", "--since", help="First date, YYYY-MM-DD. Defaults to Jan 1."),
