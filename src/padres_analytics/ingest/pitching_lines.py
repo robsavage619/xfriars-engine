@@ -22,6 +22,7 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 GROUP = "pitching"
+NAME_GROUP = "pitcher_name"
 FIELDS = (
     "inningsPitched",
     "outs",
@@ -58,6 +59,20 @@ def parse_pitching_lines(box: dict[str, Any], team_id: int) -> list[tuple[int, d
     return []
 
 
+def opposing_pitcher_names(box: dict[str, Any], team_id: int) -> dict[int, str]:
+    """Return ``{pitcher_id: fullName}`` for the pitchers the other team used."""
+    for side in ("home", "away"):
+        team = box["teams"][side]
+        if team["team"]["id"] == team_id:
+            continue
+        return {
+            int(pid): team["players"][f"ID{pid}"]["person"]["fullName"]
+            for pid in team["pitchers"]
+            if team["players"].get(f"ID{pid}", {}).get("person", {}).get("fullName")
+        }
+    return {}
+
+
 def ingest_pitching_lines(
     conn: duckdb.DuckDBPyConnection,
     season: int,
@@ -85,7 +100,9 @@ def ingest_pitching_lines(
         with MlbStatsClient() as client:
             for game_pk, game_date in games:
                 try:
-                    lines = parse_pitching_lines(client.boxscore(game_pk), team_id)
+                    box = client.boxscore(game_pk)
+                    lines = parse_pitching_lines(box, team_id)
+                    names = opposing_pitcher_names(box, team_id)
                 except (MlbApiError, KeyError) as exc:
                     logger.error("pitching lines: game %s failed: %s", game_pk, exc)
                     missed.append(game_pk)
@@ -102,6 +119,18 @@ def ingest_pitching_lines(
                         "ON CONFLICT (game_pk, player_id, group_type) DO UPDATE SET "
                         "stats_json = EXCLUDED.stats_json, ingested_at = now()",
                         [game_pk, pid, team_id, game_date, GROUP, json.dumps(line)],
+                    )
+                opp_id = next(
+                    t["team"]["id"] for t in box["teams"].values() if t["team"]["id"] != team_id
+                )
+                for pid, name in names.items():
+                    conn.execute(
+                        "INSERT INTO player_game_logs "
+                        "(game_pk, player_id, team_id, game_date, group_type, stats_json) "
+                        "VALUES (?, ?, ?, ?, ?, ?) "
+                        "ON CONFLICT (game_pk, player_id, group_type) DO UPDATE SET "
+                        "stats_json = EXCLUDED.stats_json, ingested_at = now()",
+                        [game_pk, pid, opp_id, game_date, NAME_GROUP, json.dumps({"name": name})],
                     )
                 rows += len(lines)
         run["rows_written"] = rows

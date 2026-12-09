@@ -91,3 +91,23 @@ def test_rerun_upserts_instead_of_duplicating(monkeypatch) -> None:
     pitching_lines.ingest_pitching_lines(conn, 2026)
 
     assert conn.execute("SELECT COUNT(*) FROM player_game_logs").fetchone() == (2,)
+
+
+def test_opposing_pitcher_names_stored_apart_from_pitching_lines(monkeypatch) -> None:
+    box = _box()
+    box["teams"]["home"]["players"]["ID1"]["person"] = {"id": 1, "fullName": "Opp Starter"}
+    conn = _conn()
+    conn.execute("DELETE FROM game_box WHERE game_pk > 1")
+    monkeypatch.setattr(pitching_lines, "MlbStatsClient", lambda: _Client({1: box}))
+
+    assert pitching_lines.opposing_pitcher_names(box, 135) == {1: "Opp Starter"}
+    rows, _ = pitching_lines.ingest_pitching_lines(conn, 2026)
+
+    assert rows == 2
+    assert conn.execute(
+        "SELECT team_id, json_extract_string(stats_json, '$.name') FROM player_game_logs "
+        "WHERE group_type = 'pitcher_name'"
+    ).fetchall() == [(119, "Opp Starter")]
+    assert conn.execute(
+        "SELECT COUNT(*) FROM player_game_logs WHERE group_type = 'pitching'"
+    ).fetchone() == (2,)
