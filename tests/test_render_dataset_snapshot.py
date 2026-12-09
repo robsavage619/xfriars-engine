@@ -23,7 +23,9 @@ _SLIDER = ChartDataset(
     as_of=date(2024, 6, 9),
     columns=[
         Column(key="metric", label="Metric", role="dimension"),
-        Column(key="pct", label="Percentile", role="measure", unit="pctile", domain=(0.0, 100.0)),
+        Column(
+            key="percentile", label="Percentile", role="measure", unit="pctile", domain=(0.0, 100.0)
+        ),
         Column(key="value", label="Value", role="label"),
     ],
     rows=[

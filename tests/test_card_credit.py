@@ -34,8 +34,11 @@ def _chart() -> ChartDataset:
         title="Fernando Tatis Jr.",
         subtitle="2024",
         as_of=date(2024, 6, 9),
-        columns=[Column(key="brl", label="Barrel %", role="measure", unit="%")],
-        rows=[[18.2]],
+        columns=[
+            Column(key="metric", label="Metric", role="dimension"),
+            Column(key="percentile", label="Percentile", role="measure", domain=(0.0, 100.0)),
+        ],
+        rows=[["Barrel %", 88]],
         hero={"value": "18.2%", "label": "Barrel Rate", "context": "4th in MLB"},
         source=_LONG_SOURCE,
         headline="Tatis barrel rate",
