@@ -100,6 +100,8 @@ html, body { width: 540px; height: 675px; overflow: hidden; background: {{ paper
 /* Up to seven rows leave room for the full-width photo at the height that keeps the chin in frame. */
 .card.compact.roomy .face, .card.compact.roomy .gapmark, .card.compact.roomy .tear, .card.compact.roomy .fiberwrap { width: 262px !important; height: 316px !important; }
 .card.compact.roomy .band { top: 334px; }
+/* Tight headroom, generous chin room: slide the photo window down off the top of the cap. */
+.card.compact.roomy .face img { object-position: center 24%; }
 .card.compact .num.me, .card.compact .solo .num.me { font-size: 118px; }
 .card.compact .takeaway { font-size: 30px; }
 .pbar { display: grid; grid-template-columns: 138px 330px; column-gap: 12px; align-items: center; }
