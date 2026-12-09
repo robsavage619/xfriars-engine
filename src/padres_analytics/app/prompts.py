@@ -74,7 +74,24 @@ Read it aloud before you commit. If it sounds like a brand account, rewrite it. 
 it sounds like a knowledgeable fan on baseball Twitter, ship it."""
 
 
-def _taste_block() -> str:
+_TASTE_FOR_POSTS = """\
+FAN CONTEXT — judgment only, never a source of numbers
+What a Padres fan already carries: the people, wounds, rival and open questions a
+finding has to attach to before anyone cares. Use it to decide whether this is
+worth posting and what to lead with. Every number in this block is off limits. It
+is not part of the dossier, and the digit audit rejects a post that borrows one.
+If the best angle needs a figure the dossier lacks, say which comparison is
+missing rather than writing the number."""
+
+_TASTE_FOR_HYPOTHESES = """\
+FAN CONTEXT — for choosing questions, never a source of numbers or data
+What a Padres fan already carries: the people, wounds, rival and open questions.
+Use it to choose which questions are worth a slot, and name in "rationale" what a
+proposal attaches to. Do not copy a figure from this block into a spec. The tables
+in the context pack are all the data there is: drop a question they cannot answer."""
+
+
+def _taste_block(header: str = _TASTE_FOR_POSTS) -> str:
     """Fan-context block from private/TASTE.md, or empty when the file is absent.
 
     Read per call so an edit to the lore map reaches the next prompt. The file
@@ -88,18 +105,7 @@ def _taste_block() -> str:
         logger.warning("private/TASTE.md not found; prompts carry no fan context.")
         return ""
     taste = taste.split("\n## Sourcing", 1)[0].strip()
-    return f"""\
-FAN CONTEXT — judgment only, never a source of numbers
-What a Padres fan already carries: the people, wounds, rival and open questions a
-finding has to attach to before anyone cares. Use it to decide whether this is
-worth posting and what to lead with. Every number in this block is off limits. It
-is not part of the dossier, and the digit audit rejects a post that borrows one.
-If the best angle needs a figure the dossier lacks, say which comparison is
-missing rather than writing the number.
-
-{taste}
-
-"""
+    return f"{header}\n\n{taste}\n\n"
 
 
 _COVERAGE = """\
@@ -516,7 +522,7 @@ Read the explored-space ledger before proposing. Re-proposing a metric that has
 already been scanned and came back empty wastes the slot; the interesting space is
 adjacent to what worked, or orthogonal to what has been tried at all.
 
-WHAT MAKES A GOOD PROPOSAL
+{_taste_block(_TASTE_FOR_HYPOTHESES)}WHAT MAKES A GOOD PROPOSAL
 - It asks something a fan would actually wonder about, not just a column that exists.
 - It has a plausible mechanism — a reason the number would move for a real baseball
   reason, not a statistical accident.

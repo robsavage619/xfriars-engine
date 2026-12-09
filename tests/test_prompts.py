@@ -279,3 +279,20 @@ def test_missing_fan_context_leaves_the_prompt_intact(
     assert "FAN CONTEXT" not in spec.prompt
     assert "56.3" in spec.prompt
     assert "TASTE.md not found" in caplog.text
+
+
+def test_hypothesis_prompt_uses_fan_context_to_pick_questions(
+    padres_db: duckdb.DuckDBPyConnection,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    taste = tmp_path / "TASTE.md"
+    taste.write_text("Every closer sits in Hoffman's chair.\n\n## Sourcing\nwikipedia\n")
+    monkeypatch.setattr(prompts, "_PRIVATE_TASTE", taste)
+
+    prompt = prompts.hypothesis_prompt(padres_db).prompt
+
+    assert "Hoffman's chair" in prompt
+    assert "for choosing questions" in prompt
+    assert "wikipedia" not in prompt
+    assert "worth posting and what to lead with" not in prompt
