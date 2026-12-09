@@ -366,6 +366,12 @@ html, body { width: 540px; height: 675px; overflow: hidden; background: {{ paper
       row.append(el("span", "pl", r.label), svg);
       tk.append(row);
     });
+    // A long label (Strikeout avoidance) shrinks to fit its column instead of running into the track.
+    tk.querySelectorAll(".pbar:not(.head) .pl").forEach(pl => {
+      const rg = document.createRange(); rg.selectNodeContents(pl);
+      let fs = parseFloat(getComputedStyle(pl).fontSize);
+      while (rg.getBoundingClientRect().width > pl.clientWidth - 4 && fs > 11) pl.style.fontSize = --fs + "px";
+    });
   }
   if (!P.pct) P.ticker.forEach(r => {
     const row = el("div", "row" + (r.hot ? " me" : ""));
