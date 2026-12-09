@@ -172,6 +172,36 @@ def test_dollar_per_war_no_data_returns_empty(
     assert result == []
 
 
+def test_dollar_per_war_counts_the_athletics_under_both_codes(
+    padres_db: duckdb.DuckDBPyConnection, tmp_path
+) -> None:
+    from padres_analytics.detect.crossjoin import DollarPerWarDetector
+
+    hist_path = tmp_path / "hist.db"
+    hist = duckdb.connect(str(hist_path))
+    hist.execute(
+        "CREATE TABLE spotrac_player_contracts"
+        " (season INT, team_bref VARCHAR, player_id INT, cap_hit DOUBLE)"
+    )
+    hist.execute(
+        "CREATE TABLE bwar_player_seasons"
+        " (mlb_id INT, name_common VARCHAR, year_id INT, team_id VARCHAR, war DOUBLE)"
+    )
+    for i, (pay_code, war_code) in enumerate([("SDP", "SDP"), ("OAK", "ATH"), ("NYY", "NYY")]):
+        hist.execute(
+            "INSERT INTO spotrac_player_contracts VALUES (2025, ?, ?, ?)", [pay_code, i, 1e8]
+        )
+        hist.execute(
+            "INSERT INTO bwar_player_seasons VALUES (?, 'x', 2025, ?, ?)", [i, war_code, 20.0 + i]
+        )
+    hist.close()
+    padres_db.execute(f"ATTACH '{hist_path}' AS hist (READ_ONLY)")
+
+    [cand] = DollarPerWarDetector().run(padres_db, date(2026, 6, 9))
+    assert cand.facts_json["facts"]["sd_total_teams"] == 3
+    assert "OAK" in [r[0] for r in cand.facts_json["rows"]]
+
+
 # ── TradeWarDetector ──────────────────────────────────────────────────────────
 
 

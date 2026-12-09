@@ -84,6 +84,7 @@ html, body { width: 540px; height: 675px; overflow: hidden; background: {{ paper
 .row { display: flex; align-items: baseline; font-size: 15px; line-height: 22px; color: {{ ink_soft }}; padding: 0 8px; }
 .row .rk { width: 34px; font-family: "Big Shoulders Display", sans-serif; font-weight: 800; font-size: 17px; color: {{ text_muted }}; }
 .row .nm { display: flex; flex: 1; align-items: baseline; }
+.ticker.cols2 { display: grid; grid-template-rows: repeat(5, auto); grid-auto-flow: column; column-gap: 28px; }
 .norank .row .rk { display: none; }
 .norank .row .nm { margin-left: 4px; }
 .row .nm i { flex: 1; margin: 0 8px; border-bottom: 1.5px dotted rgba(28,23,20,0.22); transform: translateY(-4px); }
@@ -265,6 +266,7 @@ html, body { width: 540px; height: 675px; overflow: hidden; background: {{ paper
   const tk = document.getElementById("ticker");
   if (!P.ticker.length) { document.querySelector(".band").classList.add("roomy"); document.querySelector(".card").classList.add("short"); }
   if (P.ticker.length && P.ticker.every(r => !r.rank)) tk.classList.add("norank");
+  if (P.ticker.length > 6) tk.classList.add("cols2");
   P.ticker.forEach(r => {
     const row = el("div", "row" + (r.hot ? " me" : ""));
     const nm = el("span", "nm"); nm.append(el("span", "", r.label), el("i"));
@@ -292,7 +294,7 @@ html, body { width: 540px; height: 675px; overflow: hidden; background: {{ paper
     const tkr = document.getElementById("ticker"), bnd = document.querySelector(".band"), ft = document.querySelector(".footer");
     if (tkr.children.length) {
       const bottom = bnd.offsetTop + bnd.offsetHeight, room = ft.offsetTop - bottom - tkr.offsetHeight;
-      const want = tkr.children.length < 5 ? bottom + room / 2 - 8 : 498;
+      const want = tkr.children.length < 5 ? bottom + room / 2 - 8 : Math.min(498, ft.offsetTop - tkr.offsetHeight - 22);
       tkr.style.top = Math.max(bottom + 24, Math.min(498, want)) + "px";
     }
     const gn = document.getElementById("gap-n");

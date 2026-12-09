@@ -113,19 +113,35 @@ def _from_bar(dataset: ChartDataset) -> dict[str, Any]:
     hot = {m.row_index for m in dataset.highlight}
     focus = min(hot) if hot and min(hot) < len(rows) else 0
     top = rows[focus] if rows else None
-    start = max(0, min(focus - 2, len(rows) - TICKER_ROWS))
+    if not hot and top is not None and dataset.headline:
+        lead = str(top[name_idx]).split(" (")[0]
+        if lead not in dataset.headline:
+            raise ValueError(
+                f"card would feature {lead!r}, who the claim never names: {dataset.headline!r}"
+            )
+    shown = len(rows) if dataset.facts.get("_show_all") else TICKER_ROWS
+    start = max(0, min(focus - 2, len(rows) - shown))
     no_rank = bool(dataset.facts.get("_no_rank"))
+    given = str(dataset.facts.get("row_ranks", "")).split(",")
+    if hot and len(given) == len(rows):
+        # Never split the highlighted row's tie: show the whole group (up to six rows fit).
+        tie = [i for i, r in enumerate(given) if r == given[focus]]
+        if len(tie) <= TICKER_ROWS + 1 and not (start <= tie[0] and tie[-1] < start + shown):
+            shown = max(shown, len(tie))
+            start = max(0, min(tie[0], len(rows) - shown))
     spec["ticker"] = [
         {
             "rank": ""
             if no_rank
+            else given[i]
+            if len(given) == len(rows)
             else str(1 + sum(float(o[value_idx]) > float(r[value_idx]) for o in rows)),  # type: ignore[arg-type]
             "label": str(r[name_idx]),
             "value": _num(float(r[value_idx]), fmt),  # type: ignore[arg-type]
             "hot": i == focus and bool(hot),
         }
         for i, r in enumerate(rows)
-        if start <= i < start + TICKER_ROWS
+        if start <= i < start + shown
     ]
     spec.update(kicker=dataset.subtitle or dataset.title, takeaway=dataset.title)
     if top is not None:
@@ -148,7 +164,7 @@ def _from_percentiles(dataset: ChartDataset) -> dict[str, Any]:
     best = rows[0] if rows else None
     spec["ticker"] = [
         {"rank": "", "label": str(r[name_idx]), "value": _ordinal(int(r[pct_idx])), "hot": i == 0}  # type: ignore[arg-type]
-        for i, r in enumerate(rows[:TICKER_ROWS])
+        for i, r in enumerate(rows)
     ]
     spec.update(kicker=dataset.subtitle or dataset.title, who=dataset.title)
     if best is not None:

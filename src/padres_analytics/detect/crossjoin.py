@@ -33,11 +33,12 @@ WITH payroll AS (
     GROUP BY team_bref
 ),
 pos_war AS (
-    SELECT team_id,
+    -- bWAR codes a franchise by its name that year; Spotrac keeps one code (A's, Marlins).
+    SELECT CASE team_id WHEN 'ATH' THEN 'OAK' WHEN 'FLA' THEN 'MIA' ELSE team_id END AS team_id,
            ROUND(SUM(GREATEST(war, 0)), 1) AS war
     FROM hist.bwar_player_seasons
     WHERE year_id = ?
-    GROUP BY team_id
+    GROUP BY 1
 )
 SELECT
     p.team_bref                                                             AS team,
@@ -165,7 +166,10 @@ class DollarPerWarDetector:
 
         dataset = ChartDataset(
             title=f"{season} PAYROLL EFFICIENCY",
-            subtitle=f"$/WAR · least efficient {len(data_rows)} of {total_teams} MLB teams",
+            subtitle=(
+                f"$ millions per WAR · lower is better · "
+                f"the {len(data_rows)} least efficient of {total_teams} teams"
+            ),
             as_of=as_of,
             columns=[
                 Column(key="team", label="Team", role="dimension"),
@@ -193,7 +197,8 @@ class DollarPerWarDetector:
                 "sd_payroll_m": float(sd_row_raw[1]),
                 "sd_war": float(sd_row_raw[2]),
                 "sd_m_per_war": float(sd_row_raw[3]),
-                "_no_rank": True,  # bottom-10 slice — row order is not the MLB rank
+                "row_ranks": ",".join(str(int(r[4])) for r in bottom_10_sorted),
+                "_show_all": True,
             },
         )
 

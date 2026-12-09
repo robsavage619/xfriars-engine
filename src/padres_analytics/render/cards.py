@@ -280,6 +280,18 @@ LAYOUT_CHECK = """() => {
 }"""
 
 
+# Poster gate: the ranked list must end above the footer and start below the title band.
+TICKER_CHECK = """() => {
+  const t = document.getElementById("ticker"), f = document.querySelector(".footer"),
+        b = document.querySelector(".band");
+  if (!t || !t.children.length) return [];
+  const tb = t.getBoundingClientRect(), out = [];
+  if (tb.bottom > f.getBoundingClientRect().top + 1) out.push("ranked list runs into the footer");
+  if (tb.top < b.getBoundingClientRect().bottom - 1) out.push("ranked list runs into the title");
+  return out;
+}"""
+
+
 # Unit-chart gate: every drawn plate sits on its slot, and no name leaves its plate or the canvas.
 NAMEPLATE_CHECK = """() => {
   const out = [];
@@ -518,6 +530,8 @@ def _render_dataset(
 
     # ponytail: only the redesigned cards are gated; add each as it is redrawn.
     check = LAYOUT_CHECK if chosen in {"slider", "hero"} else None
+    if chosen in _POSTER_CARDS:
+        check = f"() => [...({check or '() => []'})(), ...({TICKER_CHECK})()]"
     if chosen == "nameplates":
         check = NAMEPLATE_CHECK
     _html_to_png(html, out_path, CARD_VIEWPORT_W, CARD_VIEWPORT_H, check)

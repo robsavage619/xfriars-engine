@@ -229,12 +229,13 @@ def _seed_leaderboard_with_padre(
     padre_rank: int = 8,
     padre_value: str = "15",
     padre_name: str = "Fernando Tatis Jr.",
+    depth: int = 10,
 ) -> None:
     # Mark the ingest run as complete so the stale guard passes
     with record_run(conn, f"mlb-stats-api/leaders/{season}"):
         pass
 
-    for rank in range(1, 11):
+    for rank in range(1, depth + 1):
         is_padre = rank == padre_rank
         conn.execute(
             """
@@ -271,6 +272,21 @@ def test_leaderboard_candidate_built(padres_db: duckdb.DuckDBPyConnection) -> No
     assert f["padre_name"] == "Fernando Tatis Jr."
     # Padre row should be highlighted on the bar card
     assert any(m["label"] == "Padres" for m in cand.facts_json["highlight"])
+
+
+def test_leaderboard_keeps_a_padre_ranked_outside_the_top_ten(
+    padres_db: duckdb.DuckDBPyConnection,
+) -> None:
+    from padres_analytics.detect.leaderboards import _build_leaderboard_candidate
+
+    _seed_leaderboard_with_padre(padres_db, padre_rank=18, padre_value="3", depth=25)
+    cand = _build_leaderboard_candidate(padres_db, "stolenBases", 2026, date(2026, 6, 9))
+    assert cand is not None
+    ds = cand.facts_json
+    names = [r[0] for r in ds["rows"]]
+    assert "Fernando Tatis Jr. (SD)" in names
+    assert names[ds["highlight"][0]["row_index"]] == "Fernando Tatis Jr. (SD)"
+    assert ds["facts"]["row_ranks"].split(",") == [str(r) for r in range(13, 23)]
 
 
 def test_leaderboard_no_padre_returns_none(padres_db: duckdb.DuckDBPyConnection) -> None:

@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from datetime import date
 
+import pytest
+
 from padres_analytics.detect.candidates import ChartDataset, Column
 from padres_analytics.render.poster import poster_spec
 
@@ -27,7 +29,7 @@ def test_bar_rates_drop_the_leading_zero_and_keep_order() -> None:
         Column(key="value", label="xwOBA gap", role="measure", format=".3f"),
     ]
     rows = [["A", 0.072], ["B", 0.046], ["C", 0.044]]
-    spec = poster_spec(_ds(columns=cols, rows=rows), "bar")
+    spec = poster_spec(_ds(columns=cols, rows=rows, headline="A leads"), "bar")
     assert spec["big"] == ".072"
     assert [r["value"] for r in spec["ticker"]] == [".072", ".046", ".044"]
     assert spec["who"] == "A"
@@ -39,7 +41,7 @@ def test_bar_ties_share_a_rank_and_unformatted_rates_keep_their_digits() -> None
         Column(key="value", label="Gap", role="measure"),
     ]
     rows = [["A", 0.072], ["B", 0.046], ["C", 0.046], ["D", 0.044]]
-    spec = poster_spec(_ds(columns=cols, rows=rows), "bar")
+    spec = poster_spec(_ds(columns=cols, rows=rows, headline="A leads"), "bar")
     assert [r["value"] for r in spec["ticker"]] == [".072", ".046", ".046", ".044"]
     assert [r["rank"] for r in spec["ticker"]] == ["1", "2", "2", "4"]
 
@@ -84,7 +86,8 @@ def test_bar_with_no_rank_flag_shows_no_ranks() -> None:
         ["Byrnes (2012-2013)", -7.8],
         ["Preller (2014-2025)", -93.4],
     ]
-    spec = poster_spec(_ds(columns=cols, rows=rows, facts={"_no_rank": True}), "bar")
+    ds = _ds(columns=cols, rows=rows, facts={"_no_rank": True}, headline="Hoyer (2010-2011) first")
+    spec = poster_spec(ds, "bar")
     assert [r["label"] for r in spec["ticker"]] == [
         "Hoyer (2010-2011)",
         "Byrnes (2012-2013)",
@@ -99,3 +102,64 @@ def test_hero_rate_drops_the_leading_zero() -> None:
     assert poster_spec(_ds(hero=hero, **base), "hero")["big"] == ".0251"
     assert poster_spec(_ds(hero={**hero, "value": "-0.0251"}, **base), "hero")["big"] == "-.0251"
     assert poster_spec(_ds(hero={**hero, "value": "6.7 ft"}, **base), "hero")["big"] == "6.7 ft"
+
+
+def _ten() -> tuple[list[Column], list[list[str | float | None]]]:
+    cols = [
+        Column(key="player", label="Player", role="dimension"),
+        Column(key="value", label="H", role="measure", format="d"),
+    ]
+    return cols, [[f"P{i} (T{i})", float(100 - i)] for i in range(10)]
+
+
+def test_bar_refuses_to_feature_someone_the_claim_never_names() -> None:
+    cols, rows = _ten()
+    ds = _ds(columns=cols, rows=rows, headline="Fernando Tatis Jr. ranks #18 in MLB H")
+    with pytest.raises(ValueError, match="'P0'"):
+        poster_spec(ds, "bar")
+
+
+def test_bar_prints_the_ranks_the_detector_supplies() -> None:
+    cols, rows = _ten()
+    ranks = "13,13,13,13,13,18,18,18,18,18"
+    ds = _ds(
+        columns=cols,
+        rows=rows,
+        highlight=[{"row_index": 7, "label": "P7"}],
+        facts={"row_ranks": ranks},
+    )
+    spec = poster_spec(ds, "bar")
+    assert [r["rank"] for r in spec["ticker"]] == ["18"] * 5
+    assert spec["who"] == "P7 (T7)"
+
+
+def test_bar_show_all_keeps_every_row() -> None:
+    cols, rows = _ten()
+    ds = _ds(
+        columns=cols,
+        rows=rows,
+        highlight=[{"row_index": 2, "label": "P2"}],
+        facts={"_show_all": True},
+    )
+    assert len(poster_spec(ds, "bar")["ticker"]) == 10
+
+
+def test_percentile_card_keeps_the_weakest_mark() -> None:
+    cols = [
+        Column(key="metric", label="Metric", role="dimension"),
+        Column(key="percentile", label="Pctl", role="measure"),
+    ]
+    rows = [[f"M{i}", float(90 - 10 * i)] for i in range(6)]
+    spec = poster_spec(_ds(columns=cols, rows=rows), "slider")
+    assert spec["ticker"][-1]["label"] == "M5"
+
+
+def test_bar_shows_the_whole_tie_of_the_highlighted_row() -> None:
+    cols, rows = _ten()
+    ranks = "13,13,13,13,13,18,18,18,18,18"
+    ds = _ds(columns=cols, rows=rows, highlight=[{"row_index": 9, "label": "P9"}])
+    spec = poster_spec(ds.model_copy(update={"facts": {"row_ranks": ranks}}), "bar")
+    assert [r["label"] for r in spec["ticker"]] == [f"P{i} (T{i})" for i in range(5, 10)]
+    six = "13,13,13,13,18,18,18,18,18,18"
+    spec = poster_spec(ds.model_copy(update={"facts": {"row_ranks": six}}), "bar")
+    assert [r["rank"] for r in spec["ticker"]] == ["18"] * 6

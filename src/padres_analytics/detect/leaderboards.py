@@ -158,11 +158,15 @@ def _build_leaderboard_candidate(
         )
         return None
 
-    # Show top 10 or extend to include the Padre row
-    display_limit = max(10, padre_rank)
-    display_rows = [r for r in rows if r[0] <= display_limit][:10]
+    # Ten consecutive rows that always contain the Padre: the top 10, or a slice around him.
+    at = next(i for i, r in enumerate(rows) if r[3] == PADRES_TEAM_ID)
+    start = 0 if at < 10 else max(0, min(at - 5, len(rows) - 10))
+    display_rows = rows[start : start + 10]
 
     padre_idx = next((i for i, r in enumerate(display_rows) if r[3] == PADRES_TEAM_ID), None)
+    if padre_idx is None:
+        logger.error("leaderboards: %s Padre row fell out of the display slice", stat_type)
+        return None
 
     # Bar rows: [labelled player, numeric value]. Padre row highlighted.
     def _num(v: str) -> float:
@@ -174,15 +178,22 @@ def _build_leaderboard_candidate(
     data_rows: list[list[str | int | float | None]] = [
         [f"{r[1] or '—'} ({r[2] or '—'})", _num(r[4])] for r in display_rows
     ]
-    highlight = [Mark(row_index=padre_idx, label="Padres")] if padre_idx is not None else []
+    highlight = [Mark(row_index=padre_idx, label="Padres")]
 
     padre_row = next((r for r in rows if r[3] == PADRES_TEAM_ID), None)
     padre_name = padre_row[1] if padre_row else "Padre"
     padre_value = _format_value(padre_row[4], fmt) if padre_row else "—"
     padre_value_raw = padre_row[4] if padre_row else "0"
 
-    title = f"{season} MLB {_STAT_TITLES.get(stat_type, abbr)} LEADERS"
-    subtitle = f"{abbr} — {season} regular season · through {as_of.isoformat()}"
+    stat_title = _STAT_TITLES.get(stat_type, abbr)
+    tied = sum(r[0] == padre_rank for r in rows) > 1
+    suffix = (
+        "th"
+        if 10 <= padre_rank % 100 <= 20
+        else {1: "st", 2: "nd", 3: "rd"}.get(padre_rank % 10, "th")
+    )
+    title = f"{'T-' if tied else ''}{padre_rank}{suffix} in MLB {stat_title}"
+    subtitle = f"{stat_title} · {season} · through {as_of:%B} {as_of.day}"
     headline = f"{padre_name} ranks #{padre_rank} in MLB {abbr} ({padre_value}) in {season}"
 
     higher_is_better = stat_type not in ("earnedRunAverage", "whip")
@@ -200,6 +211,8 @@ def _build_leaderboard_candidate(
         "padre_value": padre_value,
         "padre_value_raw": padre_value_raw,
         "total_in_table": len(display_rows),
+        # MLB's own ranks (ties share one); the card prints these, never a re-count.
+        "row_ranks": ",".join(str(r[0]) for r in display_rows),
     }
 
     dataset = ChartDataset(
