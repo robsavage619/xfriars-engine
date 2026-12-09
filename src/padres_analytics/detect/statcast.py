@@ -45,7 +45,7 @@ _PROFILE_METRICS: list[tuple[str, str]] = [
     ("brl_percent", "Barrel %"),
     ("hard_hit_percent", "Hard Hit %"),
     ("sprint_speed", "Sprint Speed"),
-    ("k_percent", "Strikeout avoidance"),
+    ("k_percent", "Strikeout Avoidance"),
 ]
 
 # The real stat behind each percentile:

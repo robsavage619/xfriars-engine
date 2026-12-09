@@ -109,7 +109,7 @@ html, body { width: 540px; height: 675px; overflow: hidden; background: {{ paper
 .card.compact.roomy .face img { object-position: center 24%; }
 .card.compact .num.me, .card.compact .solo .num.me { font-size: 118px; }
 .card.compact .takeaway { font-size: 30px; }
-.pbar { display: grid; grid-template-columns: 138px 330px; column-gap: 12px; align-items: center; }
+.pbar { display: grid; grid-template-columns: 160px 308px; column-gap: 12px; align-items: center; }
 .pbar .pl { font-size: 14px; font-weight: 600; color: {{ ink }}; text-align: right; white-space: nowrap; }
 .pbar.me .pl { font-family: "Big Shoulders Display", sans-serif; font-weight: 800; font-size: 17px; letter-spacing: 0.02em; text-transform: uppercase; }
 .pbar svg { display: block; overflow: visible; }
@@ -118,7 +118,7 @@ html, body { width: 540px; height: 675px; overflow: hidden; background: {{ paper
 /* Phone sizes: the card is read at about 0.75x, so the small type steps up on percentile cards. */
 .card.compact .pbar .pl { font-size: 17px; }
 .card.compact .pbar.me .pl { font-size: 20px; }
-.card.compact .pbar.head .pl { font-size: 12px; }
+.card.compact .pbar.head .pl { font-size: 12px; line-height: 15px; }
 .card.compact .who { font-size: 17px; }
 .kicker.nowrap .seg { white-space: nowrap; }
 .card.compact .source { font-size: 13px; letter-spacing: 0.02em; color: {{ ink_soft }}; }
@@ -128,6 +128,7 @@ html, body { width: 540px; height: 675px; overflow: hidden; background: {{ paper
   position: absolute; left: 30px; right: 30px; bottom: 18px; display: flex;
   justify-content: space-between; align-items: center;
 }
+.s2 { white-space: nowrap; }
 .source { font-size: 12px; color: {{ text_muted }}; letter-spacing: 0.08em; text-transform: uppercase; }
 .logo-img { height: 22px; width: auto; }
 
@@ -196,7 +197,7 @@ html, body { width: 540px; height: 675px; overflow: hidden; background: {{ paper
   <div class="band"><div class="takeaway"></div></div>
   <div class="ticker" id="ticker"></div>
   <div class="footer">
-    <span class="source">Source: {{ source }} · {{ as_of }}{% if photo %} · Headshot: MLB{% endif %}</span>
+    <span class="source"><span>Source: {{ source }}</span><span class="ssep"> · </span><span class="s2">{{ as_of }}{% if photo %} · Headshot: MLB{% endif %}</span></span>
     <img class="logo-img" src="file://{{ xfriars_logo }}" alt="xFriars">
   </div>
 </div>
@@ -334,22 +335,22 @@ html, body { width: 540px; height: 675px; overflow: hidden; background: {{ paper
 
   const SVGNS = "http://www.w3.org/2000/svg";
   const sv = (tag, attrs) => { const n = document.createElementNS(SVGNS, tag); for (const k in attrs) n.setAttribute(k, attrs[k]); return n; };
-  const TX = 15, TW = 300;   // track starts 15px in so a circle on 0 or 100 does not leave the svg
+  const TX = 15, TW = 278;   // track starts 15px in so a circle on 0 or 100 does not leave the svg
   if (P.pct) {
     const ft0 = document.querySelector(".footer"), bnd0 = document.querySelector(".band");
     const n = P.ticker.length, top0 = bnd0.offsetTop + bnd0.offsetHeight + 14;
     // Rings win over glosses: the glosses stay only while the rows keep a ring the numerals can fill.
-    const rowFor = g => Math.floor((ft0.offsetTop - top0 - 16 - g - (g ? 8 : 12)) / n);
+    const rowFor = g => Math.floor((ft0.offsetTop - top0 - 30 - g - (g ? 8 : 12)) / n);
     const gh = () => (P.gloss.length ? P.gloss.length * 17 + 10 : 0);
     if (P.gloss.length && rowFor(gh()) < 32) P.gloss = [];
     const glossH = gh();
     const rowH = Math.max(22, Math.min(40, rowFor(glossH)));
     const d = Math.min(32, rowH - 4);
     const head = el("div", "pbar head");
-    head.append(el("span", "pl", "Higher is better"));
-    const hs = sv("svg", { width: 330, height: 16 });
-    [[0, "0"], [50, "50"], [100, "100"]].forEach(([v, t]) => {
-      const x = sv("text", { x: TX + TW * v / 100, y: 11, "text-anchor": "middle", "font-size": 12, "font-weight": 700, fill: "{{ brown_dim }}", "font-family": "Space Grotesk" });
+    const hl = el("span", "pl"); hl.append("MLB percentile", document.createElement("br"), "higher is better"); head.append(hl);
+    const hs = sv("svg", { width: 308, height: 30 });
+    [[0, "0"], [50, "50 = avg"], [100, "100"]].forEach(([v, t]) => {
+      const x = sv("text", { x: TX + TW * v / 100, y: 25, "text-anchor": "middle", "font-size": 12, "font-weight": 700, fill: "{{ brown_dim }}", "font-family": "Space Grotesk" });
       x.textContent = t; hs.append(x);
     });
     head.append(hs); tk.append(head);
@@ -357,7 +358,7 @@ html, body { width: 540px; height: 675px; overflow: hidden; background: {{ paper
       const row = el("div", "pbar" + (r.hot ? " me" : ""));
       row.style.height = rowH + "px";
       const fill = ramp(r.pct), cx = TX + TW * r.pct / 100, cy = rowH / 2;
-      const svg = sv("svg", { width: 330, height: rowH });
+      const svg = sv("svg", { width: 308, height: rowH });
       svg.append(sv("rect", { x: TX, y: cy - 5, width: TW, height: 10, rx: 5, fill: "#E2DACB" }));
       svg.append(sv("rect", { x: TX, y: cy - 5, width: Math.max(0.1, cx - TX), height: 10, rx: 5, fill }));
       svg.append(sv("line", { x1: TX + TW / 2, x2: TX + TW / 2, y1: 0, y2: rowH, stroke: "{{ ink_soft }}", "stroke-width": 1.5, opacity: 0.7 }));
@@ -369,7 +370,7 @@ html, body { width: 540px; height: 675px; overflow: hidden; background: {{ paper
       row.append(el("span", "pl", r.label), svg);
       tk.append(row);
     });
-    // A long label (Strikeout avoidance) shrinks to fit its column instead of running into the track.
+    // A long label (Strikeout Avoidance) shrinks to fit its column instead of running into the track.
     tk.querySelectorAll(".pbar:not(.head) .pl").forEach(pl => {
       const rg = document.createRange(); rg.selectNodeContents(pl);
       let fs = parseFloat(getComputedStyle(pl).fontSize);
@@ -418,6 +419,8 @@ html, body { width: 540px; height: 675px; overflow: hidden; background: {{ paper
     const hr = [...rg.getClientRects()].pop(), cx = Math.min(mid, cr.width - 30 - w / 2), y = top - 16;
     if (hr && hr.right - cr.left > cx - w / 2 - 6 && hr.bottom - cr.top > y - 26) { ov.remove(); pen.remove(); return; }
     t.setAttribute("x", cx); t.setAttribute("y", y);
+    const stem = sv("path", { d: `M ${mid} ${y + 9} L ${mid} ${top + 6}`, fill: "none", stroke: NOTE, "stroke-width": 2.5, "stroke-linecap": "round" });
+    pen.append(stem);
   };
 
   // Shrink only what overflows: widths are measured on the text itself, not its box.
@@ -434,6 +437,9 @@ html, body { width: 540px; height: 675px; overflow: hidden; background: {{ paper
     if (tn) { let ts = parseFloat(getComputedStyle(tn).fontSize); while (tn.offsetWidth > 190 && ts > 9) tn.style.fontSize = --ts + "px"; }
     const np = document.querySelector(".nameplate");
     if (np) { let ns = parseFloat(getComputedStyle(np).fontSize); while (np.scrollWidth > np.clientWidth && ns > 9) np.style.fontSize = --ns + "px"; }
+    document.querySelectorAll(".source .ssep").forEach(sp => {
+      if (sp.nextSibling.getBoundingClientRect().top - sp.getBoundingClientRect().top > 4) sp.style.visibility = "hidden";
+    });
     document.querySelectorAll(".kicker .sep").forEach(sp => {
       if (sp.nextSibling.getBoundingClientRect().top - sp.getBoundingClientRect().top > 4) sp.style.visibility = "hidden";
     });

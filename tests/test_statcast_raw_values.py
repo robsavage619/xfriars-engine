@@ -50,25 +50,25 @@ def test_profile_takeaway_names_the_point() -> None:
         ("xwOBA", 97.0),
         ("Exit Velo", 96.0),
         ("Barrel %", 85.0),
-        ("Strikeout avoidance", 66.0),
+        ("Strikeout Avoidance", 66.0),
     ]
     assert _profile_takeaway(elite)[0] == "2 of 4 tools in MLB's top 10%"
     strong = [
         ("xwOBA", 80.0),
         ("Exit Velo", 76.0),
         ("Barrel %", 40.0),
-        ("Strikeout avoidance", 30.0),
+        ("Strikeout Avoidance", 30.0),
     ]
     assert _profile_takeaway(strong)[0] == "2 of 4 tools in MLB's top 25%"
     one = [("Sprint Speed", 94.0), ("xwOBA", 40.0), ("Exit Velo", 55.0), ("Barrel %", 60.0)]
     assert _profile_takeaway(one)[0] == "Sprint Speed in MLB's top 10%"
-    weak = [("xwOBA", 20.0), ("Exit Velo", 35.0), ("Barrel %", 60.0), ("Strikeout avoidance", 70.0)]
+    weak = [("xwOBA", 20.0), ("Exit Velo", 35.0), ("Barrel %", 60.0), ("Strikeout Avoidance", 70.0)]
     assert _profile_takeaway(weak)[0] == "2 of 4 tools below the league middle"
     middling = [
         ("xwOBA", 60.0),
         ("Exit Velo", 72.0),
         ("Barrel %", 55.0),
-        ("Strikeout avoidance", 45.0),
+        ("Strikeout Avoidance", 45.0),
     ]
     text, counts = _profile_takeaway(middling)
     assert text == "Best tool: Exit Velo, 72nd percentile"

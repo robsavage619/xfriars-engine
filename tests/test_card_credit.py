@@ -91,7 +91,7 @@ def test_headshot_card_credits_mlb(
     kind: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     html = _card_html(kind, tmp_path, monkeypatch)
-    assert re.search(r'class="source">[^<]*Headshots?: MLB', html)
+    assert re.search(r'class="source">.*?Headshots?: MLB', html, re.S)
 
 
 @pytest.mark.parametrize("kind", _KINDS)
