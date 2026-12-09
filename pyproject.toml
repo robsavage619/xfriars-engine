@@ -22,6 +22,7 @@ dependencies = [
     "uvicorn[standard]>=0.30",
     "markdown>=3.6",
     "pyyaml>=6.0",
+    "opencv-python-headless<5",
 ]
 
 [dependency-groups]
