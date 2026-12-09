@@ -105,8 +105,10 @@ html, body { width: 540px; height: 675px; overflow: hidden; background: {{ paper
   const hl = new Set((DS.highlight || []).map(m => m.row_index));
   // Rank prefix ("1. ") only when row order is a true ranking (opt out via facts._no_rank).
   const showRank = !(DS.facts && DS.facts._no_rank);
+  // facts.row_ranks carries the true places when row position is not one (ties, an appended player).
+  const ranks = ((DS.facts && DS.facts.row_ranks) || "").split(",").filter(Boolean);
   const data = DS.rows.map((r, i) => ({
-    label: String(r[dimIdx]), value: +r[valIdx], rank: i + 1, hot: hl.size ? hl.has(i) : true,
+    label: String(r[dimIdx]), value: +r[valIdx], rank: ranks[i] ?? i + 1, hot: hl.size ? hl.has(i) : true,
   })).filter(d => Number.isFinite(d.value));
 
   const container = document.getElementById("chart-area");

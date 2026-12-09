@@ -24,7 +24,7 @@ from padres_analytics.detect.candidates import (
     StatCandidate,
     make_candidate_id,
 )
-from padres_analytics.detect.sql import ordinal
+from padres_analytics.detect.sql import available_subset, ordinal
 
 if TYPE_CHECKING:
     import duckdb
@@ -87,7 +87,7 @@ def _active_players(
         return set()
 
 
-def _build_chase_card(
+def _chase_cards(
     *,
     detector: str,
     board: list[tuple[int, str, int, int]],
@@ -98,43 +98,80 @@ def _build_chase_card(
     active: set[int],
     as_of: date,
     source_table: str,
-) -> StatCandidate | None:
+) -> list[StatCandidate]:
+    """One leaderboard card for each active Padre ranked inside ``_RANK_CEILING``."""
+    cards = []
+    for index, (pid, _name, total, _last) in enumerate(board):
+        # Competition rank: players level on a total share the place.
+        rank = 1 + sum(r[2] > total for r in board)
+        if pid not in active or rank > _RANK_CEILING:
+            continue
+        cards.append(
+            _build_chase_card(
+                detector=detector,
+                board=board,
+                index=index,
+                rank=rank,
+                col=col,
+                noun=noun,
+                abbr=abbr,
+                gap_thresh=gap_thresh,
+                active=active,
+                as_of=as_of,
+                source_table=source_table,
+            )
+        )
+    return cards
+
+
+def _build_chase_card(
+    *,
+    detector: str,
+    board: list[tuple[int, str, int, int]],
+    index: int,
+    rank: int,
+    col: str,
+    noun: str,
+    abbr: str,
+    gap_thresh: int,
+    active: set[int],
+    as_of: date,
+    source_table: str,
+) -> StatCandidate:
     """Build one all-time franchise leaderboard + chase gem card (stat-agnostic)."""
     from padres_analytics.detect.sql import fmt_name
 
-    focal_rank = next(
-        (i for i, r in enumerate(board) if r[0] in active and i < _RANK_CEILING), None
-    )
-    if focal_rank is None:
-        return None
-
-    pid, pname_raw, total, _last = board[focal_rank]
+    pid, pname_raw, total, _last = board[index]
     pname = fmt_name(pname_raw)
-    rank1 = focal_rank + 1
+    tied = sum(r[2] == total for r in board) > 1
+    place = f"{'tied for ' if tied else ''}{ordinal(rank)}"
 
-    if focal_rank == 0:
-        headline = f"{pname} is the Padres' all-time {noun} leader ({total} {abbr})"
+    if rank == 1:
+        lead = "tied for the Padres' all-time" if tied else "the Padres' all-time"
+        word = "lead" if tied else "leader"
+        headline = f"{pname} is {lead} {noun} {word} ({total} {abbr})"
         tier = "franchise_record"
     else:
-        ahead_name = fmt_name(board[focal_rank - 1][1])
-        ahead_total = board[focal_rank - 1][2]
+        # rank - 1 players hold a bigger total; the last of them is next up.
+        _, ahead_raw, ahead_total, _ = board[rank - 2]
         gap = ahead_total - total
-        if 0 < gap <= gap_thresh:
+        if gap <= gap_thresh:
             headline = (
-                f"{pname} ({total} {abbr}) needs {gap} to pass {ahead_name} "
-                f"({ahead_total}) for {ordinal(rank1 - 1)} on the Padres' all-time {noun} list"
+                f"{pname} ({total} {abbr}) is {gap} behind {fmt_name(ahead_raw)} "
+                f"({ahead_total}) on the Padres' all-time {noun} list"
             )
             tier = "chase"
         else:
-            headline = (
-                f"{pname} is {ordinal(rank1)} on the Padres' all-time {noun} list ({total} {abbr})"
-            )
+            headline = f"{pname} is {place} on the Padres' all-time {noun} list ({total} {abbr})"
             tier = "rank"
 
-    top = board[:_TOP_N]
-    rows: list[list[str | int | float | None]] = [[fmt_name(r[1]), int(r[2])] for r in top]
+    shown = board[:_TOP_N]
+    rows: list[list[str | int | float | None]] = [[fmt_name(r[1]), int(r[2])] for r in shown]
+    if index >= _TOP_N:
+        shown = [*shown, board[index]]
+        rows.append([pname, int(total)])
     highlight = [
-        Mark(row_index=i, label=fmt_name(r[1])) for i, r in enumerate(top) if r[0] in active
+        Mark(row_index=i, label=fmt_name(r[1])) for i, r in enumerate(shown) if r[0] in active
     ]
 
     dataset = ChartDataset(
@@ -156,7 +193,8 @@ def _build_chase_card(
         facts={
             "player_name": pname,
             "career_total": int(total),
-            "franchise_rank": rank1,
+            "franchise_rank": rank,
+            "row_ranks": ",".join(str(1 + sum(o[2] > r[2] for o in board)) for r in shown),
             "stat": abbr,
             "tier": tier,
         },
@@ -190,8 +228,8 @@ class CareerChaseDetector:
     name = "career_chase"
 
     def run(self, conn: duckdb.DuckDBPyConnection, as_of: date) -> list[StatCandidate]:
-        """Emit one all-time hitting gem card per counting stat with a live storyline."""
-        active = _active_players(conn, as_of.year)
+        """Emit an all-time hitting card per counting stat for every ranked active Padre."""
+        active = available_subset(conn, _active_players(conn, as_of.year), as_of.year)
         if not active:
             return []
         out: list[StatCandidate] = []
@@ -199,7 +237,7 @@ class CareerChaseDetector:
             board = _career_leaderboard(conn, col)
             if len(board) < _TOP_N:
                 continue
-            cand = _build_chase_card(
+            out += _chase_cards(
                 detector=self.name,
                 board=board,
                 col=col,
@@ -210,8 +248,6 @@ class CareerChaseDetector:
                 as_of=as_of,
                 source_table="player_season_batting",
             )
-            if cand is not None:
-                out.append(cand)
         return out
 
 
@@ -229,8 +265,10 @@ class PitcherCareerChaseDetector:
     name = "pitcher_career_chase"
 
     def run(self, conn: duckdb.DuckDBPyConnection, as_of: date) -> list[StatCandidate]:
-        """Emit all-time pitching gem cards (K/SV/W) with live chase storylines."""
-        active = _active_players(conn, as_of.year, table="player_season_pitching")
+        """Emit all-time pitching cards (K/SV/W) for every ranked active Padre."""
+        active = available_subset(
+            conn, _active_players(conn, as_of.year, table="player_season_pitching"), as_of.year
+        )
         if not active:
             return []
         out: list[StatCandidate] = []
@@ -241,7 +279,7 @@ class PitcherCareerChaseDetector:
                 continue
             if len(board) < _TOP_N:
                 continue
-            cand = _build_chase_card(
+            out += _chase_cards(
                 detector=self.name,
                 board=board,
                 col=col,
@@ -252,8 +290,6 @@ class PitcherCareerChaseDetector:
                 as_of=as_of,
                 source_table="player_season_pitching",
             )
-            if cand is not None:
-                out.append(cand)
         return out
 
 

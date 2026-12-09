@@ -53,7 +53,7 @@ def test_chase_gem_names_the_legend() -> None:
     hr = next(c for c in cands if c.facts_json["facts"]["stat"] == "HR")
     assert hr.facts_json["facts"]["tier"] == "chase"
     head = hr.facts_json["headline"]
-    assert "needs 3 to pass Legend 1" in head
+    assert "is 3 behind Legend 1 (280)" in head
     assert "all-time home run list" in head
 
 
@@ -66,6 +66,25 @@ def test_active_player_highlighted_on_card() -> None:
     )
     assert any(m["label"] == "Active Star" for m in hr.facts_json["highlight"])
     assert hr.facts_json["card_hint"] == "bar"
+
+
+def test_every_ranked_active_padre_gets_a_card_and_ties_share_a_place() -> None:
+    # Two active players: one leads, one sits 12th level with a retired player.
+    rows = _legends_plus(320)
+    rows += [(950, "Old Tie", 1990, 90), (2, "Second Active", 2026, 90)]
+    cands = CareerChaseDetector().run(_conn(rows), date(2026, 6, 16))
+    hr = {
+        c.facts_json["facts"]["player_name"]: c.facts_json
+        for c in cands
+        if c.facts_json["facts"]["stat"] == "HR"
+    }
+
+    assert set(hr) == {"Active Star", "Second Active"}
+    second = hr["Second Active"]
+    assert second["facts"]["franchise_rank"] == 12
+    assert "is tied for 12th on" in second["headline"]
+    assert second["rows"][-1] == ["Second Active", 90]
+    assert second["facts"]["row_ranks"].endswith(",10,12")
 
 
 def test_no_active_player_no_gem() -> None:
