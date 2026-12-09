@@ -212,3 +212,21 @@ def explain(metric: str, value: float | None = None) -> str | None:
         f"{term.name} is {term.plain}. At {_fmt(value, term.scale)} that's {rank} "
         f"(league average is about {avg})."
     )
+
+
+# One-line glosses for card row labels, most jargon first. No digits: card text is digit-audited.
+SHORT_GLOSS: dict[str, str] = {
+    "xwOBA": "what the contact should be worth, luck removed",
+    "K-Control": "how rarely strikeouts end the at-bat",
+    "xSLG": "expected power, from the quality of contact",
+    "Barrel %": "share of balls hit at the ideal speed and angle",
+    "Whiff %": "share of swings that miss",
+    "Chase %": "share of swings at pitches outside the zone",
+    "Hard Hit %": "share of balls hit very hard",
+}
+
+
+def short_glosses(labels: list[str], limit: int = 2) -> list[str]:
+    """Return up to ``limit`` "label: gloss" lines for the jargon among ``labels``."""
+    shown = [f"{k}: {v}" for k, v in SHORT_GLOSS.items() if k in labels]
+    return shown[:limit]

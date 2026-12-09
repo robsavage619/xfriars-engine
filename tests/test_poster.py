@@ -214,3 +214,20 @@ def test_a_card_without_audited_counts_keeps_the_plain_label_and_no_note() -> No
     spec = poster_spec(ds, "slider")
     assert spec["takeaway"] == "Best mark: Hard Hit %"
     assert spec["note"] is None
+
+
+def test_jargon_rows_get_a_plain_gloss_and_plain_rows_do_not() -> None:
+    cols = [
+        Column(key="metric", label="Metric", role="dimension"),
+        Column(key="percentile", label="Pctl", role="measure"),
+    ]
+    rows = [["Exit Velo", 90.0], ["K-Control", 57.0], ["xwOBA", 74.0], ["Sprint Speed", 61.0]]
+    spec = poster_spec(_ds(columns=cols, rows=rows), "slider")
+    assert [g.split(":")[0] for g in spec["gloss"]] == ["xwOBA", "K-Control"]
+    assert poster_spec(_ds(columns=cols, rows=[["Exit Velo", 90.0]]), "slider")["gloss"] == []
+
+
+def test_glosses_carry_no_digits_so_the_digit_audit_has_nothing_to_flag() -> None:
+    from padres_analytics.glossary import SHORT_GLOSS
+
+    assert not any(ch.isdigit() for g in SHORT_GLOSS.values() for ch in g)

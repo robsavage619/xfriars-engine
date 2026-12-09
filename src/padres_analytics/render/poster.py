@@ -9,6 +9,8 @@ from __future__ import annotations
 import re
 from typing import TYPE_CHECKING, Any
 
+from padres_analytics.glossary import short_glosses
+
 if TYPE_CHECKING:
     from padres_analytics.detect.candidates import ChartDataset
 
@@ -50,6 +52,7 @@ def _empty(dataset: ChartDataset) -> dict[str, Any]:
         "panel": None,
         "badge": "",
         "note": None,
+        "gloss": [],
     }
 
 
@@ -174,6 +177,7 @@ def _from_percentiles(dataset: ChartDataset) -> dict[str, Any]:
         for i, r in enumerate(rows)
     ]
     spec["pct"] = bool(rows)
+    spec["gloss"] = short_glosses([str(r[name_idx]) for r in rows])
     spec.update(kicker=dataset.subtitle or dataset.title, who=dataset.title)
     if best is not None:
         spec["big"] = _ordinal(int(best[pct_idx]))  # type: ignore[arg-type]

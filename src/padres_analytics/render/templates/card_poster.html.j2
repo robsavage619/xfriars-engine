@@ -115,6 +115,14 @@ html, body { width: 540px; height: 675px; overflow: hidden; background: {{ paper
 .pbar svg { display: block; overflow: visible; }
 .pbar.head .pl { font-size: 10px; font-weight: 700; letter-spacing: 0.14em; color: {{ brown_dim }}; text-transform: uppercase; }
 
+/* Phone sizes: the card is read at about 0.75x, so the small type steps up on percentile cards. */
+.card.compact .pbar .pl { font-size: 17px; }
+.card.compact .pbar.me .pl { font-size: 20px; }
+.card.compact .pbar.head .pl { font-size: 12px; }
+.card.compact .who { font-size: 17px; }
+.card.compact .source { font-size: 13px; letter-spacing: 0.02em; color: {{ ink_soft }}; }
+.gloss { position: absolute; left: 30px; right: 30px; font-size: 13px; line-height: 17px; color: {{ ink_soft }}; }
+.gloss b { font-weight: 700; color: {{ ink }}; }
 .footer {
   position: absolute; left: 30px; right: 30px; bottom: 18px; display: flex;
   justify-content: space-between; align-items: center;
@@ -328,13 +336,14 @@ html, body { width: 540px; height: 675px; overflow: hidden; background: {{ paper
   if (P.pct) {
     const ft0 = document.querySelector(".footer"), bnd0 = document.querySelector(".band");
     const n = P.ticker.length, top0 = bnd0.offsetTop + bnd0.offsetHeight + 14;
-    const rowH = Math.max(22, Math.min(40, Math.floor((ft0.offsetTop - top0 - 12 - 16) / n)));
+    const glossH = P.gloss.length ? P.gloss.length * 17 + 2 : 0;
+    const rowH = Math.max(22, Math.min(40, Math.floor((ft0.offsetTop - top0 - 12 - (glossH ? 0 : 16) - glossH) / n)));
     const d = Math.min(32, rowH - 4);
     const head = el("div", "pbar head");
     head.append(el("span", "pl", "Higher is better"));
     const hs = sv("svg", { width: 330, height: 16 });
     [[0, "0"], [50, "50"], ...(P.note ? [[90, "90"]] : []), [100, "100"]].forEach(([v, t]) => {
-      const x = sv("text", { x: TX + TW * v / 100, y: 11, "text-anchor": "middle", "font-size": 10, "font-weight": 700, fill: "{{ brown_dim }}", "font-family": "Space Grotesk" });
+      const x = sv("text", { x: TX + TW * v / 100, y: 11, "text-anchor": "middle", "font-size": 12, "font-weight": 700, fill: "{{ brown_dim }}", "font-family": "Space Grotesk" });
       x.textContent = t; hs.append(x);
     });
     head.append(hs); tk.append(head);
@@ -346,7 +355,7 @@ html, body { width: 540px; height: 675px; overflow: hidden; background: {{ paper
       svg.append(sv("rect", { x: TX, y: cy - 5, width: TW, height: 10, rx: 5, fill: "#E2DACB" }));
       svg.append(sv("rect", { x: TX, y: cy - 5, width: Math.max(0.1, cx - TX), height: 10, rx: 5, fill }));
       svg.append(sv("line", { x1: TX + TW / 2, x2: TX + TW / 2, y1: 0, y2: rowH, stroke: "{{ ink_soft }}", "stroke-width": 1.5, opacity: 0.7 }));
-      const c = sv("circle", { cx, cy, r: d / 2, fill, stroke: r.hot || (P.note && r.pct >= 90) ? "{{ ink }}" : "{{ paper }}", "stroke-width": r.hot ? 2.5 : P.note && r.pct >= 90 ? 1.5 : 2 });
+      const c = sv("circle", { cx, cy, r: (r.pct >= 100 ? Math.max(d, 28) : d) / 2, fill, stroke: r.hot || (P.note && r.pct >= 90) ? "{{ ink }}" : "{{ paper }}", "stroke-width": r.hot ? 2.5 : P.note && r.pct >= 90 ? 1.5 : 2 });
       c.setAttribute("data-pct", r.pct); c.setAttribute("data-fill", fill); svg.append(c);
       const t = sv("text", { x: cx, y: cy, "text-anchor": "middle", "dominant-baseline": "central", fill: onFill(fill),
         "font-family": "Space Grotesk", "font-weight": 700, "font-size": r.pct >= 100 ? 13 : d >= 30 ? 16 : d >= 28 ? 15 : d >= 24 ? 13 : 12 });
@@ -410,8 +419,14 @@ html, body { width: 540px; height: 675px; overflow: hidden; background: {{ paper
       const bottom = bnd.offsetTop + bnd.offsetHeight, room = ft.offsetTop - bottom - tkr.offsetHeight;
       if (P.pct) {
         // Few rows float to the middle of the free space instead of hugging the headline.
-        const free = ft.offsetTop - bottom - 26 - tkr.offsetHeight;
+        const free = ft.offsetTop - bottom - 26 - tkr.offsetHeight - (P.gloss.length ? P.gloss.length * 17 + 2 : 0);
         tkr.style.top = (bottom + 14 + Math.max(0, free) * 0.4) + "px";
+        if (P.gloss.length) {
+          const gl = el("div", "gloss");
+          P.gloss.forEach(g => { const [k, v] = g.split(": "), ln = el("div", ""); const b = el("b", "", k); ln.append(b, ": " + v); gl.append(ln); });
+          gl.style.top = (parseFloat(tkr.style.top) + tkr.offsetHeight + 10) + "px";
+          document.querySelector(".card").append(gl);
+        }
       } else {
       const want = tkr.children.length < 5 ? bottom + room / 2 - 8 : Math.min(498, ft.offsetTop - tkr.offsetHeight - 22);
       tkr.style.top = Math.max(bottom + 24, Math.min(498, want)) + "px";
