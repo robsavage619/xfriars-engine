@@ -259,12 +259,16 @@ def test_tiles_full_words_on_the_grid() -> None:
 def test_line_label_always_names_the_owner() -> None:
     assert "His line" in _text(game_card_html(_case("win")))
     nd = game_card_html(_case("nd_starter"))
-    assert "Started · Test Starter · no decision" in _text(nd)
+    assert "Starter Test Starter · No decision" in _text(nd)
+    assert "His line" not in _text(nd)
     f = _case("nd_starter")
     f["starter"]["decision"] = "L"
     text = _text(game_card_html(f))
-    assert "Started · Test Starter" in text and "no decision" not in text
-    assert nd.index('class="owner"') < nd.index('class="tile"')
+    assert "Starter Test Starter" in text and "No decision" not in text
+    assert nd.index('class="owner sep"') < nd.index('class="tile"')
+    css = nd.split("</style>")[0]
+    rule = next(ln for ln in css.splitlines() if ln.startswith(".owner.sep {"))
+    assert "bottom: 0" in rule and "top: auto" in rule
 
 
 def test_decision_plate_labels_and_other_plates() -> None:
@@ -287,7 +291,7 @@ def test_reliever_decision_starter_separate() -> None:
     f["starter"] |= {"decision": "ND"}
     v = _view(f)
     assert v["big"]["name"] == "Test Reliever" and not v["big"]["starter"]
-    assert v["line_label"] == "Started · Test Starter · no decision"
+    assert v["line_label"] == "" and v["line_sep"] == {"name": "Test Starter", "nd": True}
     assert v["hatch"]
 
 
@@ -341,7 +345,7 @@ def _hl_texts(html: str) -> list[str]:
 def test_highlighter_only_on_name_winning_half_and_shutout_label() -> None:
     assert '<div class="hl"' not in game_card_html(_case("win"))
     assert _hl_texts(game_card_html(_case("win"))) == ["Padres 5,", "Padres 5", "Test Starter"]
-    assert _hl_texts(game_card_html(_loss())) == ["Giants 5", "Giants 5", "Test Starter"]
+    assert _hl_texts(game_card_html(_loss())) == ["Padres 3,", "Padres 3", "Test Starter"]
     assert "a shutout" in _hl_texts(game_card_html(_case("shutout")))
 
 

@@ -63,6 +63,10 @@ html, body { width: 540px; height: 675px; overflow: hidden; background: {{ paper
 .plate.slim .pname { font-size: 26px; line-height: 25px; margin-top: 1px; }
 .plate.slim .plab { line-height: 12px; }
 .owner { left: 30px; top: 0; width: 480px; font-size: 12px; line-height: 12px; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; color: #141110; white-space: nowrap; }
+.owner.sep { top: auto; bottom: 0; display: flex; align-items: baseline; gap: 8px; text-transform: none; letter-spacing: 0; line-height: 20px; }
+.owner.sep .k { font-size: 11px; font-weight: 800; letter-spacing: 0.12em; text-transform: uppercase; color: #3F434A; }
+.owner.sep .nm { font-family: "Big Shoulders Display", sans-serif; font-weight: 800; font-size: 24px; line-height: 20px; text-transform: uppercase; color: #141110; }
+.owner.sep .nd { font-size: 12px; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; color: #141110; }
 .tile { top: 0; width: 73.33px; height: 56px; display: flex; flex-direction: column; align-items: center; justify-content: center; border: 1.4px solid {{ ink }}; background: {{ paper_panel }}; }
 .tile span { font-size: 12px; line-height: 14px; font-weight: 700; color: #141110; white-space: nowrap; }
 .tile b { font-family: "Big Shoulders Display", sans-serif; font-size: 28px; font-weight: 800; line-height: 28px; font-variant-numeric: tabular-nums; }
@@ -92,8 +96,9 @@ html, body { width: 540px; height: 675px; overflow: hidden; background: {{ paper
 
   <div class="band b-score" data-band="score" style="top:{{ B.score[0] }}px;height:{{ B.score[1] }}px">
     <div class="score{% if stack %} stack{% endif %}" id="score" data-box="478">
-      <span class="one">{% if f.result == "W" %}<span class="hl" style="{{ hl.score }}">Padres {{ f.padres_runs }},</span> {{ opp_name }} {{ f.opponent_runs }}{% else %}Padres {{ f.padres_runs }}, <span class="hl" style="{{ hl.score }}">{{ opp_name }} {{ f.opponent_runs }}</span>{% endif %}</span>
-      <span class="two"><div>{% if f.result == "W" %}<span class="hl" style="{{ hl.score2 }}">Padres {{ f.padres_runs }}</span>{% else %}Padres {{ f.padres_runs }}{% endif %}</div><div>{% if f.result == "W" %}{{ opp_name }} {{ f.opponent_runs }}{% else %}<span class="hl" style="{{ hl.score2 }}">{{ opp_name }} {{ f.opponent_runs }}</span>{% endif %}</div></span>
+      <span class="one"><span class="hl" style="{{ hl.score }}">Padres {{ f.padres_runs }},</span> {{ opp_name }} {{ f.opponent_runs }}</span>
+      <span class="two"><div><span class="hl" style="{{ hl.score2 }}">Padres {{ f.padres_runs }}</span></div><div>{{ opp_name }} {{ f.opponent_runs }}</div></span>
+
     </div>
   </div>
 
@@ -123,7 +128,7 @@ html, body { width: 540px; height: 675px; overflow: hidden; background: {{ paper
   </div>
 
   <div class="band b-label" data-band="label" style="top:{{ B.label[0] }}px;height:{{ B.label[1] }}px">
-    {% if tiles %}<div class="owner">{{ line_label }}</div>{% endif %}
+    {% if tiles %}{% if line_sep %}<div class="owner sep"><span class="k">Starter</span>{% if line_sep.name %}<span class="nm">{{ line_sep.name }}</span>{% endif %}{% if line_sep.nd %}<span class="nd">· No decision</span>{% endif %}</div>{% else %}<div class="owner">{{ line_label }}</div>{% endif %}{% endif %}
   </div>
 
   <div class="band b-tiles" data-band="tiles" style="top:{{ B.tiles[0] }}px;height:{{ B.tiles[1] }}px">

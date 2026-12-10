@@ -233,12 +233,15 @@ def _streak(facts: dict[str, Any]) -> str:
 
 def _line_label(facts: dict[str, Any], big: dict[str, Any] | None) -> str:
     starter = facts.get("starter")
-    if not starter:
-        return ""
-    if big and big["starter"]:
-        return "His line"
-    who = f"Started · {starter['name']}" if starter.get("name") else "Started"
-    return f"{who} · no decision" if starter.get("decision") == "ND" else who
+    return "His line" if starter and big and big["starter"] else ""
+
+
+def _line_sep(facts: dict[str, Any], big: dict[str, Any] | None) -> dict[str, Any] | None:
+    """Owner label for a line that is not the decision pitcher's: name him, flag ND."""
+    starter = facts.get("starter")
+    if not starter or (big and big["starter"]):
+        return None
+    return {"name": starter.get("name"), "nd": starter.get("decision") == "ND"}
 
 
 def _view(facts: dict[str, Any]) -> dict[str, Any]:
@@ -297,6 +300,7 @@ def _view(facts: dict[str, Any]) -> dict[str, Any]:
         "slims": slims,
         "tiles": tiles,
         "line_label": _line_label(facts, big),
+        "line_sep": _line_sep(facts, big),
     }
 
 
