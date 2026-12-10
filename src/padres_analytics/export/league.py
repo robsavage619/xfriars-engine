@@ -1,0 +1,117 @@
+"""Every MLB hitter with 300+ PA on one axis: expected wOBA as Savant stores it.
+
+Each figure is a stored ``statcast_batting_expected`` column; the only operations are the
+PA filter, a sort and a count (the rank). Padres come from the stored 40-man roster, and
+players the caller names as incoming come from a stored trade. Run
+``python -m padres_analytics.export.league <dir> <season> [incoming_id ...]``.
+"""
+
+from __future__ import annotations
+
+import sys
+from datetime import date
+from pathlib import Path
+from statistics import median
+from typing import TYPE_CHECKING, Literal
+
+from pydantic import BaseModel, ConfigDict
+
+from padres_analytics.export import ExportError
+
+if TYPE_CHECKING:
+    import duckdb
+
+MIN_PA = 300
+PADRES_TEAM_ID = 135
+
+
+class _Strict(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+
+class Hitter(_Strict):
+    """One hitter's stored expected wOBA and rank (ties share the better rank)."""
+
+    player_id: int
+    name: str
+    est_woba: float
+    rank: int
+    club: Literal["padres", "incoming"] | None
+
+
+class LeagueField(_Strict):
+    """The allow-list for the league-field record."""
+
+    kind: Literal["league_field"] = "league_field"
+    season: int
+    min_pa: int
+    median_est_woba: float
+    through: date | None
+    sources: list[str]
+    coverage_window: str
+    hitters: list[Hitter]
+
+
+def export_league(
+    conn: duckdb.DuckDBPyConnection, season: int, out_dir: Path, incoming: tuple[int, ...] = ()
+) -> LeagueField:
+    """Write ``league-<season>.json``, hitters sorted best expected wOBA first.
+
+    Raises:
+        ExportError: If no hitter clears the PA floor, or a stored figure is missing.
+    """
+    rows = conn.execute(
+        "SELECT player_id, player_name, est_woba, ingested_at FROM statcast_batting_expected"
+        " WHERE year = ? AND pa >= ? ORDER BY est_woba DESC, player_id",
+        [season, MIN_PA],
+    ).fetchall()
+    if not rows:
+        raise ExportError(f"no hitters with {MIN_PA}+ PA in {season}")
+    padres = {
+        int(p)
+        for (p,) in conn.execute(
+            "SELECT player_id FROM team_rosters WHERE team_id = ? AND season = ?",
+            [PADRES_TEAM_ID, season],
+        ).fetchall()
+    }
+    hitters: list[Hitter] = []
+    rank = 0
+    for i, (pid, nm, xw, _) in enumerate(rows, start=1):
+        if xw is None:
+            raise ExportError(f"{pid} {season}: expected wOBA is missing")
+        if i == 1 or float(xw) != hitters[-1].est_woba:
+            rank = i
+        last, _, first = str(nm).partition(", ")
+        club = "padres" if pid in padres else "incoming" if pid in incoming else None
+        hitters.append(
+            Hitter(
+                player_id=int(pid),
+                name=f"{first} {last}".strip(),
+                est_woba=float(xw),
+                rank=rank,
+                club=club,
+            )
+        )
+    stamps = [r[3] for r in rows if r[3] is not None]
+    rec = LeagueField(
+        season=season,
+        min_pa=MIN_PA,
+        median_est_woba=float(median(h.est_woba for h in hitters)),
+        through=max(stamps).date() if stamps else None,
+        sources=["Baseball Savant expected statistics", "MLB Stats API rosters"],
+        coverage_window="Statcast, 2015 onward",
+        hitters=hitters,
+    )
+    out_dir.mkdir(parents=True, exist_ok=True)
+    (out_dir / f"league-{season}.json").write_text(rec.model_dump_json(indent=1), "utf-8")
+    return rec
+
+
+if __name__ == "__main__":
+    from padres_analytics.storage.db import connect
+
+    if len(sys.argv) < 3:
+        sys.exit("usage: python -m padres_analytics.export.league <dir> <season> [incoming ...]")
+    with connect(None, read_only=True) as c:
+        r = export_league(c, int(sys.argv[2]), Path(sys.argv[1]), tuple(map(int, sys.argv[3:])))
+    print(f"{len(r.hitters)} hitters, {sum(h.club == 'padres' for h in r.hitters)} Padres")
