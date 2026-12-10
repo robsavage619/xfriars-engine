@@ -1,0 +1,161 @@
+{% set ink = '#141110' %}{% set sec = '#3F434A' %}{% macro rule(k, color, bottom=true) %}<svg class="rule" preserveAspectRatio="none" viewBox="0 0 100 3" style="{{ 'bottom' if bottom else 'top' }}: 0"><path d="M0 {{ 1.5 + wob(k, 0.6) }} L50 {{ 1.5 + wob(k + 1, 0.6) }} L100 {{ 1.5 + wob(k + 2, 0.6) }}" fill="none" stroke="{{ color }}" stroke-width="1" vector-effect="non-scaling-stroke"/></svg>{% endmacro %}<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<style>
+@font-face { font-family: "Big Shoulders Display"; src: url("file://{{ big_shoulders_ttf }}") format("truetype"); font-weight: 400 900; }
+@font-face { font-family: "Space Grotesk"; src: url("file://{{ space_grotesk_ttf }}") format("truetype"); font-weight: 100 900; }
+@font-face { font-family: "Caveat"; src: url("file://{{ caveat_ttf }}") format("truetype"); font-weight: 400 700; }
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { width: 540px; height: 675px; overflow: hidden; background: {{ paper }}; }
+.paper, .paper2, .vig, .tex-ink, .tex-fleck { position: absolute; inset: 0; pointer-events: none; }
+.paper, .paper2, .paper3, .vig { z-index: -1; }
+.paper { mix-blend-mode: overlay; filter: contrast(3); background: url("file://{{ paper_grain }}") 0 0/512px 512px; }
+.paper2 { mix-blend-mode: overlay; filter: contrast(3); opacity: 0.6; background: url("file://{{ paper_grain }}") 137px 91px/768px 768px; }
+.paper3 { position: absolute; left: 50%; top: 50%; width: 675px; height: 540px; margin: -270px 0 0 -337.5px; transform: rotate(90deg); pointer-events: none; mix-blend-mode: overlay; filter: contrast(3); opacity: 0.3; background: url("file://{{ paper_grain }}") 0 0/256px 256px; }
+.vig { box-shadow: inset 0 0 38px rgba(28,23,20,0.06); }
+.tex-ink { z-index: 10; mix-blend-mode: multiply; filter: brightness(1.6) contrast(3); opacity: 0.25; background: url("file://{{ paper_grain }}") 61px 17px/512px 512px; }
+.tex-fleck { z-index: 11; mix-blend-mode: screen; filter: contrast(8) brightness(0.55); opacity: 0.04; background: url("file://{{ paper_grain }}") 203px 149px/384px 384px; }
+.ink { filter: url(#ink); }
+.rule { position: absolute; left: 0; width: 100%; height: 3px; pointer-events: none; overflow: visible; }
+.hl.ib { display: inline-block; }
+
+.hl { padding: 0 0.15em; margin: 0 -0.15em; box-decoration-break: clone; -webkit-box-decoration-break: clone; mix-blend-mode: multiply; }
+.card { position: relative; isolation: isolate; width: 540px; height: 675px; background: {{ paper }}; font-family: "Space Grotesk", sans-serif; color: {{ ink }}; overflow: hidden; }
+.band { position: absolute; left: 0; width: 540px; }
+.kicker { position: absolute; left: 30px; top: 0; height: 12px; display: flex; align-items: center; gap: 8px; font-size: 11px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: {{ ink }}; white-space: nowrap; line-height: 12px; }
+.tag { background: {{ brown }}; color: {{ paper }}; padding: 0 4px; font-size: 10px; line-height: 12px; height: 12px; transform: rotate(-1.5deg); }
+.namerow { position: absolute; left: 30px; top: 16px; width: {{ L.text_w }}px; height: 32px; display: flex; align-items: center; gap: 12px; }
+.title { font-family: "Big Shoulders Display", sans-serif; font-weight: 800; font-size: {{ name_size }}px; line-height: 32px; text-transform: uppercase; white-space: nowrap; }
+.logos { display: flex; align-items: center; gap: 4px; flex: none; height: 28px; }
+.logos img { height: 28px; width: auto; display: block; }
+.logos span { font-size: 11px; font-weight: 600; color: {{ sec }}; }
+.headline { position: absolute; left: 30px; top: 56px; width: {{ L.text_w }}px; height: 40px; overflow: hidden; font-weight: 700; font-size: {{ head_size }}px; line-height: 20px; color: {{ ink }}; }
+.hl { padding: 0 0.15em; margin: 0 -0.15em; box-decoration-break: clone; -webkit-box-decoration-break: clone; mix-blend-mode: multiply; }
+.hl.ib { display: inline-block; }
+.face { position: absolute; left: {{ L.face[0] }}px; top: 0; width: {{ L.face[1] }}px; height: {{ L.face[2] }}px; background: #FFFFFF; padding: 3px; box-shadow: 0 0 0.8px rgba(28,23,20,0.8), 0 2px 3px rgba(28,23,20,0.16); }
+.face-in { width: 100%; height: 100%; background: #E6DECB; overflow: hidden; }
+.face img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 0%; filter: grayscale(1) contrast(1.15) brightness(1.06); mix-blend-mode: multiply; display: block; }
+.strip { left: 30px; width: 480px; display: flex; padding: 3px 0; }
+.stat { flex: 1; text-align: center; }
+.stat span { display: block; font-size: 11px; font-weight: 600; color: {{ ink }}; white-space: nowrap; line-height: 12px; }
+.stat b { display: block; font-family: "Big Shoulders Display", sans-serif; font-size: 19px; font-weight: 800; line-height: 20px; font-variant-numeric: tabular-nums; }
+.hero svg { position: absolute; left: 0; top: 0; overflow: visible; }
+.col { position: absolute; left: {{ L.col_x }}px; width: {{ L.col_w }}px; white-space: nowrap; }
+.pen { top: 0; height: 20px; font-family: "Caveat", cursive; font-weight: 700; font-size: 18px; line-height: 20px; color: #7A5206; }
+.region b { display: block; height: 12px; font-size: 12px; line-height: 12px; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: {{ ink }}; }
+.region em { display: block; height: 32px; font-style: normal; font-family: "Big Shoulders Display", sans-serif; font-weight: 800; font-size: 28px; line-height: 32px; color: {{ ink }}; }
+.region span { display: block; height: 16px; font-size: 13px; line-height: 16px; font-weight: 600; color: {{ ink }}; }
+.status { top: 174px; height: 16px; font-size: 10px; line-height: 16px; font-weight: 700; color: #7A5206; display: flex; align-items: center; gap: 8px; }
+.legend { top: 198px; height: 48px; font-size: 13px; font-weight: 600; color: {{ sec }}; line-height: 16px; }
+.legend .lg { display: flex; align-items: center; gap: 8px; height: 16px; }
+.legend svg { position: static; flex: none; display: block; }
+.table { left: 30px; width: 480px; }
+.cols { display: grid; grid-template-columns: 16px 104px 80px 32px {{ L.bar_w }}px 1fr; align-items: center; position: relative; }
+.rows-h { height: {{ L.table_head }}px; font-size: 10px; font-weight: 700; letter-spacing: 0.04em; color: {{ ink }}; line-height: 14px; white-space: nowrap; }
+.rows-h span:last-child, .row > span:last-child { text-align: right; }
+.row { height: {{ row_h }}px; font-size: 12px; color: {{ ink }}; }
+.row.faint { color: #6B6560; }
+.row.faint .nm i { color: #6B6560; }
+.row.faint .dot { opacity: 0.6; }
+.dot { width: 10px; height: 10px; border-radius: 50%; }
+.nm { font-weight: 700; font-size: 12.5px; white-space: nowrap; }
+.nm i { font-style: normal; font-weight: 600; font-size: 10px; margin-left: 3px; color: {{ sec }}; }
+.num { font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.barbox { position: relative; width: {{ L.bar_w }}px; height: 16px; }
+.barbox .z { position: absolute; top: 0; width: 1px; height: 16px; background: {{ ink }}; }
+.barbox .b { position: absolute; top: 3px; height: 10px; }
+.barbox .l { position: absolute; top: 0; font-weight: 700; font-size: 12px; line-height: 16px; white-space: nowrap; }
+.track { width: 120px; height: 8px; background: {{ paper_panel }}; border: 1px solid {{ sec }}; }
+.track div { height: 100%; background: {{ ink }}; }
+.none { font-style: italic; font-weight: 600; color: {{ sec }}; }
+.footer { left: 30px; width: 480px; display: flex; justify-content: space-between; align-items: center; }
+.source { font-size: 10px; font-weight: 600; color: {{ ink }}; letter-spacing: 0.08em; text-transform: uppercase; }
+.logo-img { height: 20px; width: auto; }
+</style>
+</head>
+<body>
+<div class="card">
+  <svg width="0" height="0" style="position:absolute"><filter id="ink" x="-1%" y="-1%" width="102%" height="102%"><feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="2" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="0.6" xChannelSelector="R" yChannelSelector="G"/></filter></svg>
+  <div class="paper"></div><div class="paper2"></div><div class="paper3"></div><div class="vig"></div>
+  <div style="position:absolute;inset:0;z-index:-1;pointer-events:none;clip-path: {{ crease_clip }}">{{ creases|safe }}</div>
+  <div class="tex-ink"></div><div class="tex-fleck"></div>
+
+  <div class="band header" style="top: {{ L.header[0] }}px; height: {{ L.header[1] }}px">
+    <div class="kicker ink">{{ f.game_date }}{% if decision %}<span class="tag">{{ decision }}</span>{% endif %}{% if f.is_postseason %}<span>Postseason</span>{% endif %}{% if f.short_outing %}<span>Short outing</span>{% endif %}</div>
+    <div class="namerow ink"><div class="title">{{ f.pitcher_name }}</div>{% if pad_logo or opp_logo %}<div class="logos">{% if pad_logo %}<img src="{{ pad_logo }}" alt="">{% endif %}{% if pad_logo and opp_logo %}<span>{{ site }}</span>{% endif %}{% if opp_logo %}<img src="{{ opp_logo }}" alt="">{% endif %}</div>{% else %}<div class="logos"><span>{{ site }} {{ f.opponent }}</span></div>{% endif %}</div>
+    {% if headline[0] %}<div class="headline ink">{{ headline[0] }}{% if headline[1] %}<span class="hl" style="background-image: {{ marker(2) }}; background-size: 100% 100%; background-repeat: no-repeat">{{ headline[1] }}</span>{{ headline[2] }}{% endif %}</div>{% endif %}
+    {% if photo %}<div class="face"><div class="face-in"><img src="file://{{ photo }}" alt=""></div></div>{% endif %}
+  </div>
+
+  <div class="band strip ink" style="top: {{ L.strip[0] }}px; height: {{ L.strip[1] }}px">
+    {{ rule(10, hairline, false) }}{{ rule(13, hairline) }}
+    {% for label, val in stats %}<div class="stat"><span>{{ label }}</span><b style="transform: translateY({{ wob(20 + loop.index, 1.2) }}px) rotate({{ wob(30 + loop.index, 0.8) }}deg)">{{ val }}</b></div>{% endfor %}
+  </div>
+
+  <div class="band hero ink" style="top: {{ L.hero[0] }}px; height: {{ L.hero[1] }}px">
+    <svg width="540" height="{{ L.hero[1] }}" viewBox="0 0 540 {{ L.hero[1] }}">
+      <rect class="plotbox" x="{{ plot_x }}" y="{{ plot_y }}" width="{{ plot_w }}" height="{{ plot_h }}" fill="none" stroke="{{ sec }}" stroke-opacity="0.5"/>
+      <rect class="shadow" x="{{ shadow.x }}" y="{{ shadow.y }}" width="{{ shadow.w }}" height="{{ shadow.h }}" fill="#F8F4EA"/>
+      <polygon class="plate" points="{{ plate }}" fill="#FBF9F4" stroke="{{ ink }}" stroke-width="2" stroke-linejoin="round"/>
+      <rect x="{{ zone_x }}" y="{{ zone_y }}" width="{{ zone_w }}" height="{{ zone_h }}" fill="#FDFBF6" fill-opacity="0.7"/>
+      {% for x1, y1, x2, y2 in grid %}<path class="zgrid" d="M {{ x1 }} {{ y1 }} L {{ (x1 + x2) / 2 + wob(120 + loop.index, 0.5) }} {{ (y1 + y2) / 2 + wob(130 + loop.index, 0.5) }} L {{ x2 }} {{ y2 }}" fill="none" stroke="{{ ink }}" stroke-opacity="0.4" stroke-width="0.9" stroke-dasharray="3 3"/>{% endfor %}
+      <path class="zbox" d="M {{ zone_x + wob(140, 0.8) }} {{ zone_y + wob(141, 0.8) }} L {{ zone_x + zone_w + wob(142, 0.8) }} {{ zone_y + wob(143, 0.8) }} L {{ zone_x + zone_w + wob(144, 0.8) }} {{ zone_y + zone_h + wob(145, 0.8) }} L {{ zone_x + wob(146, 0.8) }} {{ zone_y + zone_h + wob(147, 0.8) }} Z" fill="none" stroke="{{ ink }}" stroke-width="2.5" stroke-linejoin="round"/>
+      <text x="{{ zlabel[0] }}" y="{{ zlabel[1] }}" font-size="11" font-weight="700" text-anchor="{{ zlabel[2] }}" fill="{{ sec }}" stroke="#F8F4EA" stroke-width="3" paint-order="stroke">strike zone · avg batter</text>
+      {% for c in codes %}
+      <text x="{{ c.x }}" y="{{ c.y }}" text-anchor="{{ c.anchor }}" font-size="10" font-weight="700" fill="{{ ink }}" stroke="{{ paper }}" stroke-width="4" stroke-linejoin="round" paint-order="stroke">{{ c.code }}</text>
+      {% endfor %}
+      {% for m in marks if not m.whiff %}
+      <circle class="hol" cx="{{ m.cx }}" cy="{{ m.cy }}" r="3.5" fill="none" stroke="{{ m.color }}" stroke-width="1.6" stroke-opacity="0.9"/>
+      {% endfor %}
+      {% for m in marks if m.whiff %}
+      <circle class="fil" cx="{{ m.cx }}" cy="{{ m.cy }}" r="4.4" fill="{{ m.color }}" stroke="{{ ink }}" stroke-width="1.2"/>
+      {% endfor %}
+      {% for rx, ry in rings %}<circle class="chase" cx="{{ rx }}" cy="{{ ry }}" r="6.7" fill="none" stroke="{{ ink }}" stroke-width="1.6"/>{% endfor %}
+      {% for x, label, anc in x_ticks %}<text x="{{ x }}" y="{{ tick_y }}" font-size="12" font-weight="600" fill="{{ sec }}" text-anchor="{{ anc }}">{{ label }}</text>{% endfor %}
+      {% if off_chart %}<text x="{{ off_x }}" y="{{ tick_y }}" font-size="12" font-weight="700" fill="#7A5206" text-anchor="middle">{{ off_chart }} {{ "swing" if off_chart == 1 else "swings" }} off the chart</text>{% endif %}
+      {% for y, label in z_ticks %}<text x="{{ plot_x - 4 }}" y="{{ y }}" font-size="12" font-weight="600" fill="{{ sec }}" text-anchor="end" dominant-baseline="middle">{{ label }}</text>{% endfor %}
+    </svg>
+    <div class="col pen">{% if few %}{{ n_swings }} swings, too few to read{% else %}every swing, catcher's view{% endif %}</div>
+    <div class="col region" style="top: 28px"><b>In the zone</b><em>{{ in_zone[0] }}</em><span>{{ in_zone[1] }}</span></div>
+    <div class="col region" style="top: 105px"><b>Chased</b><em>{{ chased[0] }}</em><span>{{ chased[1] }}</span></div>
+    <div class="col status">{% if has_gold %}<svg width="18" height="8" viewBox="0 0 18 8" style="position: static"><rect x="0.5" y="0.5" width="17" height="7" fill="{{ gold_color }}" stroke="{{ ink }}" stroke-width="1"/></svg><span style="font-size: 13px; font-weight: 600; color: {{ sec }}">his biggest jump</span>{% elif status %}{{ status }}{% endif %}</div>
+    <div class="col legend">
+      <div class="lg"><svg width="10" height="10" viewBox="0 0 10 10"><circle cx="5" cy="5" r="3.8" fill="{{ ink }}"/></svg><span>swing-and-miss</span></div>
+      <div class="lg"><svg width="10" height="10" viewBox="0 0 10 10"><circle cx="5" cy="5" r="3.5" fill="none" stroke="{{ ink }}" stroke-width="1.2"/></svg><span>contact or foul</span></div>
+      <div class="lg"><svg width="10" height="10" viewBox="0 0 10 10"><circle cx="5" cy="5" r="2.2" fill="{{ ink }}"/><circle cx="5" cy="5" r="4.2" fill="none" stroke="{{ ink }}" stroke-width="1.25"/></svg><span>chased miss</span></div>
+    </div>
+  </div>
+
+  <div class="band table ink" style="top: {{ L.table[0] }}px; height: {{ L.table[1] }}px">
+    <div class="cols rows-h">{{ rule(40, ink) }}<span></span><span>Pitch</span><span>Thrown</span><span>mph</span><span>{{ bar_head }}</span><span>Misses / swings</span></div>
+    <div style="height: {{ L.rows_top - L.table_head }}px"></div>
+    {% for r in rows %}
+    <div class="cols row{% if r.faint %} faint{% endif %}">{{ rule(80 + loop.index * 3, hairline) }}
+      <span class="dot" style="background: {{ r.color }}; transform: translate({{ wob(60 + loop.index * 2, 0.8) }}px, {{ wob(61 + loop.index * 2, 0.8) }}px)"></span>
+      <span class="nm">{{ r.name }}<i>{{ r.code }}</i></span>
+      <span class="num">{{ r.count }} · {{ r.share }}</span>
+      <span class="num">{{ r.mph }}</span>
+      {% if any_delta %}
+      <div class="barbox">
+        <div class="z" style="left: {{ zero }}px"></div>
+        {% if r.bar %}
+        <div class="b" style="left: {{ r.bar.x }}px; width: {{ r.bar.w }}px; background: {{ r.bar.color }};{% if r.bar.gold %} outline: 1px solid {{ ink }};{% endif %} clip-path: polygon(0 0, 100% 0, calc(100% - {{ (wob(100 + loop.index, 0.6) | abs) + 0.3 }}px) 50%, 100% 100%, 0 100%);"></div>
+        <div class="l" style="color: {{ r.bar.color if not r.bar.gold else ink }}; left: {{ r.bar.label_left }}px">{% if r.bar.gold %}<span class="hl ib" style="background-image: {{ marker(4) }}; background-size: 100% 100%; background-repeat: no-repeat; transform: rotate({{ wob(54, 0.8) }}deg)">{{ r.bar.label }}</span>{% else %}{{ r.bar.label }}{% endif %}</div>
+        {% endif %}
+      </div>
+      {% else %}
+      {% if r.no_swings %}<span></span>{% else %}<div class="track"><div style="width: {{ r.fill }}%"></div></div>{% endif %}
+      {% endif %}
+      {% if r.no_swings %}<span class="num none">no swings</span>{% else %}<span class="num">{{ r.ratio }}</span>{% endif %}
+    </div>
+    {% endfor %}
+  </div>
+
+  <div class="band footer" style="top: {{ L.footer[0] }}px; height: {{ L.footer[1] }}px">
+    <span class="source ink">Source: MLB Stats API · Statcast</span>
+    <img class="logo-img" src="file://{{ xfriars_logo }}" alt="xFriars">
+  </div>
+</div>
+</body>
+</html>
