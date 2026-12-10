@@ -8,6 +8,7 @@ export and the build (``python -m padres_analytics.export check <dir>``).
 from __future__ import annotations
 
 import json
+import re
 import shutil
 from collections.abc import Callable
 from datetime import date
@@ -17,6 +18,7 @@ from typing import TYPE_CHECKING, Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from padres_analytics.config import likeness_off
+from padres_analytics.glossary import GLOSSARY, _fmt, explain
 from padres_analytics.tweets.alt_text import build_alt_text
 from padres_analytics.tweets.verify import check_scope_upgrade, digit_audit
 
@@ -42,12 +44,31 @@ class Card(_Strict):
     alt: str = Field(min_length=1)
 
 
+class Gloss(_Strict):
+    """What the stat means, and the league reference value from the glossary."""
+
+    text: str = Field(min_length=1)
+    league_average: str | None = None
+
+
+class Proof(_Strict):
+    """The stats-reader depth: sample, comparison population, source and query."""
+
+    sample_size: int | None = None
+    control: str | None = None
+    source: str = Field(min_length=1)
+    query: str | None = None
+
+
 class SiteRecord(_Strict):
     """The allow-list. Only these fields can leave the engine."""
 
     record_id: str
     kind: Literal["story"] = "story"
     headline: str
+    verdict: str = Field(min_length=1)
+    gloss: Gloss | None = None
+    proof: Proof
     subject: str | None = None
     caption: str
     framing: str
@@ -82,7 +103,11 @@ def gate(record: SiteRecord, facts_json: dict[str, Any]) -> None:
     Raises:
         ExportError: On any offending number or scope upgrade.
     """
-    texts = [record.headline, record.caption]
+    texts = [record.headline, record.caption, record.verdict]
+    if record.gloss:
+        texts.append(record.gloss.text)
+    if record.proof.control:
+        texts.append(record.proof.control)
     if record.card:
         texts.append(record.card.alt)
     scope = f"{record.framing} {record.claim_scope} {record.coverage_window}"
@@ -91,6 +116,57 @@ def gate(record: SiteRecord, facts_json: dict[str, Any]) -> None:
             raise ExportError(f"{record.record_id}: digit audit failed on {offenders} in {text!r}")
         if violations := check_scope_upgrade(scope, text):
             raise ExportError(f"{record.record_id}: {'; '.join(violations)}")
+
+
+_SAMPLE_KEYS = ("n", "population_size", "n_padres", "pa", "bip", "bf", "ip")
+
+
+def _slug(label: str) -> str:
+    return re.sub(r"\W+", "_", label.lower().replace("%", "_pct")).strip("_")
+
+
+def build_depths(
+    facts_json: dict[str, Any], provenance: list[dict[str, Any]], headline: str
+) -> dict[str, Any]:
+    """Verdict, gloss and proof for one candidate, lifted from its stored facts.
+
+    Nothing is computed: the verdict restates the hero or framing, the gloss is the
+    glossary's definition plus its league reference, and the proof copies the sample
+    size, population, source and first provenance query.
+    """
+    hero = facts_json.get("hero") or {}
+    if all(hero.get(k) for k in ("label", "value", "context")):
+        verdict = f"{hero['label']} {hero['value']}, {hero['context']}"
+    else:
+        verdict = facts_json.get("framing") or headline
+    inner = facts_json.get("facts")
+    flat: dict[str, Any] = inner if isinstance(inner, dict) else {}
+    labels = [facts_json.get(k) for k in ("metric", "metric_key", "stat", "stat_key")]
+    labels += [hero.get("label")]
+    labels += [c.get("label") for c in facts_json.get("columns", []) if c.get("role") == "measure"]
+    gloss = None
+    for label in labels:
+        slug = _slug(label) if isinstance(label, str) else ""
+        if slug in GLOSSARY and (text := explain(slug)):
+            gloss = {
+                "text": text,
+                "league_average": f"about {_fmt(GLOSSARY[slug].average, GLOSSARY[slug].scale)}",
+            }
+            break
+    sample = next(
+        (v for k in _SAMPLE_KEYS if isinstance(v := facts_json.get(k, flat.get(k)), int)), None
+    )
+    first = provenance[0] if provenance else {}
+    return {
+        "verdict": verdict,
+        "gloss": gloss,
+        "proof": {
+            "sample_size": sample,
+            "control": facts_json.get("population_label") or None,
+            "source": facts_json.get("source") or "",
+            "query": first.get("sql") or first.get("source_table"),
+        },
+    }
 
 
 def _rerender(facts_json: dict[str, Any], out: Path, render_fn: Callable[..., Path] | None) -> Path:
@@ -122,13 +198,14 @@ def export_story(
         ExportError: Missing candidate, draft or card, or any failed gate.
     """
     cand = conn.execute(
-        "SELECT subject, as_of, facts_json, coverage_window, claim_scope"
+        "SELECT subject, as_of, facts_json, coverage_window, claim_scope, provenance_json"
         " FROM stat_candidates WHERE candidate_id = ?",
         [candidate_id],
     ).fetchone()
     if cand is None:
         raise ExportError(f"candidate {candidate_id!r} not found")
-    subject, as_of, facts_raw, coverage_window, claim_scope = cand
+    subject, as_of, facts_raw, coverage_window, claim_scope, prov_raw = cand
+    provenance = json.loads(prov_raw) if isinstance(prov_raw, str) else (prov_raw or [])
     facts_json = json.loads(facts_raw) if isinstance(facts_raw, str) else facts_raw
 
     marks = ",".join("?" * len(_EXPORTABLE))
@@ -150,10 +227,12 @@ def export_story(
         raise ExportError(f"{candidate_id}: no rendered PNG card at {src}")
 
     flat = facts_json.get("facts", facts_json) if facts_json.get("kind") == "dataset" else {}
+    headline = facts_json.get("headline") or facts_json.get("title") or ""
     record = validate_record(
         {
             "record_id": candidate_id,
-            "headline": facts_json.get("headline") or facts_json.get("title") or "",
+            "headline": headline,
+            **build_depths(facts_json, provenance, headline),
             "subject": subject,
             "caption": caption,
             "framing": facts_json.get("framing") or "",

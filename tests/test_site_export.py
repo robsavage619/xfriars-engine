@@ -8,7 +8,7 @@ from pathlib import Path
 import duckdb
 import pytest
 
-from padres_analytics.export import ExportError, check_dir, export_story
+from padres_analytics.export import ExportError, check_dir, export_story, gate, validate_record
 
 _PNG = b"\x89PNG\r\n\x1a\n" + b"0" * 64
 _FACTS = {
@@ -111,3 +111,42 @@ def test_likeness_flag_rerenders_instead_of_reusing_the_stored_card(
 
     export_story(padres_db, "c1", tmp_path / "out", render_fn=fake_render)
     assert seen == ["c1"]
+
+
+def test_record_carries_verdict_gloss_and_proof(
+    padres_db: duckdb.DuckDBPyConnection, tmp_path: Path
+) -> None:
+    _seed(padres_db, tmp_path, "Tatis barrels 18.2%, 4th in MLB in the Statcast era.")
+    padres_db.execute(
+        "UPDATE stat_candidates SET provenance_json = ? WHERE candidate_id = 'c1'",
+        [json.dumps([{"source_table": "statcast_batter_percentile_ranks"}])],
+    )
+    rec = json.loads(export_story(padres_db, "c1", tmp_path / "out").read_text())
+    assert rec["verdict"] == "Barrel Rate 18.2%, 4th in MLB"
+    assert rec["gloss"]["text"].startswith("Barrel% is") and rec["gloss"]["league_average"]
+    assert rec["proof"] == {
+        "sample_size": None,
+        "control": None,
+        "source": "Baseball Savant",
+        "query": "statcast_batter_percentile_ranks",
+    }
+
+
+def test_unglossed_stat_exports_without_a_gloss(
+    padres_db: duckdb.DuckDBPyConnection, tmp_path: Path
+) -> None:
+    _seed(padres_db, tmp_path, "Tatis barrels 18.2%, 4th in MLB in the Statcast era.")
+    facts = {**_FACTS, "hero": {"value": "18.2%", "label": "Zorp", "context": "4th in MLB"}}
+    padres_db.execute("UPDATE stat_candidates SET facts_json = ?", [json.dumps(facts)])
+    rec = json.loads(export_story(padres_db, "c1", tmp_path / "out").read_text())
+    assert rec["gloss"] is None
+
+
+def test_gate_audits_the_verdict_and_gloss(
+    padres_db: duckdb.DuckDBPyConnection, tmp_path: Path
+) -> None:
+    _seed(padres_db, tmp_path, "Tatis barrels 18.2%, 4th in MLB in the Statcast era.")
+    rec = json.loads(export_story(padres_db, "c1", tmp_path / "out").read_text())
+    rec["verdict"] = "Barrel Rate 19.9%, 4th in MLB"
+    with pytest.raises(ExportError, match="digit audit"):
+        gate(validate_record(rec), _FACTS)
