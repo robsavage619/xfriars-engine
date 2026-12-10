@@ -1482,24 +1482,33 @@ def final_cards_cmd(
     no_render: bool = typer.Option(
         False, "--no-render", help="Build and audit the facts only; render and queue nothing."
     ),
+    refresh: bool = typer.Option(
+        False,
+        "--refresh",
+        help="Re-render cards already on the Board in place instead of queueing new ones.",
+    ),
 ) -> None:
     """Render the game card and start card for each Padres final and queue them on the Board.
 
-    Cards already on the Board are left alone. Nothing posts. Exits nonzero if any
-    card could not be built, audited or rendered.
+    Cards already on the Board are left alone unless --refresh redraws them in place
+    (new cards take the current facts; reviewed cards only if their facts are unchanged).
+    Nothing posts. Exits nonzero if any card could not be built, audited or rendered.
     """
     configure_logging()
-    from padres_analytics.final_cards import queue_final_cards
+    from padres_analytics.final_cards import queue_final_cards, refresh_final_cards
     from padres_analytics.storage.db import connect
     from padres_analytics.storage.schemas import initialize
 
     with connect() as conn:
         initialize(conn)
-        fc = queue_final_cards(
-            conn, date.fromisoformat(since) if since else None, render=not no_render
+        since_date = date.fromisoformat(since) if since else None
+        fc = (
+            refresh_final_cards(conn, since_date)
+            if refresh
+            else queue_final_cards(conn, since_date, render=not no_render)
         )
     for label in fc.queued:
-        typer.echo(f"Queued {label}")
+        typer.echo(f"{'Refreshed' if refresh else 'Queued'} {label}")
     _echo_final_cards(fc)
     if not fc.ok:
         raise typer.Exit(ERR)

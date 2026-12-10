@@ -17,6 +17,7 @@ from padres_analytics.final_cards import (
     audit_caption,
     game_caption,
     queue_final_cards,
+    refresh_final_cards,
     start_caption,
 )
 
@@ -222,3 +223,27 @@ def test_board_refuses_a_card_without_caption(padres_db: duckdb.DuckDBPyConnecti
 
     with pytest.raises(ValueError, match="no caption"):
         add_facts_card(padres_db, GAME, PK, None, {}, "/x.png", "  ")
+
+
+def test_refresh_redraws_in_place_and_respects_reviewed_cards(
+    padres_db: duckdb.DuckDBPyConnection, tmp_path: Path
+) -> None:
+    _seed(padres_db)
+    queue_final_cards(padres_db, render_fn=_FakeRender(), out_dir=tmp_path)
+    gid, sid = facts_card_id(GAME, PK, None), facts_card_id(START, PK, SP)
+    padres_db.execute("UPDATE board_cards SET facts_hash = 'stale'")
+    set_card_status(padres_db, gid, "dismissed")
+
+    render = _FakeRender()
+    r = refresh_final_cards(padres_db, render_fn=render)
+    assert r.ok and r.queued == [f"{START} {PK} pitcher {SP}"] and r.already == 1
+    assert [k for k, _ in render.calls] == [START]
+    row = padres_db.execute(
+        "SELECT facts_hash, status FROM board_cards WHERE card_id = ?", [sid]
+    ).fetchone()
+    assert row is not None
+    new_hash, status = row
+    assert len(new_hash) == 64 and status == "new"
+    assert padres_db.execute(
+        "SELECT facts_hash FROM board_cards WHERE card_id = ?", [gid]
+    ).fetchone() == ("stale",)

@@ -19,7 +19,7 @@ from datetime import date
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, NamedTuple
 
-from padres_analytics.board import add_facts_card, facts_card_id
+from padres_analytics.board import add_facts_card, facts_card_id, facts_digest
 from padres_analytics.caption import caption_audit
 from padres_analytics.config import CARDS_DIR, PADRES_TEAM_ID
 from padres_analytics.detect.game_card import build_game_facts
@@ -253,6 +253,29 @@ def audit_caption(caption: str, facts: dict[str, Any]) -> list[str]:
     return problems + [f"caption: {v}" for v in caption_audit(caption)]
 
 
+def _prepare(
+    conn: duckdb.DuckDBPyConnection, kind: str, pk: int, pid: int | None
+) -> tuple[dict[str, Any], str] | str:
+    """Build, caption and audit one card; the facts and caption, or why it cannot ship."""
+    try:
+        if kind == GAME:
+            facts = build_game_facts(conn, pk)
+            page = game_card_html(facts)
+        else:
+            assert pid is not None
+            facts = build_start_facts(conn, pk, pid)
+            page = start_card_html(facts)
+    except ValueError as exc:
+        return f"facts: {exc}"
+    try:
+        caption = game_caption(facts) if kind == GAME else start_caption(facts)
+    except ValueError as exc:
+        return f"caption: {exc}"
+    if problems := audit_card(page, facts) + audit_caption(caption, facts):
+        return "; ".join(problems)
+    return facts, caption
+
+
 def queue_final_cards(
     conn: duckdb.DuckDBPyConnection,
     since_date: date | None = None,
@@ -310,25 +333,11 @@ def queue_final_cards(
             if _has_card(conn, kind, pk, pid):
                 result.already += 1
                 continue
-            try:
-                if kind == GAME:
-                    facts = build_game_facts(conn, pk)
-                    page = game_card_html(facts)
-                else:
-                    assert pid is not None
-                    facts = build_start_facts(conn, pk, pid)
-                    page = start_card_html(facts)
-            except ValueError as exc:
-                fail(kind, pk, pid, f"facts: {exc}")
+            prepared = _prepare(conn, kind, pk, pid)
+            if isinstance(prepared, str):
+                fail(kind, pk, pid, prepared)
                 continue
-            try:
-                caption = game_caption(facts) if kind == GAME else start_caption(facts)
-            except ValueError as exc:
-                fail(kind, pk, pid, f"caption: {exc}")
-                continue
-            if problems := audit_card(page, facts) + audit_caption(caption, facts):
-                fail(kind, pk, pid, "; ".join(problems))
-                continue
+            facts, caption = prepared
             label = f"{kind} {pk}" + (f" pitcher {pid}" if pid else "")
             if not render:
                 result.audited.append(label)
@@ -357,5 +366,71 @@ def queue_final_cards(
                 result.queued.append(label)
             else:
                 result.already += 1
+    logger.info(result.summary())
+    return result
+
+
+def refresh_final_cards(
+    conn: duckdb.DuckDBPyConnection,
+    since_date: date | None = None,
+    *,
+    render_fn: RenderFn = render_card,
+) -> FinalCardsResult:
+    """Re-render queued final cards in place so they match the current renderer.
+
+    A card still ``new`` also takes the current facts and caption. A card a human has
+    reviewed is only redrawn when its facts are unchanged; otherwise it is left alone,
+    because the decision was made on different numbers. ``queued`` lists the cards
+    redrawn, ``already`` counts the ones left alone.
+    """
+    games: list[tuple[int, date]] = conn.execute(
+        "SELECT game_pk, game_date FROM game_box WHERE (home_team_id = ? OR away_team_id = ?) "
+        "AND game_date >= ? ORDER BY game_date, game_pk",
+        [PADRES_TEAM_ID, PADRES_TEAM_ID, since_date or date.min],
+    ).fetchall()
+    result = FinalCardsResult()
+    for pk, _ in games:
+        jobs: list[tuple[str, int | None]] = [(GAME, None)]
+        jobs += [(START, s) for s in _starters(conn, pk)]
+        for kind, pid in jobs:
+            row = conn.execute(
+                "SELECT image_path, status, facts_hash FROM board_cards WHERE card_id = ?",
+                [facts_card_id(kind, pk, pid)],
+            ).fetchone()
+            if row is None:
+                continue
+            path, status, old_hash = row
+            prepared = _prepare(conn, kind, pk, pid)
+            if isinstance(prepared, str):
+                result.failures.append(CardFailure(kind, pk, pid, prepared))
+                continue
+            facts, caption = prepared
+            fresh = status == "new"
+            if not fresh and facts_digest(facts) != old_hash:
+                logger.warning(
+                    "%s game %s pitcher %s reviewed, facts changed: left alone", kind, pk, pid
+                )
+                result.already += 1
+                continue
+            try:
+                render_fn(kind, facts, Path(path))
+            except (RenderError, OSError) as exc:
+                result.failures.append(CardFailure(kind, pk, pid, f"render: {exc}"))
+                continue
+            if fresh:
+                subject, title, headline = _headline(kind, facts)
+                conn.execute(
+                    "UPDATE board_cards SET facts_hash = ?, caption = ?, subject = ?, title = ?, "
+                    "headline = ? WHERE card_id = ?",
+                    [
+                        facts_digest(facts),
+                        caption,
+                        subject,
+                        title,
+                        headline,
+                        facts_card_id(kind, pk, pid),
+                    ],
+                )
+            result.queued.append(f"{kind} {pk}" + (f" pitcher {pid}" if pid else ""))
     logger.info(result.summary())
     return result

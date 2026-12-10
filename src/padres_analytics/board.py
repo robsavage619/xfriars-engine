@@ -81,6 +81,11 @@ def facts_card_id(kind: str, game_pk: int, pitcher_id: int | None) -> str:
     return _id(kind, str(game_pk), "" if pitcher_id is None else str(pitcher_id))
 
 
+def facts_digest(facts: dict[str, Any]) -> str:
+    """Hash of the facts a card was drawn from, so a later change to them can be detected."""
+    return hashlib.sha256(json.dumps(facts, sort_keys=True, default=str).encode()).hexdigest()
+
+
 def add_facts_card(
     conn: duckdb.DuckDBPyConnection,
     kind: str,
@@ -123,7 +128,7 @@ def add_facts_card(
     if not caption.strip():
         raise ValueError(f"{kind} for game {game_pk} has no caption")
     cid = facts_card_id(kind, game_pk, pitcher_id)
-    digest = hashlib.sha256(json.dumps(facts, sort_keys=True, default=str).encode()).hexdigest()
+    digest = facts_digest(facts)
     row = conn.execute(
         "INSERT INTO board_cards (card_id, kind, angle_key, subject, title, headline, "
         "reconciled, source, image_path, caption, status, created_at, facts_hash) "
