@@ -9,13 +9,14 @@ fall did next. Every figure is a SQL output or a stored column. Run
 from __future__ import annotations
 
 import sys
+from collections.abc import Callable
 from datetime import date
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 
 from pydantic import BaseModel, ConfigDict
 
-from padres_analytics.export import ExportError
+from padres_analytics.export import Card, ExportError
 from padres_analytics.export.ledger import MONTHS
 
 if TYPE_CHECKING:
@@ -122,6 +123,7 @@ class BounceCase(_Strict):
     months: list[MonthRate]
     fallers: Fallers
     gap_cohort: GapCohort
+    card: Card | None = None
 
 
 def _change(
@@ -237,6 +239,37 @@ def export_case(
     return rec
 
 
+def export_case_card(
+    rec: BounceCase,
+    out_dir: Path,
+    *,
+    render_fn: Callable[[BounceCase, Path], Path] | None = None,
+) -> BounceCase:
+    """Render ``og/case-<player_id>.png`` and rewrite the record with its ``card``.
+
+    The alt text passes the digit audit and scope guard first, and the render audits every
+    string it draws against the record before it writes a PNG.
+
+    Raises:
+        ExportError: A gate failed or the card did not render.
+    """
+    from padres_analytics.render import og_card
+    from padres_analytics.render.case_card import alt_text, facts_of, render_case_card
+
+    alt = alt_text(rec)
+    rel = f"og/case-{rec.player_id}.png"
+    try:
+        og_card.gate_alt(facts_of(rec), alt, f"this season {rec.season}")
+        (render_fn or render_case_card)(rec, out_dir / rel)
+    except (ValueError, RuntimeError) as exc:
+        raise ExportError(f"case card refused: {exc}") from exc
+    rec = rec.model_copy(update={"card": Card(file=rel, alt=alt)})
+    (out_dir / f"case-{rec.player_id}.json").write_text(
+        rec.model_dump_json(indent=1), encoding="utf-8"
+    )
+    return rec
+
+
 if __name__ == "__main__":
     from padres_analytics.storage.db import connect
 
@@ -244,4 +277,5 @@ if __name__ == "__main__":
         sys.exit("usage: python -m padres_analytics.export.case <dir> <player_id> <season> [db]")
     with connect(Path(sys.argv[4]) if len(sys.argv) == 5 else None, read_only=True) as c:
         r = export_case(c, int(sys.argv[2]), int(sys.argv[3]), Path(sys.argv[1]))
+        r = export_case_card(r, Path(sys.argv[1]))
     print(f"{r.name}: {len(r.seasons)} seasons, {r.fallers.hitters} fallers, whiff {r.whiff}")
