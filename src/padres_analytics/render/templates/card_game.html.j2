@@ -38,13 +38,13 @@ html, body { width: 540px; height: 675px; overflow: hidden; background: {{ paper
 .score { position: absolute; left: 30px; top: 0; height: 72px; display: flex; align-items: center; font-family: "Big Shoulders Display", sans-serif; font-weight: 800; font-size: 72px; line-height: 0.95; text-transform: uppercase; white-space: nowrap; max-width: 478px; text-shadow: {{ reg }}px 0.5px 0 rgba(20,17,16,0.15); }
 .score .two { display: none; }
 .score.stack .one { display: none; }
-.score.stack .two { display: block; font-size: 34px; line-height: 0.92; }
-.brow { left: 0; width: 540px; height: 56px; }
-.brow .lbox { position: absolute; left: 30px; top: 12px; width: 32px; height: 32px; display: flex; align-items: center; justify-content: center; font-size: 14px; font-weight: 800; letter-spacing: 0.04em; color: #141110; }
+.score.stack .two { display: block; font-size: 38px; line-height: 0.92; }
+.brow { left: 0; width: 540px; height: 52px; }
+.brow .lbox { position: absolute; left: 30px; top: 10px; width: 32px; height: 32px; display: flex; align-items: center; justify-content: center; font-size: 14px; font-weight: 800; letter-spacing: 0.04em; color: #141110; }
 .brow .lbox img { max-width: 32px; max-height: 32px; width: auto; height: auto; display: block; }
 .brow svg.bs { position: absolute; left: 78px; top: 0; overflow: visible; }
-.tail { display: flex; align-items: center; gap: 16px; height: 56px; white-space: nowrap; }
-.tail .zero { font-family: "Caveat", cursive; font-weight: 700; font-size: 56px; line-height: 56px; color: #141110; }
+.tail { display: flex; align-items: center; gap: 16px; height: 52px; white-space: nowrap; }
+.tail .zero { font-family: "Caveat", cursive; font-weight: 700; font-size: 52px; line-height: 52px; color: #141110; }
 .tail .sh { font-family: "Caveat", cursive; font-weight: 700; font-size: 28px; line-height: 40px; color: #141110; }
 .tail .cap { font-size: 14px; line-height: 16px; font-weight: 700; color: #141110; }
 .plate { position: absolute; display: flex; align-items: center; gap: 12px; }
@@ -62,10 +62,10 @@ html, body { width: 540px; height: 675px; overflow: hidden; background: {{ paper
 .pname { font-family: "Big Shoulders Display", sans-serif; font-weight: 800; font-size: 32px; line-height: 30px; text-transform: uppercase; white-space: nowrap; margin-top: 2px; }
 .plate.slim .pname { font-size: 26px; line-height: 25px; margin-top: 1px; }
 .plate.slim .plab { line-height: 12px; }
-.owner { left: 30px; top: 0; width: 480px; font-size: 12px; line-height: 12px; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; color: #141110; white-space: nowrap; }
-.owner.sep { top: auto; bottom: 0; display: flex; align-items: baseline; gap: 8px; text-transform: none; letter-spacing: 0; line-height: 20px; }
+.owner { left: 30px; top: 0; width: 480px; height: 20px; font-size: 12px; line-height: 20px; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; color: #141110; white-space: nowrap; }
+.owner.sep { display: flex; align-items: baseline; gap: 8px; text-transform: none; letter-spacing: 0; line-height: 20px; overflow: hidden; }
 .owner.sep .k { font-size: 11px; font-weight: 800; letter-spacing: 0.12em; text-transform: uppercase; color: #3F434A; }
-.owner.sep .nm { font-family: "Big Shoulders Display", sans-serif; font-weight: 800; font-size: 24px; line-height: 20px; text-transform: uppercase; color: #141110; }
+.owner.sep .nm { font-family: "Big Shoulders Display", sans-serif; font-weight: 800; font-size: 20px; line-height: 20px; text-transform: uppercase; color: #141110; white-space: nowrap; }
 .owner.sep .nd { font-size: 12px; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; color: #141110; }
 .tile { top: 0; width: 73.33px; height: 56px; display: flex; flex-direction: column; align-items: center; justify-content: center; border: 1.4px solid {{ ink }}; background: {{ paper_panel }}; }
 .tile span { font-size: 12px; line-height: 14px; font-weight: 700; color: #141110; white-space: nowrap; }
@@ -106,9 +106,9 @@ html, body { width: 540px; height: 675px; overflow: hidden; background: {{ paper
     {% for r in rows %}
     <div class="brow" data-row="{{ r.kind }}" style="top:{{ r.y }}px">
       <div class="lbox">{% if r.logo %}<img class="tlogo" src="{{ r.logo }}" style="transform:rotate({{ r.logo_rot }}deg)" alt="">{% else %}{{ r.abbr }}{% endif %}</div>
-      <svg class="bs" width="432" height="56" viewBox="0 0 432 56">
+      <svg class="bs" width="432" height="52" viewBox="0 0 432 52">
         {% for b in r.balls %}<use href="#ball-{{ r.kind }}" x="{{ b.x }}" y="{{ b.y }}" width="{{ ball_d }}" height="{{ ball_d }}" transform="rotate({{ b.rot }} {{ b.x + ball_d / 2 }} {{ b.y + ball_d / 2 }})" style="--sw:{{ b.sw }};--sw2:{{ b.sw2 }}"/>{% endfor %}
-        {% if r.tail %}<foreignObject x="{{ r.tail_x }}" y="0" width="{{ 432 - r.tail_x }}" height="56"><div class="tail">{% if r.runs == 0 %}<span class="zero">{{ r.runs }}</span>{% endif %}{% if r.runs == 0 and shutout %}<span class="sh" style="transform: rotate({{ shut_rot }}deg)"><span class="hl" style="{{ hl.shut }}">a shutout</span></span>{% endif %}<span class="cap">one ball = one run</span></div></foreignObject>{% endif %}
+        {% if r.tail %}<foreignObject x="{{ r.tail_x }}" y="0" width="{{ 432 - r.tail_x }}" height="52"><div class="tail">{% if r.runs == 0 %}<span class="zero">{{ r.runs }}</span>{% endif %}{% if r.runs == 0 and shutout %}<span class="sh" style="transform: rotate({{ shut_rot }}deg)"><span class="hl" style="{{ hl.shut }}">a shutout</span></span>{% endif %}<span class="cap">one ball = one run</span></div></foreignObject>{% endif %}
       </svg>
     </div>
     {% endfor %}
@@ -167,7 +167,9 @@ html, body { width: 540px; height: 675px; overflow: hidden; background: {{ paper
     if (!sc.classList.contains("stack")) {
       if (!fit(sc, +sc.dataset.box, 72, {{ score_floor }})) sc.classList.add("stack");
     }
-    if (sc.classList.contains("stack")) sc.querySelectorAll(".two div").forEach(d => fit(d, +sc.dataset.box, 34, 24));
+    if (sc.classList.contains("stack")) sc.querySelectorAll(".two div").forEach(d => fit(d, +sc.dataset.box, 38, 20));
+    const sep = document.querySelector(".owner.sep");
+    if (sep) { const nm = sep.querySelector(".nm"); if (nm) { let z = 20; while (sep.scrollWidth > 480 && z > 12) nm.style.fontSize = --z + "px"; } }
     document.querySelectorAll(".pname").forEach(n => fit(n, n.parentElement.clientWidth, parseFloat(getComputedStyle(n).fontSize), 22));
     document.querySelectorAll(".plate").forEach((el, i) => {
       const w = el.offsetWidth, h = el.offsetHeight;

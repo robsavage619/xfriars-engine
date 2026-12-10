@@ -168,9 +168,9 @@ def test_every_digit_comes_from_facts(name: str, facts: dict[str, Any]) -> None:
 SPEC = {
     "header": (24, 96),
     "score": (136, 72),
-    "balls": (224, 128),
-    "plate": (384, 64),
-    "label": (464, 12),
+    "balls": (224, 120),
+    "plate": (376, 64),
+    "label": (456, 20),
     "tiles": (480, 56),
     "other": (552, 48),
     "footer": (632, 20),
@@ -268,7 +268,9 @@ def test_line_label_always_names_the_owner() -> None:
     assert nd.index('class="owner sep"') < nd.index('class="tile"')
     css = nd.split("</style>")[0]
     rule = next(ln for ln in css.splitlines() if ln.startswith(".owner.sep {"))
-    assert "bottom: 0" in rule and "top: auto" in rule
+    assert "overflow: hidden" in rule
+    owner = next(ln for ln in css.splitlines() if ln.startswith(".owner {"))
+    assert "height: 20px" in owner and 'const sep = document.querySelector(".owner.sep")' in nd
 
 
 def test_decision_plate_labels_and_other_plates() -> None:
@@ -319,23 +321,29 @@ def test_missing_name_prints_nothing_invented() -> None:
 
 
 @pytest.mark.parametrize(
-    ("name", "stacked"),
+    ("name", "pad", "opp"),
     [
-        ("Diamondbacks", True),
-        ("White Sox", True),
-        ("Blue Jays", True),
-        ("Tigers", False),
-        ("Rockies", False),
-        ("Giants", False),
-        ("Phillies", False),
+        ("D-backs", 9, 4),
+        ("Dodgers", 0, 7),
+        ("Diamondbacks", 10, 12),
+        ("White Sox", 5, 3),
+        ("Blue Jays", 5, 3),
+        ("Tigers", 5, 3),
+        ("Phillies", 5, 3),
     ],
 )
-def test_long_team_names_stack_on_purpose(name: str, stacked: bool) -> None:
-    f = _case("win")
+def test_real_team_names_stay_on_one_line(name: str, pad: int, opp: int) -> None:
+    f: dict[str, Any] = _case("win") | {"padres_runs": pad, "opponent_runs": opp}
     f["opponent"] = f["opponent"] | {"name": name}
     html = game_card_html(f)
-    assert ('class="score stack"' in html) == stacked
-    assert f"Padres 5, {name} 3" in _text(html)
+    assert 'class="score stack"' not in html
+    assert f"Padres {pad}, {name} {opp}" in _text(html)
+
+
+def test_only_an_impossible_line_stacks() -> None:
+    f = _case("win")
+    f["opponent"] = f["opponent"] | {"name": "Extraordinarily Long Franchise Name Club"}
+    assert 'class="score stack"' in game_card_html(f)
 
 
 def _hl_texts(html: str) -> list[str]:

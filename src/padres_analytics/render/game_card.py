@@ -28,15 +28,15 @@ from padres_analytics.render.tokens import CARD_VIEWPORT_H, CARD_VIEWPORT_W
 BANDS: dict[str, tuple[int, int]] = {
     "header": (24, 96),
     "score": (136, 72),
-    "balls": (224, 128),
-    "plate": (384, 64),
-    "label": (464, 12),
+    "balls": (224, 120),
+    "plate": (376, 64),
+    "label": (456, 20),
     "tiles": (480, 56),
     "other": (552, 48),
     "footer": (632, 20),
 }
 _BALL_X, _BALL_W = 78, 432
-_ROW_H, _ROW_GAP = 56, 16
+_ROW_H, _ROW_GAP = 52, 16
 _MAX_PITCH = 48
 _TILE_W, _TILE_GUTTER = 440 / 6, 8
 _TILE_WORDS = {
@@ -48,7 +48,7 @@ _TILE_WORDS = {
     "K": "Strikeouts",
 }
 _PADRES_ID = 135
-SCORE_FLOOR_PX = 63  # cap height is 0.8 em, so 63 px is a 100-px-PNG cap height
+SCORE_FLOOR_PX = 40  # spec shrink order: one line from the max down to 40, then stack
 SCORE_TEXT_PX = 472  # 478 content width minus the 6 px marker overshoot
 _PAD_SIDE = "padres"
 _LINE_KEYS = (
@@ -253,7 +253,7 @@ def _view(facts: dict[str, Any]) -> dict[str, Any]:
     big, slims = _plates(facts, opp_name)
     tiles = _tiles(facts.get("starter"), seed)
     pitch = _pitch(pr, orr)
-    d = float(min(46, pitch - 2))
+    d = float(min(46, pitch - 2, _ROW_H - 6))
     pad_logo = team_logo_uri(_PADRES_ID)
     opp_logo = team_logo_uri(opp["id"]) if opp.get("id") is not None else None
     logos = bool(pad_logo and opp_logo)
