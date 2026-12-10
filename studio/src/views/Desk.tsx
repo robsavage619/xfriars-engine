@@ -6,7 +6,13 @@ import { PromptPanel, type PromptRequest } from "../components/PromptPanel.tsx";
 import { BoardCardTile } from "../components/BoardCardTile.tsx";
 import { Fetch, Lane } from "../components/common.tsx";
 import { useJob } from "../hooks/useJob.ts";
-import type { Board, CoverageReport, RunHealth, Queue, Stats } from "../types.ts";
+import type {
+  Board,
+  CoverageReport,
+  RunHealth,
+  Queue,
+  Stats,
+} from "../types.ts";
 
 function StatStrip({ stats }: { stats: Stats }) {
   const cells: [string, number][] = [
@@ -30,7 +36,13 @@ function StatStrip({ stats }: { stats: Stats }) {
 }
 
 /** The top-ranked lead with the three scores that put it there, and the ship rate. */
-function TopLead({ queue, onNavigate }: { queue: Queue; onNavigate: (tab: string) => void }) {
+function TopLead({
+  queue,
+  onNavigate,
+}: {
+  queue: Queue;
+  onNavigate: (tab: string) => void;
+}) {
   const top = queue.leads[0];
   const rate = queue.ship_rate;
   return (
@@ -39,47 +51,80 @@ function TopLead({ queue, onNavigate }: { queue: Queue; onNavigate: (tab: string
         <button className="next-item" onClick={() => onNavigate("triage")}>
           <strong>{top.subject}</strong>
           <span className="next-hint">
-            surprise {top.scores.surprise.toFixed(2)} · relevance {top.scores.relevance.toFixed(2)} ·
-            reliability x{top.scores.reliability.toFixed(2)}
+            surprise {top.scores.surprise.toFixed(2)} · relevance{" "}
+            {top.scores.relevance.toFixed(2)} · reliability x
+            {top.scores.reliability.toFixed(2)}
           </span>
         </button>
       ) : (
         <span className="next-hint">No open leads.</span>
       )}
       <span className="next-hint">
-        Ship rate {rate.rate === null ? "n/a" : `${(rate.rate * 100).toFixed(0)}%`} ({rate.shipped}{" "}
-        of {rate.queued} surfaced)
+        Ship rate{" "}
+        {rate.rate === null ? "n/a" : `${(rate.rate * 100).toFixed(0)}%`} (
+        {rate.shipped} of {rate.queued} surfaced)
       </span>
     </div>
   );
 }
 
+const RUN_NAME: Record<string, string> = {
+  sync: "Nightly sync",
+  daily: "Morning card",
+};
+const RUN_VERDICT: Record<string, string> = {
+  FAILED: "failed",
+  STALE: "missed last night",
+  NEVER: "has not run yet",
+};
+
+function runDetail(r: RunHealth): string {
+  if (!r.finished_at)
+    return "No run on record on this machine.";
+  const when = `Last finished ${r.finished_at.slice(0, 16).replace("T", " ")} UTC.`;
+  return r.summary ? `${when} ${r.summary}.` : when;
+}
+
 /** Per-domain freshness. A degraded source explains an empty run before it happens. */
-function Freshness({ reports, runs }: { reports: CoverageReport[]; runs: RunHealth[] }) {
+function Freshness({
+  reports,
+  runs,
+}: {
+  reports: CoverageReport[];
+  runs: RunHealth[];
+}) {
   const [open, setOpen] = useState(false);
   const badRuns = runs.filter((r) => r.status !== "OK");
   const degraded = reports.filter((r) => r.status !== "OK");
 
   return (
     <div className="freshness">
+      {badRuns.map((r) => (
+        <p key={`bad-${r.job}`} className="run-alert">
+          <strong>
+            {RUN_NAME[r.job] ?? r.job}: {RUN_VERDICT[r.status] ?? r.status}.
+          </strong>{" "}
+          {runDetail(r)}
+        </p>
+      ))}
       <button className="freshness-toggle" onClick={() => setOpen(!open)}>
         {degraded.length === 0
           ? `Data current across ${reports.length} domains`
           : `${degraded.length} of ${reports.length} domains degraded`}
-        {badRuns.length > 0 &&
-          ` · ${badRuns.map((r) => `${r.job} run ${r.status}`).join(", ")}`}
         <span className="chev">{open ? "▾" : "▸"}</span>
       </button>
       {open && (
         <ul className="freshness-list">
           {runs.map((r) => (
-            <li key={`run-${r.job}`} className={`fresh-${r.status === "OK" ? "ok" : "stale"}`}>
-              <span className="fresh-domain">{r.job} run</span>
-              <span className="fresh-status">{r.status}</span>
-              <span className="fresh-detail">
-                {r.finished_at ? `last finished ${r.finished_at.slice(0, 16).replace("T", " ")} UTC` : "has never run"}
-                {r.summary ? ` · ${r.summary}` : ""}
+            <li
+              key={`run-${r.job}`}
+              className={`fresh-${r.status === "OK" ? "ok" : "stale"}`}
+            >
+              <span className="fresh-domain">{RUN_NAME[r.job] ?? r.job}</span>
+              <span className="fresh-status">
+                {r.status === "OK" ? "OK" : r.status}
               </span>
+              <span className="fresh-detail">{runDetail(r)}</span>
             </li>
           ))}
           {reports.map((r) => (
@@ -132,10 +177,17 @@ export function Desk({ onNavigate }: { onNavigate: (tab: string) => void }) {
         note="Detectors, the scanner, and the daily briefing — no model involved"
       >
         <div className="run-row">
-          <button className="btn btn-hero" onClick={discover.start} disabled={discover.running}>
+          <button
+            className="btn btn-hero"
+            onClick={discover.start}
+            disabled={discover.running}
+          >
             {discover.running ? "Running discovery…" : "Run discovery"}
           </button>
-          <button className="btn btn-ghost" onClick={() => setPrompt({ kind: "hypothesis" })}>
+          <button
+            className="btn btn-ghost"
+            onClick={() => setPrompt({ kind: "hypothesis" })}
+          >
             Propose hypotheses
           </button>
           <button className="link link-mute" onClick={() => setMore(!more)}>
@@ -143,13 +195,19 @@ export function Desk({ onNavigate }: { onNavigate: (tab: string) => void }) {
           </button>
         </div>
 
-        {discover.error && <div className="empty empty--error">{discover.error}</div>}
+        {discover.error && (
+          <div className="empty empty--error">{discover.error}</div>
+        )}
         <JobProgress state={discover.state} label="discovery" />
 
         {more && (
           <div className="more-actions">
             <div className="run-row">
-              <button className="btn btn-ghost" onClick={sync.start} disabled={sync.running}>
+              <button
+                className="btn btn-ghost"
+                onClick={sync.start}
+                disabled={sync.running}
+              >
                 {sync.running ? "Syncing…" : "Sync data"}
               </button>
               <button
@@ -165,7 +223,9 @@ export function Desk({ onNavigate }: { onNavigate: (tab: string) => void }) {
               </button>
               {scoutMsg && <span className="action-msg">{scoutMsg}</span>}
             </div>
-            {sync.error && <div className="empty empty--error">{sync.error}</div>}
+            {sync.error && (
+              <div className="empty empty--error">{sync.error}</div>
+            )}
             <JobProgress state={sync.state} label="sync" />
           </div>
         )}
@@ -176,7 +236,11 @@ export function Desk({ onNavigate }: { onNavigate: (tab: string) => void }) {
       </Lane>
 
       {live.length > 0 && (
-        <Lane title="Live now" live note="In-game, unofficial until the box score settles">
+        <Lane
+          title="Live now"
+          live
+          note="In-game, unofficial until the box score settles"
+        >
           <div className="card-grid">
             {live.map((c) => (
               <BoardCardTile key={c.card_id} card={c} onChanged={refreshAll} />
@@ -185,7 +249,10 @@ export function Desk({ onNavigate }: { onNavigate: (tab: string) => void }) {
         </Lane>
       )}
 
-      <Lane title="Top lead" note="Ranked on surprise, relevance and reliability">
+      <Lane
+        title="Top lead"
+        note="Ranked on surprise, relevance and reliability"
+      >
         <Fetch data={queue.data} error={queue.error}>
           {(q) => <TopLead queue={q} onNavigate={onNavigate} />}
         </Fetch>
@@ -195,24 +262,44 @@ export function Desk({ onNavigate }: { onNavigate: (tab: string) => void }) {
         <Fetch data={stats.data} error={stats.error}>
           {(s) => (
             <div className="next-up">
-              <button className="next-item" onClick={() => onNavigate("triage")}>
-                <strong>{s.new_candidates + s.open_leads}</strong> findings to triage
-                <span className="next-hint">candidates and leads — open a prompt from here</span>
+              <button
+                className="next-item"
+                onClick={() => onNavigate("triage")}
+              >
+                <strong>{s.new_candidates + s.open_leads}</strong> findings to
+                triage
+                <span className="next-hint">
+                  candidates and leads — open a prompt from here
+                </span>
               </button>
-              <button className="next-item" onClick={() => onNavigate("drafts")}>
-                <strong>{s.queue_size + s.board_new}</strong> drafts and cards to review
-                <span className="next-hint">paste Claude's results in, edit captions, approve</span>
+              <button
+                className="next-item"
+                onClick={() => onNavigate("drafts")}
+              >
+                <strong>{s.queue_size + s.board_new}</strong> drafts and cards
+                to review
+                <span className="next-hint">
+                  paste Claude's results in, edit captions, approve
+                </span>
               </button>
-              <button className="next-item" onClick={() => onNavigate("shipped")}>
-                <strong>{s.board_queued + s.posted_count}</strong> queued and shipped
-                <span className="next-hint">post commands, engagement, prediction scorecard</span>
+              <button
+                className="next-item"
+                onClick={() => onNavigate("shipped")}
+              >
+                <strong>{s.board_queued + s.posted_count}</strong> queued and
+                shipped
+                <span className="next-hint">
+                  post commands, engagement, prediction scorecard
+                </span>
               </button>
             </div>
           )}
         </Fetch>
       </Lane>
 
-      {prompt && <PromptPanel request={prompt} onClose={() => setPrompt(null)} />}
+      {prompt && (
+        <PromptPanel request={prompt} onClose={() => setPrompt(null)} />
+      )}
     </>
   );
 }

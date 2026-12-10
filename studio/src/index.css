@@ -632,6 +632,20 @@ body {
   margin-top: 4px;
 }
 
+.run-alert {
+  margin: 0 0 8px;
+  padding: 8px 12px;
+  font-size: 15px;
+  color: var(--ink);
+  background: var(--paper-panel);
+  border-left: 4px solid var(--hot);
+  border-radius: 0 var(--radius) var(--radius) 0;
+}
+
+.run-alert strong {
+  font-weight: 700;
+}
+
 .freshness-toggle {
   background: none;
   border: none;
@@ -673,6 +687,10 @@ body {
   letter-spacing: 0.1em;
   text-transform: uppercase;
   color: var(--brown-dim);
+}
+
+.freshness-list li.fresh-stale {
+  font-weight: 600;
 }
 
 .fresh-ok .fresh-status {
