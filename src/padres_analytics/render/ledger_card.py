@@ -1,7 +1,7 @@
 """Render the ball ledger's lead figure to a 1200x630 share card: one dot per hitter.
 
 Each dot is a hitter, placed by how many hits he had on balls the model rated under the cut;
-the subject is the gold dot. Every number is in the exported ledger record or is the cut.
+the subject is the gold dot. Every number is in the exported ledger record.
 """
 
 from __future__ import annotations
@@ -9,7 +9,6 @@ from __future__ import annotations
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from padres_analytics.detect.weak_contact import PEER_BAND, WEAK_XWOBA
 from padres_analytics.render.chase_card import _ML, _PEN, H, W
 from padres_analytics.render.og_card import month_day, numeral, render_svg
 from padres_analytics.render.story_infographic import _esc, xfriars_logo_uri
@@ -22,15 +21,18 @@ _AX0, _AX1 = 96, 716
 _RAIL = 466
 _TOP = 196
 _RX = 790
-_CUT = f"{WEAK_XWOBA:.3f}".removeprefix("0")
-_PCT = f"{PEER_BAND * 100:.0f}"
+
+
+def _cut(rec: Ledger) -> str:
+    return f"{rec.weak_xwoba:.3f}".removeprefix("0")
 
 
 def facts_of(rec: Ledger) -> dict[str, Any]:
     """The record plus the strings the card prints from its stored values and constants."""
     peers = rec.peers
-    shown = [_CUT, _PCT]
+    shown = [_cut(rec)]
     if peers:
+        shown.append(str(peers.peer_band_percent))
         top = max([*peers.peer_weak_hits, peers.weak_hits])
         shown += [str(c) for c in range(0, top + 1, 5)]
     return {**rec.model_dump(mode="json"), "shown": shown}
@@ -52,6 +54,7 @@ def compose(rec: Ledger) -> str:
     if peers is None:
         raise ValueError("ledger card needs the peer comparison")
     surname = rec.name.split()[-1]
+    cut, pct = _cut(rec), peers.peer_band_percent
     counts = sorted([*peers.peer_weak_hits, peers.weak_hits])
     top = counts[-1]
     stack: dict[int, int] = {}
@@ -74,7 +77,7 @@ def compose(rec: Ledger) -> str:
         f'height="{150 * 334 / 1414:.1f}"/>',
         f'<text x="{_ML - 2}" y="112" font-family="Big Shoulders Display" font-weight="800" '
         f'font-size="52" fill="{INK}">{_esc(surname.upper())} HAD {peers.weak_hits} HITS ON '
-        f"BALLS RATED UNDER {_CUT}.</text>",
+        f"BALLS RATED UNDER {cut}.</text>",
         f'<text x="{_ML}" y="152" font-size="22" fill="{INK}">{_esc(_dek(rec))}</text>',
         f'<line x1="{_AX0}" y1="{_RAIL}" x2="{_AX1}" y2="{_RAIL}" stroke="{INK}"/>',
     ]
@@ -86,7 +89,7 @@ def compose(rec: Ledger) -> str:
         )
     p.append(
         f'<text x="{_AX0}" y="{_RAIL + 48}" font-size="13" fill="{TEXT_MUTED}">'
-        f"Hits on balls rated under {_CUT}, {rec.season} regular season. "
+        f"Hits on balls rated under {cut}, {rec.season} regular season. "
         f"Each dot is one hitter.</text>"
     )
     for i, (c, lv) in enumerate(zip(counts, levels, strict=True)):
@@ -109,7 +112,7 @@ def compose(rec: Ledger) -> str:
     )
     p.append(
         f'<text x="{_RX}" y="224" font-size="14" font-weight="700" letter-spacing="1.6" '
-        f'fill="{BROWN}">HITS UNDER {_CUT}</text>'
+        f'fill="{BROWN}">HITS UNDER {cut}</text>'
     )
     p.append(numeral(_RX, 290, str(peers.weak_hits), 68))
     p.append(
@@ -125,8 +128,8 @@ def compose(rec: Ledger) -> str:
     )
     p.append(
         f'<text x="{_ML}" y="560" font-size="16" fill="{INK}" opacity="0.8">'
-        f"Under {_CUT} on Baseball Savant's expected wOBA is a weakly hit ball. The others are "
-        f"hitters within {_PCT} percent of his balls in play.</text>"
+        f"Under {cut} on Baseball Savant's expected wOBA is a weakly hit ball. The others are "
+        f"hitters within {pct} percent of his balls in play.</text>"
         f'<line x1="{_ML}" y1="580" x2="{W - _ML}" y2="580" stroke="rgba(28,23,20,.18)"/>'
         f'<text x="{_ML}" y="606" font-size="13" letter-spacing="0.8" fill="{TEXT_MUTED}">'
         f"SOURCE: {_esc(rec.sources[0].upper())} · THROUGH {month_day(rec.through).upper()}</text>"
@@ -147,9 +150,10 @@ def alt_text(rec: Ledger) -> str:
     """Alt text built only from numbers in the record."""
     peers = rec.peers
     assert peers is not None
+    cut = _cut(rec)
     return (
         f"A dot for each hitter, placed by hits on balls rated under "
-        f"{_CUT} in {rec.season}. {rec.name} is the gold dot at {peers.weak_hits}. "
+        f"{cut} in {rec.season}. {rec.name} is the gold dot at {peers.weak_hits}. "
         f"{peers.peers_with_as_many_hits} of the other {peers.peers} had as many."
     )
 
