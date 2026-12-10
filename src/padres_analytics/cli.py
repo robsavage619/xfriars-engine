@@ -655,6 +655,33 @@ def ingest_pitching_lines_cmd(
         raise typer.Exit(ERR)
 
 
+@ingest_app.command("lineups")
+def ingest_lineups_cmd(
+    season: int = typer.Option(
+        0, "--season", help="Season year. Defaults to the latest season started."
+    ),
+) -> None:
+    """Fetch each Padres game's batting order and starting positions from the boxscores."""
+    configure_logging()
+    from padres_analytics.ingest.lineups import ingest_lineups
+    from padres_analytics.storage.db import connect
+    from padres_analytics.storage.schemas import initialize
+
+    ref_season = season or _default_season()
+    with connect() as conn:
+        initialize(conn)
+        try:
+            n, missed = ingest_lineups(conn, ref_season)
+        except Exception as exc:
+            typer.echo(f"Error: {exc}", err=True)
+            raise typer.Exit(ERR) from exc
+
+    typer.echo(f"Done. {n} lineup rows written to player_game_logs.")
+    if missed:
+        typer.echo(f"No lineup for {len(missed)} games: {missed}", err=True)
+        raise typer.Exit(ERR)
+
+
 @ingest_app.command("transactions")
 def ingest_transactions_cmd(
     since: str = typer.Option("", "--since", help="First date, YYYY-MM-DD. Defaults to Jan 1."),
