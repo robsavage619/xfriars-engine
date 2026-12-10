@@ -40,6 +40,7 @@ def _box(team_id: int = 135) -> dict[str, Any]:
                     "ID11": _player("100", "SS"),
                     "ID12": _player("200", "LF", "CF"),  # started in left, slid to center
                     "ID13": _player("201", "PH", "LF"),  # a pinch hitter, not a starter
+                    "ID14": _player("300", "RF"),  # replaced by 13's slot-mate; not in battingOrder
                 },
             },
         }
@@ -82,7 +83,7 @@ def test_starters_only_with_first_position_and_opposing_starter(monkeypatch) -> 
 
     rows, missed = lineups.ingest_lineups(conn, 2026)
 
-    assert (rows, missed) == (2, [2, 3])
+    assert (rows, missed) == (3, [2, 3])
     got = {
         r[0]: json.loads(r[1])
         for r in conn.execute(
@@ -92,6 +93,7 @@ def test_starters_only_with_first_position_and_opposing_starter(monkeypatch) -> 
     assert got == {
         11: {"slot": 1, "position": "SS", "opp_starter_id": 9},
         12: {"slot": 2, "position": "LF", "opp_starter_id": 9},
+        14: {"slot": 3, "position": "RF", "opp_starter_id": 9},
     }
 
 
@@ -105,4 +107,4 @@ def test_rerun_upserts_instead_of_duplicating(monkeypatch) -> None:
 
     assert conn.execute(
         "SELECT COUNT(*) FROM player_game_logs WHERE group_type = 'lineup'"
-    ).fetchone() == (2,)
+    ).fetchone() == (3,)

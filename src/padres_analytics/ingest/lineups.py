@@ -30,16 +30,17 @@ def parse_lineup(box: dict[str, Any], team_id: int) -> list[tuple[int, dict[str,
     """Return ``(player_id, {slot, position})`` for each starter, in batting order.
 
     A starter's ``battingOrder`` is a multiple of 100 (``"300"`` is the third slot); a
-    substitute's is not. The position is the first one he played, which for a starter is
-    where he began the game.
+    substitute's is not. The team's ``battingOrder`` list shows who finished each slot, so
+    it is not used: a replaced starter appears only in the players map. The position is the
+    first one he played, which for a starter is where he began the game.
     """
     for side in ("home", "away"):
         team = box["teams"][side]
         if team["team"]["id"] != team_id:
             continue
         out: list[tuple[int, dict[str, Any]]] = []
-        for pid in team.get("battingOrder", []):
-            player = team["players"].get(f"ID{pid}", {})
+        for key, player in team["players"].items():
+            pid = key.removeprefix("ID")
             order = str(player.get("battingOrder", ""))
             if not order.isdigit() or int(order) % 100 != 0:
                 continue
