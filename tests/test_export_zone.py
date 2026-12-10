@@ -1,0 +1,45 @@
+from __future__ import annotations
+
+from datetime import date
+from pathlib import Path
+
+import duckdb
+import pytest
+
+from padres_analytics.export import ExportError
+from padres_analytics.export.zone import export_zone
+
+
+def _pitch(
+    conn: duckdb.DuckDBPyConnection, n: int, desc: str, zone: int, gt: str = "R", z: float = 4.0
+) -> None:
+    conn.execute(
+        "INSERT INTO statcast_batter_pitches (batter_id, batter_name, season, game_type, game_date,"
+        " game_pk, at_bat_number, pitch_number, description, zone, plate_x, plate_z,"
+        " sz_top, sz_bot)"
+        " VALUES (7, 'Bat, Al', 2026, ?, ?, 1, ?, 1, ?, ?, 1.0, ?, 3.5, 1.5)",
+        [gt, date(2026, 5, 1), n, desc, zone, z],
+    )
+
+
+def test_counts_rules_and_zone_relative_height(
+    padres_db: duckdb.DuckDBPyConnection, tmp_path: Path
+) -> None:
+    _pitch(padres_db, 1, "swinging_strike", 12)
+    _pitch(padres_db, 2, "foul_tip", 11)
+    _pitch(padres_db, 3, "hit_into_play", 13, z=2.5)
+    _pitch(padres_db, 4, "ball", 14)
+    _pitch(padres_db, 5, "swinging_strike", 5)
+    _pitch(padres_db, 6, "swinging_strike", 12, gt="S")
+    rec = export_zone(padres_db, 7, 2026, tmp_path)
+    assert (rec.outside_pitches, rec.taken, rec.missed, rec.fouled, rec.in_play) == (4, 1, 1, 1, 1)
+    assert rec.name == "Al Bat"
+    assert [s.z for s in rec.swings if s.outcome == "in_play"] == [0.5]
+
+
+def test_no_outside_pitches_is_refused(
+    padres_db: duckdb.DuckDBPyConnection, tmp_path: Path
+) -> None:
+    _pitch(padres_db, 1, "swinging_strike", 5)
+    with pytest.raises(ExportError):
+        export_zone(padres_db, 7, 2026, tmp_path)

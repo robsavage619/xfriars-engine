@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Literal
 
 from pydantic import BaseModel, ConfigDict
 
+from padres_analytics.detect.weak_contact import peer_comparison
 from padres_analytics.export import ExportError
 
 if TYPE_CHECKING:
@@ -51,6 +52,14 @@ class Month(_Strict):
     hits: int
 
 
+class Peers(_Strict):
+    """How a hitter's hits on balls under .250 compare with hitters of a similar workload."""
+
+    weak_hits: int
+    peers: int
+    peers_with_as_many_hits: int
+
+
 class Ledger(_Strict):
     """The allow-list for the ball ledger record."""
 
@@ -62,6 +71,7 @@ class Ledger(_Strict):
     sources: list[str]
     coverage_window: str
     unrated: int
+    peers: Peers | None
     months: list[Month]
 
 
@@ -96,6 +106,7 @@ def export_ledger(
         )
         for m, b in sorted(buckets.items())
     ]
+    pc = peer_comparison(conn, player_id, season)
     rec = Ledger(
         player_id=player_id,
         name=f"{first} {last}".strip(),
@@ -104,6 +115,13 @@ def export_ledger(
         sources=["Baseball Savant, Statcast batted balls"],
         coverage_window="Statcast, 2015 onward",
         unrated=unrated,
+        peers=None
+        if pc is None
+        else Peers(
+            weak_hits=int(pc["weak_hits"]),
+            peers=int(pc["peers"]),
+            peers_with_as_many_hits=int(pc["peers_with_as_many_hits"]),
+        ),
         months=months,
     )
     out_dir.mkdir(parents=True, exist_ok=True)
