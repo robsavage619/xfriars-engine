@@ -63,10 +63,10 @@ def compose_history(angle: StoryAngle) -> str:
         f'<text x="{_ML}" y="33" font-size="9" fill="{BROWN_DIM}" font-weight="600" '
         f'letter-spacing="2">EVERY ROOKIE HANDED A PLAYOFF TEAM · 2012-2026</text>'
     )
-    lw = 86
+    lw = 104
     p.append(
         f'<image href="{xfriars_logo_uri()}" x="{_W - _MR - lw:.1f}" y="20" '
-        f'width="{lw}" height="{lw * 334 / 1414:.1f}"/>'
+        f'width="{lw}" height="{lw * 417 / 1549:.1f}"/>'
     )
     title_lines = (
         textwrap.wrap(angle.title, width=14)[:2] if len(angle.title) > 12 else [angle.title]

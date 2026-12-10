@@ -31,6 +31,7 @@ from padres_analytics.render.tokens import (
     SLATE,
     SPACE_GROTESK_TTF,
     TEXT_MUTED,
+    XFRIARS_LOGO_MARKER_PNG,
     XFRIARS_LOGO_PNG,
 )
 
@@ -46,11 +47,14 @@ def xfriars_logo_uri() -> str:
     Raises:
         FileNotFoundError: if the logo asset is absent.
     """
-    if not XFRIARS_LOGO_PNG.exists():
-        raise FileNotFoundError(
-            f"xFriars logo asset missing: {XFRIARS_LOGO_PNG} — cards must use the real logo"
-        )
-    return "data:image/png;base64," + base64.b64encode(XFRIARS_LOGO_PNG.read_bytes()).decode()
+    for asset in (XFRIARS_LOGO_PNG, XFRIARS_LOGO_MARKER_PNG):
+        if not asset.exists():
+            raise FileNotFoundError(
+                f"xFriars logo asset missing: {asset} — cards must use the real logo"
+            )
+    return (
+        "data:image/png;base64," + base64.b64encode(XFRIARS_LOGO_MARKER_PNG.read_bytes()).decode()
+    )
 
 
 _W = 480
@@ -484,8 +488,8 @@ def compose(angle: StoryAngle) -> str:
     c.text(_ML, 33, f"SAN DIEGO PADRES  ·  {angle.subject.upper()}", 9, BROWN_DIM, w=600, ls=2.0)
     c.text(_ML - 2, 72, angle.title, 40, INK, w=800, ff="Big Shoulders Display", ls=0.5)
     # Brand mark — the real logo, always (hard gate: xfriars_logo_uri raises if missing).
-    lw = 86
-    lh = lw * 334 / 1414
+    lw = 104
+    lh = lw * 417 / 1549
     c.parts.append(
         f'<image href="{xfriars_logo_uri()}" x="{_W - _MR - lw:.1f}" y="22" '
         f'width="{lw}" height="{lh:.1f}"/>'
