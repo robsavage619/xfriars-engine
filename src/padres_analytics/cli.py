@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import logging
 import sys
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING
 from zoneinfo import ZoneInfo
@@ -46,6 +46,8 @@ app.add_typer(study_app, name="study")
 
 if TYPE_CHECKING:
     import duckdb
+
+    from padres_analytics.final_cards import FinalCardsResult
 
 logger = logging.getLogger(__name__)
 
@@ -1019,6 +1021,63 @@ def ingest_league_windows_cmd(
     typer.echo(f"Done. {n} league-hitter window rows written to league_window_batting.")
 
 
+@app.command("start-card")
+def start_card(
+    game_pk: int = typer.Option(0, "--game-pk", help="MLB game id."),
+    pitcher_id: int = typer.Option(0, "--pitcher-id", help="MLB pitcher id."),
+    out: Path | None = typer.Option(None, "--out", help="Output PNG path (single start)."),
+    all_2026: bool = typer.Option(
+        False, "--all-2026", help="Render every 2026 Padres start (gamesStarted == 1)."
+    ),
+) -> None:
+    """Render a start card (pitcher line + pitch mix) to the cards dir."""
+    configure_logging()
+    from padres_analytics.config import PADRES_TEAM_ID
+    from padres_analytics.detect.start_card import build_start_facts
+    from padres_analytics.render.cards import RenderError
+    from padres_analytics.render.start_card import render_start_card
+    from padres_analytics.storage.db import connect
+
+    if all_2026:
+        if game_pk or pitcher_id or out:
+            typer.echo("Error: --all-2026 excludes --game-pk/--pitcher-id/--out.", err=True)
+            raise typer.Exit(ERR)
+    elif not (game_pk and pitcher_id):
+        typer.echo("Error: give --game-pk and --pitcher-id, or --all-2026.", err=True)
+        raise typer.Exit(ERR)
+
+    with connect(read_only=True) as conn:
+        if all_2026:
+            starts = conn.execute(
+                "SELECT game_pk, player_id FROM player_game_logs "
+                "WHERE group_type = 'pitching' AND team_id = ? "
+                "AND EXTRACT(YEAR FROM game_date) = 2026 "
+                "AND CAST(json_extract(stats_json, '$.gamesStarted') AS INTEGER) = 1 "
+                "ORDER BY game_date, game_pk",
+                [PADRES_TEAM_ID],
+            ).fetchall()
+        else:
+            starts = [(game_pk, pitcher_id)]
+
+        failures: list[str] = []
+        for gpk, pid in starts:
+            target = out if out and not all_2026 else CARDS_DIR / f"start_{gpk}_{pid}.png"
+            try:
+                path = render_start_card(build_start_facts(conn, gpk, pid), target)
+            except (ValueError, RenderError) as exc:
+                failures.append(f"game {gpk} pitcher {pid}: {exc}")
+                typer.echo(f"Error: game {gpk} pitcher {pid}: {exc}", err=True)
+                continue
+            typer.echo(f"Rendered start card → {path}")
+
+    if failures:
+        typer.echo(f"{len(failures)} of {len(starts)} start(s) failed.", err=True)
+        raise typer.Exit(ERR)
+    if all_2026 and not starts:
+        typer.echo("No 2026 Padres starts found in player_game_logs.", err=True)
+        raise typer.Exit(ERR)
+
+
 @app.command()
 def spray(
     player: int = typer.Option(..., "--player", help="MLBAM batter id."),
@@ -1368,6 +1427,7 @@ def daily_cmd(
     """
     configure_logging()
     from padres_analytics.daily import run_briefing
+    from padres_analytics.final_cards import DAILY_LOOKBACK_DAYS, queue_final_cards
     from padres_analytics.storage.db import connect
     from padres_analytics.storage.schemas import initialize
 
@@ -1376,6 +1436,7 @@ def daily_cmd(
         initialize(conn)
         _require_fresh(conn, yr)
         b = run_briefing(conn, yr, as_of=_la_today(), out_dir=CARDS_DIR)
+        fc = queue_final_cards(conn, _la_today() - timedelta(days=DAILY_LOOKBACK_DAYS))
 
     g = b.graded
     typer.echo(
@@ -1401,6 +1462,47 @@ def daily_cmd(
         for tip in POSTING_TIPS:
             typer.echo(f"  · {tip}")
         typer.echo("\nReview on the Board, then 'pad draft approve' to post.")
+    _echo_final_cards(fc)
+    if not fc.ok:
+        raise typer.Exit(ERR)
+
+
+def _echo_final_cards(fc: FinalCardsResult) -> None:
+    typer.echo(fc.summary(), err=not fc.ok)
+    for f in fc.failures:
+        who = f" pitcher {f.pitcher_id}" if f.pitcher_id else ""
+        typer.echo(f"  FAILED {f.kind} game {f.game_pk}{who}: {f.reason}", err=True)
+
+
+@app.command("final-cards")
+def final_cards_cmd(
+    since: str = typer.Option(
+        "", "--since", help="Only finals on or after this date (YYYY-MM-DD). Default: all."
+    ),
+    no_render: bool = typer.Option(
+        False, "--no-render", help="Build and audit the facts only; render and queue nothing."
+    ),
+) -> None:
+    """Render the game card and start card for each Padres final and queue them on the Board.
+
+    Cards already on the Board are left alone. Nothing posts. Exits nonzero if any
+    card could not be built, audited or rendered.
+    """
+    configure_logging()
+    from padres_analytics.final_cards import queue_final_cards
+    from padres_analytics.storage.db import connect
+    from padres_analytics.storage.schemas import initialize
+
+    with connect() as conn:
+        initialize(conn)
+        fc = queue_final_cards(
+            conn, date.fromisoformat(since) if since else None, render=not no_render
+        )
+    for label in fc.queued:
+        typer.echo(f"Queued {label}")
+    _echo_final_cards(fc)
+    if not fc.ok:
+        raise typer.Exit(ERR)
 
 
 @app.command("sync")

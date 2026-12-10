@@ -12,7 +12,7 @@ error.
 from __future__ import annotations
 
 import logging
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from typing import TYPE_CHECKING
 
 import duckdb
@@ -109,6 +109,17 @@ def _run_scout(conn: duckdb.DuckDBPyConnection, season: int, ref_date: date) -> 
     return f"{n} lead(s) on the board"
 
 
+def _run_final_cards(conn: duckdb.DuckDBPyConnection, ref_date: date) -> str:
+    """Queue the game and start cards for recent finals. Mirrors ``pad daily``."""
+    from padres_analytics.final_cards import DAILY_LOOKBACK_DAYS, queue_final_cards
+
+    fc = queue_final_cards(conn, ref_date - timedelta(days=DAILY_LOOKBACK_DAYS))
+    if not fc.ok:
+        failed = "; ".join(f"{f.kind} {f.game_pk}: {f.reason}" for f in fc.failures)
+        raise RuntimeError(f"{fc.summary()} ({failed})")
+    return fc.summary()
+
+
 def discovery_worker(season: int) -> Worker:
     """Build the discovery chain worker for a season.
 
@@ -148,6 +159,7 @@ def discovery_worker(season: int) -> Worker:
                 return briefing_note["text"]
 
             reporter.step("briefing", _briefing)
+            reporter.step("final-cards", lambda: _run_final_cards(conn, ref_date))
             reporter.step("scout", lambda: _run_scout(conn, season, ref_date))
             reporter.summarize(briefing_note["text"])
 
