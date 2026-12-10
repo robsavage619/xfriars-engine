@@ -92,6 +92,7 @@ _DETECTOR_MODULES = (
     "leaderboards",
     "milestones",
     "offseason",  # season_review, offseason_acquisitions, franchise_history
+    "percentile_gap",  # percentile_outcome_gap
     "pitching_change",  # fastball_velo_change, pitch_mix_change, new_pitch
     "prospects",  # farm_performance
     "standings",
