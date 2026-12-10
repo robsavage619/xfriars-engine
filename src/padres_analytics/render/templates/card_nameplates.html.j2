@@ -4,16 +4,12 @@
 <meta charset="utf-8">
 <script src="file://{{ d3_js }}"></script>
 <script src="file://{{ roughjs }}"></script>
+{% include "_pen.html.j2" %}
 <style>
 @font-face {
   font-family: "Big Shoulders Display";
   src: url("file://{{ big_shoulders_ttf }}") format("truetype");
   font-weight: 400 900;
-}
-@font-face {
-  font-family: "Caveat";
-  src: url("file://{{ caveat_ttf }}") format("truetype");
-  font-weight: 400 700;
 }
 @font-face {
   font-family: "Space Grotesk";
@@ -148,7 +144,7 @@ html, body { width: 540px; height: 675px; overflow: hidden; background: {{ paper
         .attr("font-family", "Big Shoulders Display").attr("font-weight", hot ? 800 : 700)
         .attr("font-size", 17).attr("fill", INK).text(row.label);
       if (row.note) g.append("text").attr("x", cx).attr("y", base + 40).attr("text-anchor", "middle")
-        .attr("font-family", "Caveat").attr("font-weight", 700).attr("font-size", 15)
+        .attr("font-family", "Pen").attr("font-weight", 700).attr("font-size", 10)
         .attr("fill", "{{ ink_soft }}").text(row.note);
     });
 
@@ -167,7 +163,7 @@ html, body { width: 540px; height: 675px; overflow: hidden; background: {{ paper
       const ny = base - Math.max(...near) * (ph + gap) - 46;
       const nx = cx + (right ? pw / 2 : -pw / 2), prev = ROWS[i - 1];
       svg.append("text").attr("x", nx).attr("y", ny).attr("text-anchor", right ? "end" : "start")
-        .attr("font-family", "Caveat").attr("font-weight", 700).attr("font-size", 24).attr("fill", INK)
+        .attr("font-family", "Pen").attr("font-weight", 700).attr("font-size", 15).attr("fill", INK)
         .text(prev ? "after " + prev.count + " in " + prev.label : row.count + " in " + row.label);
       const pen = { ...sketch, roughness: 1, stroke: INK, strokeWidth: 1.7, seed: 41 };
       const ay = top - 34, bend = right ? 5 : -5;
@@ -179,8 +175,8 @@ html, body { width: 540px; height: 675px; overflow: hidden; background: {{ paper
     document.getElementById("chart-ready").style.display = "block";
   }
 
-  Promise.all(['800 20px "Big Shoulders Display"', '700 15px "Caveat"', '500 12px "Space Grotesk"']
-    .map(f => document.fonts.load(f))).then(draw);
+  Promise.all(['800 20px "Big Shoulders Display"', '700 15px "Pen"', '500 12px "Space Grotesk"']
+    .map(f => document.fonts.load(f, "0$ a"))).then(draw);
 })();
 </script>
 </body>

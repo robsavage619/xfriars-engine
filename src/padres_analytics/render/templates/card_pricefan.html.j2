@@ -4,16 +4,12 @@
 <meta charset="utf-8">
 <script src="file://{{ d3_js }}"></script>
 <script src="file://{{ roughjs }}"></script>
+{% include "_pen.html.j2" %}
 <style>
 @font-face {
   font-family: "Big Shoulders Display";
   src: url("file://{{ big_shoulders_ttf }}") format("truetype");
   font-weight: 400 900;
-}
-@font-face {
-  font-family: "Caveat";
-  src: url("file://{{ caveat_ttf }}") format("truetype");
-  font-weight: 400 700;
 }
 @font-face {
   font-family: "Space Grotesk";
@@ -159,7 +155,7 @@ html, body { width: 540px; height: 675px; overflow: hidden; background: {{ paper
       txt(x(wx) - 6, y(wx * slope(hotTeam)) - 14, "$" + Number(hotTeam.price).toFixed(2) + "M · " + hotTeam.code,
         { anchor: "end", size: 13, weight: 800 });
     }
-    if (hotTeam) txt(x(xMax * 0.97), y(yMax * 0.07), "cheaper WAR", { font: "Caveat", size: 21, weight: 700, anchor: "end" });
+    if (hotTeam) txt(x(xMax * 0.97), y(yMax * 0.07), "cheaper WAR", { font: "Pen", size: 13, weight: 700, anchor: "end" });
 
     // Label every dot; try spots around it and keep the first that hits nothing placed.
     const placed = [...svg.selectAll("text").nodes()].map(n => n.getBBox());
@@ -220,8 +216,8 @@ html, body { width: 540px; height: 675px; overflow: hidden; background: {{ paper
       const NOTE = "#7A5206", PAPER = "{{ paper }}";
       const nr = hx - 75;   // right edge of the note, in the open wedge left of the dashed NYM line
       const halo = n => n.attr("stroke-width", 6);
-      halo(txt(nr, hy - 122, "$" + hotTeam.pay.toFixed(1) + "M", { font: "Caveat", size: 44, weight: 700, fill: NOTE, anchor: "end" }));
-      halo(txt(nr, hy - 68, "for " + hotTeam.war.toFixed(1) + " WAR", { font: "Caveat", size: 32, weight: 700, fill: NOTE, anchor: "end" }));
+      halo(txt(nr, hy - 122, "$" + hotTeam.pay.toFixed(1) + "M", { font: "Pen", size: 27, weight: 700, fill: NOTE, anchor: "end" }));
+      halo(txt(nr, hy - 68, "for " + hotTeam.war.toFixed(1) + " WAR", { font: "Pen", size: 19, weight: 700, fill: NOTE, anchor: "end" }));
       // Short arrow arcing over TEX onto the ring; a paper-colored stroke under it breaks the dashed line it crosses.
       const path = [[hx - 68, hy - 36], [hx - 25, hy - 49], [hx + 2, hy - 24], [hx + 3, hy - 17]];
       put(rc.curve(path, { ...sk, roughness: 0.4, stroke: PAPER, strokeWidth: 9, seed: 41 }));
@@ -238,8 +234,8 @@ html, body { width: 540px; height: 675px; overflow: hidden; background: {{ paper
     document.getElementById("chart-ready").style.display = "block";
   }
 
-  Promise.all(['800 20px "Big Shoulders Display"', '700 15px "Caveat"', '700 12px "Space Grotesk"']
-    .map(f => document.fonts.load(f))).then(draw);
+  Promise.all(['800 20px "Big Shoulders Display"', '700 15px "Pen"', '700 12px "Space Grotesk"']
+    .map(f => document.fonts.load(f, "0$ a"))).then(draw);
 })();
 </script>
 </body>

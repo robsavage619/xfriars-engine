@@ -142,8 +142,8 @@ html, body { width: 540px; height: 675px; overflow: hidden; background: {{ paper
     stroke: "none", fill: "rgba(120,98,66,0.42)", fillStyle: "hachure", hachureAngle: -48, hachureGap: 10, fillWeight: 0.8 }));
   [["LF", P(-R * D, R * D)[0] - 30, P(-R * D, R * D)[1] - 22], ["CF", P(0, R)[0], P(0, R)[1] - 16],
    ["RF", P(R * D, R * D)[0] + 30, P(R * D, R * D)[1] - 22]].forEach(([t, x, y]) => {
-    svg.append("text").attr("x", x).attr("y", y).attr("text-anchor", "middle").attr("font-family", "Caveat")
-      .attr("font-size", 20).attr("font-weight", 700).attr("fill", "{{ brown }}").attr("opacity", 0.75)
+    svg.append("text").attr("x", x).attr("y", y).attr("text-anchor", "middle").attr("font-family", "Pen")
+      .attr("font-size", 12).attr("font-weight", 700).attr("fill", "{{ brown }}").attr("opacity", 0.75)
       .attr("data-keep", "1").text(t);
   });
 

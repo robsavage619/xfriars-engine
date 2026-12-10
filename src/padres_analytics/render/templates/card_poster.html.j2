@@ -2,16 +2,12 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+{% include "_pen.html.j2" %}
 <style>
 @font-face {
   font-family: "Big Shoulders Display";
   src: url("file://{{ big_shoulders_ttf }}") format("truetype");
   font-weight: 400 900;
-}
-@font-face {
-  font-family: "Caveat";
-  src: url("file://{{ caveat_ttf }}") format("truetype");
-  font-weight: 400 700;
 }
 @font-face {
   font-family: "Space Grotesk";
@@ -393,7 +389,7 @@ html, body { width: 540px; height: 675px; overflow: hidden; background: {{ paper
   // The headline's claim drawn on the scale: a tinted 90-to-100 column down every row, with a
   // dark-gold pen label above it. Skipped when the label would run into the headline.
   const drawNote = async () => {
-    await document.fonts.load('700 28px "Caveat"');
+    await document.fonts.load('700 17px "Pen"', "0$ a");
     const card = document.querySelector(".card"), cr = card.getBoundingClientRect();
     const rows = [...tk.querySelectorAll(".pbar")], head = rows[0].getBoundingClientRect();
     const tr = rows[0].querySelector("svg").getBoundingClientRect();
@@ -405,7 +401,7 @@ html, body { width: 540px; height: 675px; overflow: hidden; background: {{ paper
     card.append(ov);
     const pen = sv("svg", { width: cr.width, height: cr.height });
     pen.style.cssText = "position:absolute;left:0;top:0;pointer-events:none;overflow:visible;z-index:6";
-    const t = sv("text", { "text-anchor": "middle", "font-family": "Caveat", "font-weight": 700, "font-size": 28,
+    const t = sv("text", { "text-anchor": "middle", "font-family": "Pen", "font-weight": 700, "font-size": 17,
       fill: NOTE, stroke: "{{ paper }}", "stroke-width": 5, "paint-order": "stroke" });
     t.textContent = P.note; pen.append(t); card.append(pen);
     // The label runs up the band itself, over the rows below the last one near the top 10%, so

@@ -4,16 +4,12 @@
 <meta charset="utf-8">
 <script src="file://{{ d3_js }}"></script>
 <script src="file://{{ roughjs }}"></script>
+{% include "_pen.html.j2" %}
 <style>
 @font-face {
   font-family: "Big Shoulders Display";
   src: url("file://{{ big_shoulders_ttf }}") format("truetype");
   font-weight: 400 900;
-}
-@font-face {
-  font-family: "Caveat";
-  src: url("file://{{ caveat_ttf }}") format("truetype");
-  font-weight: 400 700;
 }
 @font-face {
   font-family: "Space Grotesk";
@@ -171,7 +167,7 @@ html, body { width: 540px; height: 675px; overflow: hidden; background: {{ paper
     const sdAt = iso => { const q = sd.find(z => z.iso === iso); return [x(q.d), top(q.rk)]; };
     const note = (iso, text, tx, ty, anchor) => {
       const [ex, ey] = sdAt(iso);
-      const t = txt(tx, ty, text, { font: "Caveat", weight: 700, size: 21, fill: NOTE, anchor, halo: 5 });
+      const t = txt(tx, ty, text, { font: "Pen", weight: 700, size: 13, fill: NOTE, anchor, halo: 5 });
       if (anchor === "end") { const w = t.node().getComputedTextLength(); if (tx - w < 30) { tx = 30 + w; t.attr("x", tx); } }
       const sx = tx + (anchor === "end" ? -14 : 14), sy = ty + 12;
       const pts = [[sx, sy], [(sx + ex) / 2 - 8, (sy + ey) / 2], [ex, ey]];
@@ -196,8 +192,8 @@ html, body { width: 540px; height: 675px; overflow: hidden; background: {{ paper
     document.getElementById("chart-ready").style.display = "block";
   }
 
-  Promise.all(['800 20px "Big Shoulders Display"', '700 15px "Caveat"', '700 12px "Space Grotesk"']
-    .map(f => document.fonts.load(f))).then(draw);
+  Promise.all(['800 20px "Big Shoulders Display"', '700 15px "Pen"', '700 12px "Space Grotesk"']
+    .map(f => document.fonts.load(f, "0$ a"))).then(draw);
 })();
 </script>
 </body>

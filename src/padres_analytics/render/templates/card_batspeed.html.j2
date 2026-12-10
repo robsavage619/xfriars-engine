@@ -4,16 +4,12 @@
 <meta charset="utf-8">
 <script src="file://{{ d3_js }}"></script>
 <script src="file://{{ roughjs }}"></script>
+{% include "_pen.html.j2" %}
 <style>
 @font-face {
   font-family: "Big Shoulders Display";
   src: url("file://{{ big_shoulders_ttf }}") format("truetype");
   font-weight: 400 900;
-}
-@font-face {
-  font-family: "Caveat";
-  src: url("file://{{ caveat_ttf }}") format("truetype");
-  font-weight: 400 700;
 }
 @font-face {
   font-family: "Space Grotesk";
@@ -144,15 +140,15 @@ html, body { width: 540px; height: 675px; overflow: hidden; background: {{ paper
 
   put(rc.line(X(AVG), m.t, X(AVG), H - m.b, { ...sketch, stroke: INK, strokeWidth: 1.8, strokeLineDash: [6, 5], seed: 5 }));
   svg.append("text").attr("x", X(AVG) - 8).attr("y", m.t + 6).attr("text-anchor", "end")
-    .attr("font-family", "Caveat").attr("font-size", 19).attr("font-weight", 700).attr("fill", INK)
+    .attr("font-family", "Pen").attr("font-size", 12).attr("font-weight", 700).attr("fill", INK)
     .attr("paint-order", "stroke").attr("stroke", "{{ paper }}").attr("stroke-width", 4).text("avg " + AVG.toFixed(1));
 
   [50, 60, 70, 80, 90].forEach(t => {
     svg.append("text").attr("x", X(t)).attr("y", H - m.b + 18).attr("text-anchor", "middle")
-      .attr("font-family", "Caveat").attr("font-size", 17).attr("font-weight", 600).attr("fill", "{{ ink_soft }}").text(t);
+      .attr("font-family", "Pen").attr("font-size", 11).attr("font-weight", 600).attr("fill", "{{ ink_soft }}").text(t);
   });
   svg.append("text").attr("x", (m.l + W - m.r) / 2).attr("y", H - 6).attr("text-anchor", "middle")
-    .attr("font-family", "Caveat").attr("font-size", 18).attr("font-weight", 600).attr("fill", "{{ text_muted }}")
+    .attr("font-family", "Pen").attr("font-size", 11).attr("font-weight", 600).attr("fill", "{{ text_muted }}")
     .text("bat speed (mph)");
 
   const ttl = document.querySelector(".title"), hbox = document.querySelector(".header-left");
