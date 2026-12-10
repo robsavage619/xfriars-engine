@@ -19,12 +19,11 @@ from datetime import date, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from padres_analytics.config import PADRES_TEAM_ID
 from padres_analytics.detect.aggregates import _SWING
-from padres_analytics.export import Card, ExportError
-from padres_analytics.glossary import explain
+from padres_analytics.export import Card, ExportError, Gloss, Proof
 from padres_analytics.tweets.verify import check_scope_upgrade, digit_audit
 
 if TYPE_CHECKING:
@@ -83,7 +82,7 @@ class Totals(_Strict):
 class Headline(_Strict):
     """The two headline rates; key names are fixed by the site schema."""
 
-    julyStart: float  # noqa: N815 - name fixed by the site schema
+    splitStart: float  # noqa: N815 - name fixed by the site schema
     final: float
     startLabel: str  # noqa: N815
 
@@ -142,6 +141,14 @@ class FilterProof(_Strict):
     one_at_bat_half_innings: int
 
 
+class Depths(_Strict):
+    """The three depths the story page stacks: verdict, gloss and proof."""
+
+    verdict: str = Field(min_length=1)
+    gloss: Gloss
+    proof: Proof
+
+
 class ChaseStory(_Strict):
     """Superset of the site's ``Story`` schema; the extra fields feed teaching blocks."""
 
@@ -167,6 +174,7 @@ class ChaseStory(_Strict):
     league: Totals
     noise: Noise
     filter: FilterProof
+    depths: Depths
 
     @field_validator("weekly")
     @classmethod
@@ -185,7 +193,7 @@ class ChaseStory(_Strict):
                 ):
                     raise ValueError(f"regions must sum to the {k} totals")
         if (self.totals.before.rate, self.totals.after.rate) != (
-            self.headline.julyStart,
+            self.headline.splitStart,
             self.headline.final,
         ):
             raise ValueError("totals must match the headline rates")
@@ -397,17 +405,17 @@ def build_story(conn: duckdb.DuckDBPyConnection, season: int) -> ChaseStory:
         "less": (
             f"Padres hitters chased less after {label}",
             f"Fewer swings at pitches outside the zone since {label}",
-            "chasing less",
+            "chased less",
         ),
         "more": (
             f"Padres hitters chased more after {label}",
             f"More swings at pitches outside the zone since {label}",
-            "chasing more",
+            "chased more",
         ),
         "same": (
             f"Padres hitters chased about as often after {label}",
             f"About the same share of swings outside the zone since {label}",
-            "holding steady",
+            "about as often",
         ),
     }[verdict]
     story = ChaseStory(
@@ -427,7 +435,7 @@ def build_story(conn: duckdb.DuckDBPyConnection, season: int) -> ChaseStory:
         metric="Chase rate",
         unit="%",
         headline=Headline(
-            julyStart=pad_tot.before.rate, final=pad_tot.after.rate, startLabel=label
+            splitStart=pad_tot.before.rate, final=pad_tot.after.rate, startLabel=label
         ),
         annotations=Annotations(
             highlight=highlight,
@@ -448,16 +456,45 @@ def build_story(conn: duckdb.DuckDBPyConnection, season: int) -> ChaseStory:
         regions=regions,
         splitReason=(
             f"The split is the halfway point of the schedule: the first {_HALF_WEEKS} weeks "
-            f"from opening day against the last {_HALF_WEEKS}. A calendar rule, not a date "
-            "picked after the numbers moved."
+            f"from opening day against the last {_HALF_WEEKS}. The calendar set the date, "
+            "not the numbers."
         ),
-        gloss=explain("chase_pct") or "",
+        gloss=_CHASE_GLOSS,
         league=lg_tot,
         noise=Noise(z=z, verdict=verdict),
         filter=proof,
+        depths=Depths(
+            verdict=_verdict_line(pad_tot, label, verdict),
+            gloss=Gloss(text=_CHASE_GLOSS),
+            proof=Proof(
+                control=(
+                    f"League-wide, the rate went from {lg_tot.before.rate}% to "
+                    f"{lg_tot.after.rate}% over the same dates."
+                ),
+                source="Baseball Savant (Statcast), 2015 onward",
+                query=proof.method,
+            ),
+        ),
     )
     _gate(story)
     return story
+
+
+_CHASE_GLOSS = (
+    "Chase rate is how often a hitter swings at a pitch outside the strike zone. "
+    "Lower means more discipline."
+)
+
+
+def _verdict_line(tot: Totals, label: str, verdict: str) -> str:
+    """One sentence with one number, matched to the noise verdict."""
+    now, before = tot.after.rate, tot.before.rate
+    tail = {
+        "same": f"about as often as before ({before}%)",
+        "less": f"down from {before}% before",
+        "more": f"up from {before}% before",
+    }[verdict]
+    return f"Padres hitters swung at {now}% of pitches outside the zone after {label}, {tail}."
 
 
 def _gate(story: ChaseStory) -> None:
@@ -470,6 +507,9 @@ def _gate(story: ChaseStory) -> None:
         story.note,
         story.gloss,
         story.splitReason,
+        story.depths.verdict,
+        story.depths.gloss.text,
+        story.depths.proof.control or "",
         story.annotations.highlight,
         story.annotations.startNote,
         story.annotations.scopeNote,

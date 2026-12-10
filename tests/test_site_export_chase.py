@@ -6,7 +6,7 @@ import duckdb
 import pytest
 
 from padres_analytics.export import ExportError
-from padres_analytics.export.chase import Rate, _z, build_story
+from padres_analytics.export.chase import Rate, Totals, _verdict_line, _z, build_story
 
 
 def _team_table(conn: duckdb.DuckDBPyConnection) -> None:
@@ -53,3 +53,16 @@ def test_z_sign_follows_direction() -> None:
         _z(Rate(outside=1000, swings=350, rate=35.0), Rate(outside=1000, swings=300, rate=30.0))
         < -1.96
     )
+
+
+def test_verdict_line_follows_the_noise_verdict_and_uses_only_the_totals() -> None:
+    tot = Totals(
+        before=Rate(outside=1000, swings=320, rate=32.0),
+        after=Rate(outside=1000, swings=307, rate=30.7),
+    )
+    assert _verdict_line(tot, "June 24", "same") == (
+        "Padres hitters swung at 30.7% of pitches outside the zone after June 24, "
+        "about as often as before (32.0%)."
+    )
+    assert _verdict_line(tot, "June 24", "less").endswith("down from 32.0% before.")
+    assert _verdict_line(tot, "June 24", "more").endswith("up from 32.0% before.")
