@@ -237,8 +237,12 @@ def events_worker(season: int) -> Worker:
     return worker
 
 
-def sync_worker(season: int) -> Worker:
-    """Build the data-refresh worker. Mirrors ``pad sync``."""
+def sync_worker(season: int, only: frozenset[str] | None = None) -> Worker:
+    """Build the data-refresh worker. Mirrors ``pad sync``.
+
+    ``only`` limits the run to those steps; the offseason's daily job passes
+    ``MOVES_STEPS`` (roster and transactions).
+    """
 
     def worker(reporter: JobReporter) -> None:
         from padres_analytics.ingest.sync import run_sync
@@ -247,7 +251,7 @@ def sync_worker(season: int) -> Worker:
 
         with connect() as conn:
             initialize(conn)
-            results = run_sync(conn, season)
+            results = run_sync(conn, season, only)
 
         ok = sum(1 for r in results if r.ok)
         for r in results:

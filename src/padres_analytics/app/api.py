@@ -1064,9 +1064,17 @@ def _job_status(job: str) -> dict[str, Any]:
 
 
 @app.post("/api/actions/sync")
-def action_sync(season: int = 0) -> dict[str, Any]:
-    """Start a DB refresh on a background thread. Poll /api/actions/sync for status."""
-    return _start_job("sync", chains.sync_worker, season)
+def action_sync(season: int = 0, scope: str = "full") -> dict[str, Any]:
+    """Start a DB refresh on a background thread. Poll /api/actions/sync for status.
+
+    ``scope=moves`` pulls only roster and transactions (the offseason's daily run).
+    """
+    from padres_analytics.ingest.sync import MOVES_STEPS
+
+    if scope not in {"full", "moves"}:
+        raise HTTPException(status_code=422, detail="scope must be 'full' or 'moves'.")
+    only = MOVES_STEPS if scope == "moves" else None
+    return _start_job("sync", lambda yr: chains.sync_worker(yr, only), season)
 
 
 @app.get("/api/actions/sync")

@@ -178,7 +178,7 @@ def test_discover_endpoint_reports_a_conflict_rather_than_queueing(
     monkeypatch.setattr(
         api.chains,
         "sync_worker",
-        lambda season: _holder(release),
+        lambda season, only=None: _holder(release),
     )
     client = TestClient(api.app)
     try:
@@ -225,7 +225,7 @@ def test_runs_check_is_503_until_both_jobs_ran_ok(
     client = TestClient(api.app)
     assert client.get("/api/runs/check").status_code == 503  # NEVER ran
 
-    monkeypatch.setattr(api.chains, "sync_worker", lambda season: _briefing_for(season))
+    monkeypatch.setattr(api.chains, "sync_worker", lambda season, only=None: _briefing_for(season))
     monkeypatch.setattr(api.chains, "daily_worker", lambda season: _failing)
     client.post("/api/actions/sync")
     _wait_for_idle()
@@ -311,3 +311,20 @@ def test_metrics_form_lands_a_row_tagged_by_the_cards_angle(db: Path) -> None:
         ).status_code
         == 422
     )
+
+
+def test_sync_scope_moves_runs_only_roster_and_transactions(
+    db: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen: dict[str, object] = {}
+
+    def fake_sync(conn: object, season: int, only: frozenset[str] | None = None) -> list:
+        seen["only"] = only
+        return []
+
+    monkeypatch.setattr("padres_analytics.ingest.sync.run_sync", fake_sync)
+    client = TestClient(api.app)
+    assert client.post("/api/actions/sync?scope=bogus").status_code == 422
+    assert client.post("/api/actions/sync?scope=moves").json()["started"] is True
+    _wait_for_idle()
+    assert seen["only"] == {"roster", "current-roster", "transactions"}

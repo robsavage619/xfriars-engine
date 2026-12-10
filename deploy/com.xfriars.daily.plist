@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>com.xfriars.daily</string>
+  <key>ProgramArguments</key>
+  <array><string>__HOME__/Projects/padres-analytics/deploy/run-job.sh</string><string>daily</string></array>
+  <key>EnvironmentVariables</key>
+  <dict><key>HOME</key><string>__HOME__</string></dict>
+  <key>StandardOutPath</key><string>__HOME__/Library/Logs/xfriars-daily.launchd.log</string>
+  <key>StandardErrorPath</key><string>__HOME__/Library/Logs/xfriars-daily.launchd.log</string>
+  <!-- 07:00 local. Waits for the sync if it is still running. Queues a card; never posts. -->
+  <key>StartCalendarInterval</key>
+  <dict><key>Hour</key><integer>7</integer><key>Minute</key><integer>0</integer></dict>
+  <key>RunAtLoad</key><false/>
+</dict>
+</plist>

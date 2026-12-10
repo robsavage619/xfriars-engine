@@ -27,7 +27,12 @@ class StepResult(NamedTuple):
     detail: str
 
 
-def run_sync(conn: duckdb.DuckDBPyConnection, season: int) -> list[StepResult]:
+MOVES_STEPS = frozenset({"roster", "current-roster", "transactions"})
+
+
+def run_sync(
+    conn: duckdb.DuckDBPyConnection, season: int, only: frozenset[str] | None = None
+) -> list[StepResult]:
     """Refresh every table the engine reads, so they all reach the same date.
 
     Order matters: seasons are pulled before game logs and events (both read the
@@ -38,6 +43,8 @@ def run_sync(conn: duckdb.DuckDBPyConnection, season: int) -> list[StepResult]:
     Args:
         conn: Write connection to padres.db (already initialized).
         season: Season year to refresh.
+        only: Run just these steps (the offseason's daily pull is ``MOVES_STEPS``).
+            ``None`` runs every step.
 
     Returns:
         One ``StepResult`` per step, in run order.
@@ -83,6 +90,8 @@ def run_sync(conn: duckdb.DuckDBPyConnection, season: int) -> list[StepResult]:
     ]
     results: list[StepResult] = []
     for name, fn in steps:
+        if only is not None and name not in only:
+            continue
         try:
             n = fn(conn)
             detail = str(n) if isinstance(n, (int, str)) else "ok"
