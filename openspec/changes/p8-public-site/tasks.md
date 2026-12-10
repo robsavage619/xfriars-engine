@@ -40,5 +40,5 @@
 ## 6. Launch
 
 - [ ] 6.1 Lawyer review of the marks section, the brand name and the wordmark
-- [ ] 6.2 Move the engine `docs/` pages off Google Fonts
+- [x] 6.2 Move the engine `docs/` pages off Google Fonts
 - [ ] 6.3 Deploy only when phase 1, the exporter gates and the likeness switch are all done
