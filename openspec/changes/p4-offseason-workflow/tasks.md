@@ -2,9 +2,9 @@
 
 ## 1. Lenses
 
-- [ ] 1.1 Season review lens
-- [ ] 1.2 Acquisition lens
-- [ ] 1.3 History lens, bounded by the coverage windows
+- [x] 1.1 Season review lens (detect/offseason.py `season_review`; tests/test_offseason.py)
+- [x] 1.2 Acquisition lens (`offseason_acquisitions`)
+- [x] 1.3 History lens, bounded by the coverage windows (`franchise_history`, `scope_for` window guard)
 
 ## 2. Studio
 
