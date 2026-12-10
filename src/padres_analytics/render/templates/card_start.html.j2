@@ -38,14 +38,14 @@ html, body { width: 540px; height: 675px; overflow: hidden; background: {{ paper
 .face img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 0%; filter: grayscale(1) contrast(1.15) brightness(1.06); mix-blend-mode: multiply; display: block; }
 .hero svg { position: absolute; left: 0; top: 0; overflow: visible; }
 .col { position: absolute; left: {{ L.col_x }}px; width: {{ L.col_w }}px; white-space: nowrap; }
-.pen.note { position: absolute; left: 0; width: 480px; height: 24px; line-height: 24px; white-space: nowrap; }
+.pen.note { position: absolute; left: 0; height: 28px; line-height: 28px; font-size: 15px; white-space: nowrap; display: flex; align-items: center; justify-content: flex-end; gap: 6px; text-shadow: 0 0 3px {{ paper }}, 0 0 3px {{ paper }}; }
 .pen { top: 0; height: 40px; font-family: "Rock Salt", cursive; font-weight: 400; font-size: 15px; line-height: 20px; color: #7A5206; white-space: normal; }
 .region b { display: block; height: 12px; font-size: 11px; line-height: 12px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: {{ ink }}; }
-.region em { display: block; height: 30px; font-style: normal; font-family: "Big Shoulders Display", sans-serif; font-weight: 800; font-size: 28px; line-height: 30px; color: {{ ink }}; }
+.region em { display: block; height: 26px; font-style: normal; font-family: "Big Shoulders Display", sans-serif; font-weight: 800; font-size: 24px; line-height: 26px; color: {{ ink }}; }
 .region span { display: block; height: 16px; font-size: 13px; line-height: 16px; font-weight: 600; color: {{ ink }}; }
-.legend { top: 183px; height: 65px; font-size: 10.5px; font-weight: 600; color: {{ sec }}; line-height: 13px; }
+.legend { height: 54px; font-size: 13px; font-weight: 600; color: {{ sec }}; line-height: 16px; }
 .region em.mute { color: #6B6560; }
-.legend .lg { display: flex; align-items: center; gap: 6px; height: 13px; }
+.legend .lg { display: flex; align-items: center; gap: 6px; height: 16px; }
 .legend svg { position: static; flex: none; display: block; }
 .table { left: 30px; width: 480px; }
 .cols { display: grid; grid-template-columns: 16px 98px 82px 40px {{ L.bar_w }}px 1fr; align-items: center; position: relative; }
@@ -97,38 +97,38 @@ html, body { width: 540px; height: 675px; overflow: hidden; background: {{ paper
       {% for x, label, anc in x_ticks %}<text x="{{ x }}" y="{{ tick_y }}" font-size="11" font-weight="600" fill="{{ sec }}" stroke="{{ paper }}" stroke-width="3" paint-order="stroke" text-anchor="{{ anc }}">{{ label }}</text>{% endfor %}
       {% if off_chart %}<text class="offchart" x="{{ off_x }}" y="{{ off_y }}" font-size="10" font-weight="600" fill="#6B6560" text-anchor="start">{{ off_chart }} off chart</text>{% endif %}
       {% for c in codes %}
-      <text x="{{ c.x }}" y="{{ c.y }}" text-anchor="{{ c.anchor }}" font-size="11" font-weight="700" fill="{{ ink }}" stroke="{{ paper }}" stroke-width="4" stroke-linejoin="round" paint-order="stroke">{{ c.code }}</text>
+      <text x="{{ c.x }}" y="{{ c.y }}" text-anchor="{{ c.anchor }}" font-size="13" font-weight="700" fill="{{ ink }}" stroke="{{ paper }}" stroke-width="4" stroke-linejoin="round" paint-order="stroke">{{ c.code }}</text>
       {% endfor %}
       {% for m in marks if not m.whiff %}
-      <circle class="hol" cx="{{ m.cx }}" cy="{{ m.cy }}" r="3.5" fill="none" stroke="{{ m.color }}" stroke-width="1.6" stroke-opacity="0.9"/>
+      <circle class="hol" cx="{{ m.cx }}" cy="{{ m.cy }}" r="3.5" fill="none" stroke="{{ ink }}" stroke-width="1.3" stroke-opacity="0.4"/>
       {% endfor %}
-      {% for m in marks if m.whiff %}
-      <circle class="fil" cx="{{ m.cx }}" cy="{{ m.cy }}" r="4.4" fill="{{ m.color }}" stroke="{{ ink }}" stroke-width="1.2"/>
+      {% for m in marks if m.whiff and not m.chase %}
+      <circle class="fil" cx="{{ m.cx }}" cy="{{ m.cy }}" r="5.8" fill="{{ m.color }}" stroke="{{ ink }}" stroke-width="1.6"/>
       {% endfor %}
-      {% for rx, ry in rings %}<circle class="chase" cx="{{ rx }}" cy="{{ ry }}" r="6.7" fill="none" stroke="{{ ink }}" stroke-width="1.6"/>{% endfor %}
-      {% for y, label in z_ticks %}<text x="{{ plot_x - 2 }}" y="{{ y }}" font-size="12" font-weight="600" fill="{{ sec }}" text-anchor="end" dominant-baseline="middle">{{ label }}</text>{% endfor %}
+      {% for m in marks if m.chase %}
+      <circle class="chase" cx="{{ m.cx }}" cy="{{ m.cy }}" r="5.8" fill="{{ m.color }}" stroke="{{ ink }}" stroke-width="1.6"/>
+      {% endfor %}
+      {% for y, label in z_ticks %}<text x="{{ plot_x - 2 }}" y="{{ y }}" font-size="13" font-weight="700" fill="{{ ink }}" text-anchor="end" dominant-baseline="middle">{{ label }}</text>{% endfor %}
     </svg>
     <div class="col pen">{{ pen }}</div>
     <div class="col region" style="top: {{ 44 if pen else 12 }}px"><b>In the zone</b><em{% if few %} class="mute"{% endif %}>{{ in_zone[0] }}</em><span>{{ in_zone[1] }}</span></div>
-    <div class="col region" style="top: {{ 112 if pen else 80 }}px"><b>Chased · outside own zone</b><em{% if few %} class="mute"{% endif %}>{{ chased[0] }}</em><span>{{ chased[1] }}</span></div>
-    <div class="col legend">
-      <div class="lg"><svg width="10" height="10" viewBox="0 0 10 10"><circle cx="5" cy="5" r="3.8" fill="{{ ink }}"/></svg><span>missed, in the zone</span></div>
-      <div class="lg"><svg width="10" height="10" viewBox="0 0 10 10"><circle cx="5" cy="5" r="2.2" fill="{{ ink }}"/><circle cx="5" cy="5" r="4.2" fill="none" stroke="{{ ink }}" stroke-width="1.25"/></svg><span>missed, chased (outside own zone)</span></div>
-      <div class="lg"><svg width="10" height="10" viewBox="0 0 10 10"><circle cx="5" cy="5" r="3.5" fill="none" stroke="{{ ink }}" stroke-width="1.2"/></svg><span>contact or foul</span></div>
-      {% if has_gold %}<div class="lg"><svg width="10" height="10" viewBox="0 0 10 10"><rect x="0.5" y="2.5" width="9" height="5" fill="{{ gold_color }}" stroke="{{ ink }}" stroke-width="1"/></svg><span>his {{ gold_word }}</span></div>{% elif status %}<div class="lg"><span style="font-weight: 700; color: #7A5206">{{ status }}</span></div>{% endif %}
-      <div class="lg"><span>dots: every swing, catcher's view</span></div>
+    <div class="col region" style="top: {{ 104 if pen else 72 }}px"><b>Chased · outside hitter's zone</b><em{% if few %} class="mute"{% endif %}>{{ chased[0] }}</em><span>{{ chased[1] }}</span></div>
+    <div class="col legend" style="top: {{ 168 if pen else 140 }}px">
+      {% if status and not has_gold %}<div class="lg"><span style="font-weight: 700; color: #7A5206">{{ status }}</span></div>{% endif %}
+      <div class="lg"><span>every swing, catcher's view</span></div>
+      <div class="lg"><span>filled dot = a miss</span></div>
     </div>
   </div>
 
   <div class="band table ink" style="top: {{ L.table[0] }}px; height: {{ L.table[1] }}px">
     <div class="cols rows-h">{{ rule(40, ink) }}<span></span><span>Pitch</span><span>Thrown</span><span>mph</span><span>{{ bar_head }}</span><span>Missed / swings</span></div>
     <div style="height: {{ L.rows_top - L.table_head }}px"></div>
-    {% if gold_note %}<div class="pen note" style="top: {{ note_top }}px">{{ gold_note }}</div>{% endif %}
+    {% if gold_note %}<div class="pen note" style="top: {{ note_top }}px; width: {{ note_x + 8 }}px"><span>{{ gold_note }}</span><svg width="16" height="24" viewBox="0 0 16 24" style="flex: none"><path d="M8 23 C7 16 9 10 8 3 M2 9 L8 2 L14 9" fill="none" stroke="#7A5206" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/></svg></div>{% endif %}
     {% for r in rows %}
     <div class="cols row{% if r.faint %} faint{% endif %}">{{ rule(80 + loop.index * 3, hairline) }}
       <span class="dot" style="background: {{ r.color }}; transform: translate({{ wob(60 + loop.index * 2, 0.8) }}px, {{ wob(61 + loop.index * 2, 0.8) }}px)"></span>
       <span class="nm">{{ r.name }}<i>{{ r.code }}</i></span>
-      <span class="num">{{ r.count }} ({{ r.share }})</span>
+      <span class="num">{{ r.count }}</span>
       <span class="num">{{ r.mph }}</span>
       {% if any_delta %}
       <div class="barbox">

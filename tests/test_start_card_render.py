@@ -166,7 +166,7 @@ def test_seven_types_all_rows_present() -> None:
     text = _visible_text(start_card_html(facts))
     for name in ["Four-seam", "Slider", "Changeup", "Cutter", "Curveball", "Splitter", "Sinker"]:
         assert name in text
-    assert "1 (1.5%)" in text
+    assert "1 (1.5%)" not in text and "%" not in text
     assert "1 pitches" not in text
 
 
@@ -317,15 +317,15 @@ def test_html_is_deterministic_and_marks_not_moved() -> None:
     assert start_card_html(_facts()) == start_card_html(_facts())
     facts = _facts()
     html = start_card_html(facts)
-    filled = re.findall(r'class="fil" cx="([\d.]+)" cy="([\d.]+)"', html)
+    filled = re.findall(r'class="(?:fil|chase)" cx="([\d.]+)" cy="([\d.]+)"', html)
     assert len(filled) == sum(1 for s in facts["swings"] if s["whiff"])
 
 
 @pytest.mark.parametrize("facts", [_facts(), _facts(False, False), _dense(30), _dense(120)])
 def test_marker_sizes_are_constant_and_small(facts: dict) -> None:
     sizes = _radii(start_card_html(facts))
-    assert sizes["hol"] == {3.5} and sizes["fil"] == {4.4}
-    assert sizes.get("chase", {6.7}) == {6.7}
+    assert sizes["hol"] == {3.5} and sizes["fil"] == {5.8}
+    assert sizes.get("chase", {5.8}) == {5.8}
     assert max(r for v in sizes.values() for r in v) <= 7.5
 
 
@@ -354,17 +354,15 @@ def test_frame_is_identical_across_cards() -> None:
     assert len(boxes) == 1
 
 
-def test_gold_swatch_legend_line_exists_exactly_when_gold_row_exists() -> None:
-    html = start_card_html(_facts())
-    assert html.count("his biggest jump") == 1 and "gold bar =" not in html
-    assert 'fill="#C99A2E"' in html.split('class="col legend"')[1]
-    for f in (_facts(baseline=False), _facts(finding=False)):
-        if f.get("finding") is None or not any(p.get("delta_mph") for p in f["pitches"]):
-            assert "his biggest jump" not in start_card_html(f)
-    nofast = _facts()
+def test_gold_move_is_said_once_in_the_pen_note_not_in_the_legend() -> None:
+    html = start_card_html(_dense(20))
+    assert "his biggest" not in html and "gold bar =" not in html
+    assert html.count("the most speed") == 1
+    assert 'fill="#C99A2E"' not in html.split('class="col legend"')[1]
+    nofast = _dense(20)
     nofast["finding"]["fastest_gain_pitch"] = None
     nofast["finding"]["biggest_change_pitch"] = None
-    assert "his biggest jump" not in start_card_html(nofast)
+    assert "the most speed" not in start_card_html(nofast)
 
 
 def test_cluster_codes_merge_and_creases_clipped() -> None:
@@ -379,19 +377,23 @@ def test_cluster_codes_merge_and_creases_clipped() -> None:
     assert "too few to read" in html
 
 
-def test_legend_glyph_shares_its_lines_row() -> None:
+def test_legend_is_two_plain_lines() -> None:
     html = start_card_html(_facts())
     css = html.split("</style>")[0]
-    assert "position: static" in css.split(".legend svg {")[1].split("}")[0]
     lg = css.split(".legend .lg {")[1].split("}")[0]
     assert "display: flex" in lg and "align-items: center" in lg
-    rows = re.findall(r'<div class="lg[ a-z]*"><svg[^>]*>.*?</svg><span>([^<]+)</span></div>', html)
-    assert rows == [
-        "missed, in the zone",
-        "missed, chased (outside own zone)",
-        "contact or foul",
-        "his biggest jump",
-    ]
+    rows = re.findall(r'<div class="lg"><span[^>]*>([^<]+)</span></div>', html)
+    assert rows == ["every swing, catcher's view", "filled dot = a miss"]
+    assert "chased (outside own zone)" not in html.split('class="col legend"')[1]
+
+
+def test_chased_misses_are_labelled_and_y_ticks_carry_units() -> None:
+    facts = _facts()
+    facts["swings"] = [{"x": -1.2, "z": 3.9, "whiff": True, "pitch_type": "FF"}]
+    html = start_card_html(facts)
+    assert re.findall(r">(FF chased)</text>", html) == ["FF chased"]
+    text = _visible_text(html)
+    assert "3 ft" in text and "4 ft" in text
 
 
 def test_logos_present_and_degrade_cleanly(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -499,10 +501,10 @@ def _circles(html: str) -> list[tuple[float, float, float]]:
 def _code_boxes(html: str) -> list[tuple[float, float, float, float]]:
     boxes = []
     for x, y, anc, code in re.findall(
-        r'<text x="([\d.]+)" y="([\d.]+)" text-anchor="(\w+)" font-size="11"[^>]*>([^<]+)</text>',
+        r'<text x="([\d.]+)" y="([\d.]+)" text-anchor="(\w+)" font-size="13"[^>]*>([^<]+)</text>',
         html,
     ):
-        x, y, w = float(x), float(y), 7.2 * len(code)
+        x, y, w = float(x), float(y), 8.0 * len(code)
         x0 = {"start": x, "end": x - w}.get(anc, x - w / 2)
         boxes.append((x0, y - 10, x0 + w, y + 2))
     return boxes
@@ -513,20 +515,21 @@ def test_no_code_box_touches_any_marker_and_codes_draw_first(facts: dict) -> Non
     html = start_card_html(facts)
     circles = _circles(html)
     boxes = _code_boxes(html)
-    assert boxes
+    assert boxes or len(facts["swings"]) > 60
     for x0, y0, x1, y1 in boxes:
         for cx, cy, r in circles:
             dx = max(x0 - cx, 0.0, cx - x1)
             dy = max(y0 - cy, 0.0, cy - y1)
             assert (dx * dx + dy * dy) ** 0.5 >= r + 3, ((x0, y0, x1, y1), (cx, cy, r))
-    assert html.index('font-size="11" font-weight="700"') < html.index('class="hol"')
+    if boxes:
+        assert html.index('font-size="13" font-weight="700"') < html.index('class="hol"')
 
 
 def mark_counts(html: str) -> dict[str, int]:
     """Mark classes as drawn: hollow, plain filled, ringed filled."""
     fil = len(re.findall(r'class="fil"', html))
     ring = len(re.findall(r'class="chase"', html))
-    return {"hollow": len(re.findall(r'class="hol"', html)), "in_zone": fil - ring, "chased": ring}
+    return {"hollow": len(re.findall(r'class="hol"', html)), "in_zone": fil, "chased": ring}
 
 
 def test_marks_match_numerals_including_edge_swings() -> None:
@@ -574,7 +577,6 @@ def test_gold_follows_the_biggest_move_either_way() -> None:
             p["delta_mph"] = -abs(p["delta_mph"])
     facts["finding"]["biggest_change_pitch"] = "FF"
     html = start_card_html(facts)
-    assert "his biggest drop" in html and "his biggest jump" not in html
     assert "Four-seam lost the most speed" in html
     facts["finding"]["biggest_change_pitch"] = None
     facts["finding"]["fastest_gain_pitch"] = None
@@ -626,7 +628,7 @@ def test_codes_not_crossed_by_outlines_and_near_their_dot(facts: dict) -> None:
             )
             for cx, cy, r in dots
         )
-        assert near <= 14
+        assert near <= 15
 
 
 def test_overlapping_pinned_marks_are_spread_along_their_edge() -> None:

@@ -40,7 +40,7 @@ LAYOUT = {
     "col_w": 200,
     "face": (438, 72, 96),
     "text_w": 368,
-    "row_h_max": 34,
+    "row_h_max": 44,
     "table_head": 14,
     "rows_top": 22,
     "bar_w": 154,
@@ -51,7 +51,9 @@ LAYOUT = {
 _GOLD_BAR = "#C99A2E"
 _MARK_INSET = 8.0
 _ZL_W = 130.0
-_R_HOLLOW, _R_FILLED, _R_RING = 4.3, 5.0, 7.5
+_R_HOLLOW, _R_FILLED = 4.3, 6.6
+_CODE_W = 8.0
+_BAR_COL_X = 236
 _HALO, _OWN_CLEAR = 2.0, 3.0
 _MAX_LABEL_GAP = 14.0
 _MIN_PIN_GAP = 16.0
@@ -183,10 +185,11 @@ def _code_labels(
     lo = {"middle": zx - _ZL_W / 2, "start": zx}.get(anchor, zx - _ZL_W)
     placed.append((lo, zy - 12, lo + _ZL_W, zy + 4))
     px0, py0, px1, py1 = plot
+    tick_top = py1 - 14
+    placed.append((px0, tick_top, px0 + 32, py1))
+    placed.append((px1 - 26, tick_top, px1, py1))
 
     def radius(m: dict[str, Any]) -> float:
-        if m["chase"]:
-            return _R_RING
         return _R_FILLED if m["whiff"] else _R_HOLLOW
 
     def gap(box: tuple[float, float, float, float], m: dict[str, Any]) -> float:
@@ -201,22 +204,18 @@ def _code_labels(
         for m in g:
             if m["code"] not in codes:
                 codes.append(m["code"])
-        text = "·".join(codes)
-        w = 7.2 * len(text)
+        base = "·".join(codes)
+        texts = [f"{base} chased", base] if all(m["chase"] for m in g) else [base]
         xs, ys = [m["cx"] for m in g], [m["cy"] for m in g]
-        d = 13.0 if any(m["chase"] for m in g) else 11.0
+        d = 13.0
         mx, my = sum(xs) / len(xs), sum(ys) / len(ys)
-        sides = [
-            (max(xs) + d, my + 4, "start", (max(xs) + d, my - 7, max(xs) + d + w, my + 4)),
-            (min(xs) - d, my + 4, "end", (min(xs) - d - w, my - 7, min(xs) - d, my + 4)),
-            (mx, min(ys) - d - 2, "middle",
-             (mx - w / 2, min(ys) - d - 12, mx + w / 2, min(ys) - d - 1)),
-            (mx, max(ys) + d + 12, "middle",
-             (mx - w / 2, max(ys) + d + 2, mx + w / 2, max(ys) + d + 13)),
-        ]  # fmt: skip
-        for tx, ty, anc, (x0, y0, x1, y1) in sides:
-            halo = (x0 - _HALO, y0 - _HALO, x1 + _HALO, y1 + _HALO)
-            ok = (
+
+        def fits(
+            halo: tuple[float, float, float, float],
+            box: tuple[float, float, float, float],
+            g: list[dict[str, Any]] = g,
+        ) -> bool:
+            return (
                 all(gap(halo, o) >= (_OWN_CLEAR if o in g else 0.0) for o in marks)
                 and all(
                     not (
@@ -232,13 +231,29 @@ def _code_labels(
                 and halo[1] >= py0 + 1
                 and halo[3] <= py1 - 1
                 and not any(_seg_hits(a, b, halo) for a, b in outlines)
-                and min(gap((x0, y0, x1, y1), o) for o in g) <= _MAX_LABEL_GAP
+                and min(gap(box, o) for o in g) <= _MAX_LABEL_GAP
             )
-            if not ok:
-                continue
-            placed.append(halo)
-            out.append({"x": round(tx, 1), "y": round(ty, 1), "anchor": anc, "code": text})
-            break
+
+        done = False
+        for text in texts:
+            w = _CODE_W * len(text)
+            sides = [
+                (max(xs) + d, my + 4, "start", (max(xs) + d, my - 7, max(xs) + d + w, my + 4)),
+                (min(xs) - d, my + 4, "end", (min(xs) - d - w, my - 7, min(xs) - d, my + 4)),
+                (mx, min(ys) - d - 2, "middle",
+                 (mx - w / 2, min(ys) - d - 12, mx + w / 2, min(ys) - d - 1)),
+                (mx, max(ys) + d + 12, "middle",
+                 (mx - w / 2, max(ys) + d + 2, mx + w / 2, max(ys) + d + 13)),
+            ]  # fmt: skip
+            for tx, ty, anc, box in sides:
+                halo = (box[0] - _HALO, box[1] - _HALO, box[2] + _HALO, box[3] + _HALO)
+                if fits(halo, box):
+                    placed.append(halo)
+                    out.append({"x": round(tx, 1), "y": round(ty, 1), "anchor": anc, "code": text})
+                    done = True
+                    break
+            if done:
+                break
     return out
 
 
@@ -402,7 +417,6 @@ def _view(facts: dict[str, Any]) -> dict[str, Any]:
     m = (hw - phw) * scale
     rule = (px(-phw), pz(zone["sz_top"]), px(phw), pz(zone["sz_bot"]))
     band = (px(-hw), pz(zone["sz_top"]) - m, px(hw), pz(zone["sz_bot"]) + m)
-    rings = [(m["cx"], m["cy"]) for m in marks if m["chase"]]
     zlabel = (round(ox + pw - 4, 1), oy + 14.0, "end")
     plate = _plate(px(0), band[3], phw, scale, oy + ph)
     ring = [(float(q.split(",")[0]), float(q.split(",")[1])) for q in plate.split()]
@@ -459,15 +473,9 @@ def _view(facts: dict[str, Any]) -> dict[str, Any]:
         bar_head = "Share of swings missed"
     status = "" if (has_gold or (any_delta and n_earlier)) else note
     gold_row = next((r for r in rows if r["bar"] and r["bar"]["gold"]), None)
-    gold_d = next(
-        (
-            p["delta_mph"]
-            for p in facts["pitches"]
-            if gold_row and p["pitch_type"] == gold_row["code"]
-        ),
-        0,
+    note_x = (
+        round(_BAR_COL_X + gold_row["bar"]["x"] + gold_row["bar"]["w"] / 2, 1) if gold_row else 0
     )
-    gold_word = "biggest jump" if gold_d > 0 else "biggest drop"
     pen = f"{len(facts['swings'])} swings, too few to read" if few else ""
     gold_note = _gold_note(facts) if gold_row else ""
     off_chart = sum(1 for x in marks if x["clamped"])
@@ -507,15 +515,13 @@ def _view(facts: dict[str, Any]) -> dict[str, Any]:
         "off_y": oy + 14,
         "off_chart": off_chart,
         "off_x": ox + 4,
-        "rings": rings,
         "has_gold": has_gold,
-        "gold_word": gold_word,
         "pen": pen,
         "gold_note": gold_note,
+        "note_x": note_x,
         "note_top": _note_top(row_h, n_rows),
-        "gold_color": _GOLD_BAR,
         "codes": _code_labels(marks, zlabel, outlines, (ox, oy, ox + pw, oy + ph)),
-        "z_ticks": [(pz(float(z)), str(z)) for z in (1, 2, 3, 4)],
+        "z_ticks": [(pz(float(z)), f"{z} ft") for z in (1, 2, 3, 4)],
     }
 
 
