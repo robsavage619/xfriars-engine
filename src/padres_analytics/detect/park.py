@@ -241,7 +241,9 @@ def player_park_factors(conn: duckdb.DuckDBPyConnection, season: int) -> dict[in
         season: Season to measure.
 
     Returns:
-        ``player_id -> ParkFactor``. Empty when factors or the team mapping are
+        ``player_id -> ParkFactor``; a player with rows for more than one club in the
+        season is left out (no single home park), so the caller counts him as unmapped.
+        Empty when factors or the team mapping are
         unavailable; a caller seeing empty must not adjust at all rather than
         adjust some players and not others.
     """
@@ -250,8 +252,9 @@ def player_park_factors(conn: duckdb.DuckDBPyConnection, season: int) -> dict[in
         return {}
     try:
         rows = conn.execute(
-            "SELECT player_id, team_id FROM player_season_batting "
-            "WHERE season = ? AND team_id IS NOT NULL",
+            "SELECT player_id, MIN(team_id), COUNT(DISTINCT team_id) "
+            "FROM player_season_batting WHERE season = ? AND team_id IS NOT NULL "
+            "GROUP BY player_id",
             [season],
         ).fetchall()
     except Exception as exc:
@@ -259,11 +262,20 @@ def player_park_factors(conn: duckdb.DuckDBPyConnection, season: int) -> dict[in
         return {}
 
     out: dict[int, ParkFactor] = {}
-    for player_id, team_id in rows:
+    traded = 0
+    for player_id, team_id, clubs in rows:
+        if clubs > 1:  # no single home park; leaving him raw is counted by the caller
+            traded += 1
+            continue
         pf = factors.get(int(team_id))
         if pf is not None:
             out[int(player_id)] = pf
-    logger.info("park: mapped %d player(s) to a home park for %d", len(out), season)
+    logger.info(
+        "park: mapped %d player(s) to a home park for %d; %d traded player(s) left unmapped",
+        len(out),
+        season,
+        traded,
+    )
     return out
 
 

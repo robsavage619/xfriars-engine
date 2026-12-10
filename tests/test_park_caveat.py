@@ -378,3 +378,24 @@ def test_pitcher_luck_discloses_park_share_without_moving_the_headline_number(
 
     assert adjusted.effect == baseline.effect
     assert any(c.startswith("of that,") for c in adjusted.caveats)
+
+
+def test_a_traded_player_is_left_unmapped_not_given_an_arbitrary_park(
+    padres_db: duckdb.DuckDBPyConnection,
+) -> None:
+    _games(padres_db, _PADRES, home_runs=7, road_runs=10)
+    _games(padres_db, _COORS_TEAM, home_runs=13, road_runs=9)
+    padres_db.execute(
+        "CREATE TABLE IF NOT EXISTS player_season_batting (player_id INTEGER, "
+        "season INTEGER, team_id INTEGER)"
+    )
+    for pid, team in ((1, _PADRES), (3, _PADRES), (3, _COORS_TEAM)):
+        padres_db.execute(
+            "INSERT INTO player_season_batting (player_id, season, team_id) VALUES (?, 2026, ?)",
+            [pid, team],
+        )
+
+    by_player = player_park_factors(padres_db, 2026)
+    _, unmapped = neutralize_leaderboard([(1, "Padre", 0.3), (3, "Traded", 0.3)], by_player)
+
+    assert set(by_player) == {1} and unmapped == 1
