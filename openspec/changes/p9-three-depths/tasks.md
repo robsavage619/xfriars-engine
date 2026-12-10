@@ -8,7 +8,7 @@
 ## 2. 9b Three depths
 
 - [x] 2.1 Add verdict, gloss and proof to the exporter's record (`export.build_depths`, gated by the digit audit)
-- [x] 2.2 Render the three stacked on the story page (xfriars repo 405dfe9; the chase exporter on branch claude/wizardly-mclean-5e8b54 must emit `depths`)
+- [x] 2.2 Render the three stacked on the story page (xfriars repo 405dfe9; the chase exporter now on main emits `depths`, fda9c97, and the site data is regenerated from it)
 
 ## 3. 9c Cutting room
 
