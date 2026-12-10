@@ -167,7 +167,7 @@ def compose(story: ChaseStory) -> str:
             f'font-size="14" fill="{INK}">{v}</text>'
         )
     p.append(
-        f'<text x="{_AX0}" y="{axis_y + 42}" font-size="13" fill="{TEXT_MUTED}">'
+        f'<text x="{_ML}" y="{axis_y + 42}" font-size="13" fill="{TEXT_MUTED}">'
         f"Each dot is one week: the percent of pitches outside the zone swung at.</text>"
     )
     rows = ((axis_y + 64, "BEFORE", first), (axis_y + 84, f"{start.upper()} ON", second))
@@ -204,17 +204,17 @@ def compose(story: ChaseStory) -> str:
             f'<text x="{rx}" y="{y + 24}" font-size="14" font-weight="500" fill="{BROWN}">'
             f"swung at {tot.swings:,} of {tot.outside:,}</text>"
         )
-    for k, line in enumerate((support, f"({zed})")):
-        p.append(
-            f'<text x="{rx}" y="{476 + k * 24}" font-size="17" font-weight="600" '
-            f'fill="{BROWN}">{_esc(line)}</text>'
-        )
+    p.append(
+        f'<text x="{rx}" y="476" font-size="17" font-weight="600" fill="{BROWN}">'
+        f"{_esc(support)}</text>"
+    )
     p.append(
         f'<text x="{_ML}" y="562" font-size="16" fill="{INK}" opacity="0.8">'
         f"{_esc(story.gloss)}</text>"
         f'<line x1="{_ML}" y1="580" x2="{W - _ML}" y2="580" stroke="rgba(28,23,20,.18)"/>'
         f'<text x="{_ML}" y="606" font-size="13" letter-spacing="0.8" fill="{TEXT_MUTED}">'
-        f"SOURCE: {_esc(story.window.source.upper())} · THROUGH {_esc(through.upper())}</text>"
+        f"SOURCE: {_esc(story.window.source.upper())} · THROUGH {_esc(through.upper())}"
+        f" · {zed}</text>"
         f'<text x="{W - _ML}" y="606" text-anchor="end" font-size="14" fill="{TEXT_MUTED}">'
         f'<tspan fill="{BROWN}" font-weight="700">@xFriars</tspan>'
         " · SD BASEBALL INTELLIGENCE</text>"
