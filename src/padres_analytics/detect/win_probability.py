@@ -62,7 +62,7 @@ def win_probability_facts(conn: duckdb.DuckDBPyConnection, game_pk: int) -> dict
         "lev_text": [f"{v:.2f}" if v is not None else "" for v in lev],
         "events": [r[3] for r in rows],
         "first": wp[0],
-        "bottom9_start": wp[cut],
+        "last_half_start": wp[cut - 1],
         "end": wp[-1],
         "final_swing": abs(delta[-1]),
         "final_event": last[3].lower(),
@@ -74,6 +74,5 @@ def win_probability_facts(conn: duckdb.DuckDBPyConnection, game_pk: int) -> dict
         "lead_score": f"{lead_pad}-{lead_opp}",
         "final_score": f"{max(pad, opp)}-{min(pad, opp)}",
         "result": "lost" if pad < opp else "won",
-        "prev_wp": wp[cut - 1],
         "before_final": wp[-2],
     }

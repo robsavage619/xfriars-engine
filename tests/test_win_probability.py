@@ -84,12 +84,13 @@ def test_facts_read_the_padres_side_from_stored_rows(monkeypatch) -> None:
 
     f = win_probability_facts(conn, 849825)
 
-    assert (f["bottom9_start"], f["before_final"], f["end"], f["final_swing"]) == (
-        88.5,
+    assert (f["last_half_start"], f["before_final"], f["end"], f["final_swing"]) == (
+        79.6,
         71.8,
         0.0,
         71.8,
     )
+    assert f["wp"][f["cut"]] == 88.5 and (f["last_inning"], f["last_half"]) == (9, "bottom")
     assert (f["lead_score"], f["final_score"], f["result"]) == ("3-2", "4-3", "lost")
     assert {v["points"] for v in f["earlier"].values()} == {16.3, 11.0}
     assert f["lev"][0] is None and f["lev"][-1] == 9.99
