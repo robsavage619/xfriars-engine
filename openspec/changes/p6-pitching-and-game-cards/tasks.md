@@ -10,7 +10,7 @@
 
 - [x] 2.1 Designer CONCEPT
 - [x] 2.2 Build the card in the designer's form 2 (per-swing zone, per-pitch speed against earlier starts) (on `docs/CARD_SPATIAL_SPEC.md`: fixed 248 px plot, fixed bands)
-- [ ] 2.3 READBACK and REVIEW
+- [x] 2.3 READBACK and REVIEW
 - [x] 2.4 Test: renders for any 2026 start and passes the digit audit (`tests/test_start_card_sweep.py`: 162 starts audited, marks checked against numerals; 24 rendered for real on 2026-12-09)
 - [x] 2.5 Start-card finding headline from facts (all_faster rule in the facts builder)
 
@@ -19,7 +19,7 @@
 - [x] 3.1 Define the turning point rule (see `turning-point.md`)
 - [ ] 3.2 Designer CONCEPT
 - [x] 3.3 Build the card (fixed bands, one ball per run, gold decision plate chosen by Rob 2026-12-09)
-- [ ] 3.4 READBACK and REVIEW
+- [x] 3.4 READBACK and REVIEW
 - [ ] 3.5 Replay the 2026 schedule: 162 cards, none skipped silently
 
 ## 4. 6d Automation
