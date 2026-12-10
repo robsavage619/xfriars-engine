@@ -1346,3 +1346,71 @@ button:disabled {
   opacity: 0.45;
   cursor: not-allowed;
 }
+
+/* ── Post numbers form ──────────────────────────────────────────────────────── */
+.metrics-list {
+  list-style: none;
+  border-top: 1px solid var(--hairline);
+}
+
+.metrics-item {
+  border-bottom: 1px solid var(--hairline);
+}
+
+.metrics-head {
+  width: 100%;
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  padding: 10px 0;
+  background: none;
+  border: none;
+  cursor: pointer;
+  font: inherit;
+  font-size: 15px;
+  color: var(--ink);
+  text-align: left;
+}
+
+.metrics-sub {
+  color: var(--muted);
+  font-size: 13px;
+  flex: 1;
+}
+
+.metrics-body {
+  padding: 4px 0 14px;
+}
+
+.metrics-nums {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+  gap: 10px;
+  margin: 10px 0 12px;
+}
+
+.metrics-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink-soft);
+}
+
+.metrics-field input {
+  font: inherit;
+  font-size: 15px;
+  font-weight: 400;
+  color: var(--ink);
+  background: var(--paper);
+  border: 1px solid var(--hairline-strong);
+  border-radius: var(--radius);
+  padding: 7px 9px;
+}
+
+.metrics-error {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--hot);
+}

@@ -205,6 +205,38 @@ def daily_worker(season: int) -> Worker:
     return worker
 
 
+def events_worker(season: int) -> Worker:
+    """Build the event-ingest worker. Mirrors ``pad ingest all-events``.
+
+    One step per group (batted balls, pitches). A player with no rows is named in
+    the step detail; a group that wrote nothing at all is a failed step, so a
+    silent empty pull cannot read as a success.
+    """
+
+    def worker(reporter: JobReporter) -> None:
+        from padres_analytics.ingest.statcast_events import ingest_roster_events
+        from padres_analytics.storage.db import connect
+        from padres_analytics.storage.schemas import initialize
+
+        with connect() as conn:
+            initialize(conn)
+            summary = ingest_roster_events(conn, season)
+
+        total_rows = 0
+        for group, results in summary.items():
+            total = sum(results.values())
+            total_rows += total
+            empty = [name for name, n in results.items() if n == 0]
+            detail = f"{total} rows across {len(results)} players"
+            if empty:
+                detail += f"; no data for {', '.join(empty)}"
+            step = reporter.start_step(group)
+            reporter.finish_step(step, ok=total > 0, detail=detail)
+        reporter.summarize(f"{total_rows} rows written")
+
+    return worker
+
+
 def sync_worker(season: int) -> Worker:
     """Build the data-refresh worker. Mirrors ``pad sync``."""
 

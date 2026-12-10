@@ -39,7 +39,8 @@ function _post<T>(path: string, body?: unknown): Promise<T> {
 
 export const api = {
   // ── Board ──────────────────────────────────────────────────────────────────
-  board: (): Promise<Board> => fetch(`${BASE}/board`).then((r) => _json<Board>(r)),
+  board: (): Promise<Board> =>
+    fetch(`${BASE}/board`).then((r) => _json<Board>(r)),
 
   // created_at busts the cache: a re-render reuses the URL with new pixels.
   cardImageUrl: (id: string, version?: string): string =>
@@ -52,9 +53,11 @@ export const api = {
     _post(`/board/leads/${id}/status`, { status }),
 
   // ── Desk context ───────────────────────────────────────────────────────────
-  stats: (): Promise<Stats> => fetch(`${BASE}/stats`).then((r) => _json<Stats>(r)),
+  stats: (): Promise<Stats> =>
+    fetch(`${BASE}/stats`).then((r) => _json<Stats>(r)),
 
-  runs: (): Promise<RunHealth[]> => fetch(`${BASE}/runs`).then((r) => _json<RunHealth[]>(r)),
+  runs: (): Promise<RunHealth[]> =>
+    fetch(`${BASE}/runs`).then((r) => _json<RunHealth[]>(r)),
 
   coverage: (): Promise<CoverageReport[]> =>
     fetch(`${BASE}/coverage`).then((r) => _json<CoverageReport[]>(r)),
@@ -67,9 +70,12 @@ export const api = {
 
   // ── Triage ─────────────────────────────────────────────────────────────────
   candidates: (status = "new"): Promise<Candidate[]> =>
-    fetch(`${BASE}/candidates?status=${status}`).then((r) => _json<Candidate[]>(r)),
+    fetch(`${BASE}/candidates?status=${status}`).then((r) =>
+      _json<Candidate[]>(r),
+    ),
 
-  queue: (): Promise<Queue> => fetch(`${BASE}/queue`).then((r) => _json<Queue>(r)),
+  queue: (): Promise<Queue> =>
+    fetch(`${BASE}/queue`).then((r) => _json<Queue>(r)),
 
   rejectReasons: (): Promise<string[]> =>
     fetch(`${BASE}/reject-reasons`).then((r) => _json<string[]>(r)),
@@ -94,7 +100,8 @@ export const api = {
       body: JSON.stringify({ text }),
     }).then((r) => _json(r)),
 
-  approveDraft: (id: string): Promise<unknown> => _post(`/drafts/${id}/approve`),
+  approveDraft: (id: string): Promise<unknown> =>
+    _post(`/drafts/${id}/approve`),
   rejectDraft: (id: string, reason?: string): Promise<unknown> =>
     _post(`/drafts/${id}/reject`, { reason }),
 
@@ -111,14 +118,24 @@ export const api = {
   hypothesisPrompt: (): Promise<Prompt> =>
     fetch(`${BASE}/prompts/hypothesis`).then((r) => _json<Prompt>(r)),
 
-  landResult: (text: string): Promise<GateOutcome> => _post("/results", { text }),
+  landResult: (text: string): Promise<GateOutcome> =>
+    _post("/results", { text }),
 
   // ── Jobs ───────────────────────────────────────────────────────────────────
-  startJob: (job: "sync" | "discover"): Promise<{ started: boolean; blocked_by?: string }> =>
+  startJob: (
+    job: "sync" | "discover" | "events",
+  ): Promise<{ started: boolean; blocked_by?: string }> =>
     _post(`/actions/${job}`),
 
-  jobStatus: (job: "sync" | "discover"): Promise<JobState> =>
+  jobStatus: (job: "sync" | "discover" | "events"): Promise<JobState> =>
     fetch(`${BASE}/actions/${job}`).then((r) => _json<JobState>(r)),
 
-  runScout: (): Promise<{ written: number; leads: BoardLead[] }> => _post("/actions/scout"),
+  recordMetrics: (
+    cardId: string,
+    body: Record<string, string | number>,
+  ): Promise<{ recorded: boolean; tweet_id: string; angle_key: string }> =>
+    _post(`/board/cards/${cardId}/metrics`, body),
+
+  runScout: (): Promise<{ written: number; leads: BoardLead[] }> =>
+    _post("/actions/scout"),
 };

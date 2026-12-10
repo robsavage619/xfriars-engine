@@ -1,6 +1,7 @@
 import useSWR from "swr";
 import { api } from "../api.ts";
 import { BoardCardTile } from "../components/BoardCardTile.tsx";
+import { MetricsForm } from "../components/MetricsForm.tsx";
 import { CopyButton, Empty, Fetch, Lane } from "../components/common.tsx";
 import type { Board, Draft, PostedItem, Predictions } from "../types.ts";
 
@@ -24,14 +25,17 @@ function ApprovedRow({ draft }: { draft: Draft }) {
 
 function Scorecard({ data }: { data: Predictions }) {
   const s = data.scorecard as Record<string, number | string | null>;
-  const cells = ["correct", "incorrect", "open", "accuracy"].filter((k) => k in s);
+  const cells = ["correct", "incorrect", "open", "accuracy"].filter(
+    (k) => k in s,
+  );
 
   // Nothing graded yet reads as an em dash, not "null" — an empty scorecard is
   // a real state (no calls have come due), not a missing value.
   const show = (k: string): string => {
     const v = s[k];
     if (v === null || v === undefined) return "—";
-    if (k === "accuracy") return typeof v === "number" ? `${Math.round(v * 100)}%` : "—";
+    if (k === "accuracy")
+      return typeof v === "number" ? `${Math.round(v * 100)}%` : "—";
     return String(v);
   };
 
@@ -48,7 +52,10 @@ function Scorecard({ data }: { data: Predictions }) {
       {data.recent.length > 0 && (
         <ul className="prediction-list">
           {data.recent.slice(0, 15).map((p) => (
-            <li key={p.prediction_id} className={`pred pred--${p.outcome ?? "open"}`}>
+            <li
+              key={p.prediction_id}
+              className={`pred pred--${p.outcome ?? "open"}`}
+            >
               <span className="pred-outcome">{p.outcome ?? "open"}</span>
               <span className="pred-claim">{p.claim}</span>
               <span className="pred-when">{p.resolves_by ?? ""}</span>
@@ -74,7 +81,9 @@ function PostedRow({ item }: { item: PostedItem }) {
       <div className="finding-top">
         <span className="finding-kind">{item.detector ?? "posted"}</span>
         <span className="finding-subject">{item.subject ?? ""}</span>
-        <span className="finding-score">{item.posted_at?.slice(0, 10) ?? ""}</span>
+        <span className="finding-score">
+          {item.posted_at?.slice(0, 10) ?? ""}
+        </span>
       </div>
       <p className="finding-headline">{item.text}</p>
       {known.length > 0 ? (
@@ -116,14 +125,36 @@ export function Shipped() {
           {() => (
             <div className="card-grid">
               {queued.map((c) => (
-                <BoardCardTile key={c.card_id} card={c} onChanged={() => void board.mutate()} />
+                <BoardCardTile
+                  key={c.card_id}
+                  card={c}
+                  onChanged={() => void board.mutate()}
+                />
               ))}
             </div>
           )}
         </Fetch>
       </Lane>
 
-      <Lane title="Ready to post" note="Posting runs from the terminal — copy the command">
+      <Lane
+        title="How a post did"
+        note="Copy the numbers off X once it has had a day. Ranking learns from them"
+      >
+        {queued.length === 0 ? (
+          <Empty>No queued card to record numbers for.</Empty>
+        ) : (
+          <ul className="metrics-list">
+            {queued.map((c) => (
+              <MetricsForm key={c.card_id} card={c} />
+            ))}
+          </ul>
+        )}
+      </Lane>
+
+      <Lane
+        title="Ready to post"
+        note="Posting runs from the terminal — copy the command"
+      >
         <Fetch
           data={approved.data}
           error={approved.error}
@@ -140,7 +171,10 @@ export function Shipped() {
         </Fetch>
       </Lane>
 
-      <Lane title="Scorecard" note="The account's batting average on its own calls">
+      <Lane
+        title="Scorecard"
+        note="The account's batting average on its own calls"
+      >
         <Fetch data={predictions.data} error={predictions.error}>
           {(d) => <Scorecard data={d} />}
         </Fetch>

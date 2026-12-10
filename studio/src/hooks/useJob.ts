@@ -8,7 +8,7 @@ import type { JobState } from "../types.ts";
  * Polls only while the job is running, and loads the last run on mount so a
  * page opened the morning after still shows what the overnight run found.
  */
-export function useJob(job: "sync" | "discover", onFinished?: () => void) {
+export function useJob(job: "sync" | "discover" | "events", onFinished?: () => void) {
   const [state, setState] = useState<JobState | null>(null);
   const [error, setError] = useState<string | null>(null);
   const timer = useRef<number | null>(null);

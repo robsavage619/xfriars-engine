@@ -79,8 +79,7 @@ const RUN_VERDICT: Record<string, string> = {
 };
 
 function runDetail(r: RunHealth): string {
-  if (!r.finished_at)
-    return "No run on record on this machine.";
+  if (!r.finished_at) return "No run on record on this machine.";
   const when = `Last finished ${r.finished_at.slice(0, 16).replace("T", " ")} UTC.`;
   return r.summary ? `${when} ${r.summary}.` : when;
 }
@@ -161,6 +160,7 @@ export function Desk({ onNavigate }: { onNavigate: (tab: string) => void }) {
 
   const discover = useJob("discover", refreshAll);
   const sync = useJob("sync", refreshAll);
+  const events = useJob("events", refreshAll);
 
   const live = (board.data?.cards ?? []).filter(
     (c) => c.kind === "live_moment" && c.status !== "dismissed",
@@ -212,6 +212,15 @@ export function Desk({ onNavigate }: { onNavigate: (tab: string) => void }) {
               </button>
               <button
                 className="btn btn-ghost"
+                onClick={events.start}
+                disabled={events.running}
+              >
+                {events.running
+                  ? "Pulling pitches…"
+                  : "Pull pitch and batted-ball data"}
+              </button>
+              <button
+                className="btn btn-ghost"
                 onClick={async () => {
                   setScoutMsg("Scouting…");
                   const r = await api.runScout();
@@ -227,6 +236,13 @@ export function Desk({ onNavigate }: { onNavigate: (tab: string) => void }) {
               <div className="empty empty--error">{sync.error}</div>
             )}
             <JobProgress state={sync.state} label="sync" />
+            {events.error && (
+              <div className="empty empty--error">{events.error}</div>
+            )}
+            <JobProgress
+              state={events.state}
+              label="pitch and batted-ball pull"
+            />
           </div>
         )}
 

@@ -8,8 +8,8 @@
 
 ## 2. Studio
 
-- [ ] 2.1 Event ingest action
-- [ ] 2.2 Post metrics form
+- [x] 2.1 Event ingest action (POST/GET /api/actions/events, under More on the Desk)
+- [x] 2.2 Post metrics form (POST /api/board/cards/{id}/metrics, "How a post did" on Shipped)
 - [ ] 2.3 Posting action, if phase 3 decides to build it
 
 ## 3. Docs

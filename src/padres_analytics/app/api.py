@@ -18,7 +18,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from padres_analytics.app import chains, jobs, prompts, results
 from padres_analytics.app import queue as lead_queue
@@ -1085,6 +1085,64 @@ def action_daily(season: int = 0) -> dict[str, Any]:
 def action_daily_status() -> dict[str, Any]:
     """Current/last daily-run status."""
     return _job_status("daily")
+
+
+@app.post("/api/actions/events")
+def action_events(season: int = 0) -> dict[str, Any]:
+    """Start the roster-wide event ingest (batted balls and pitches)."""
+    return _start_job("events", chains.events_worker, season)
+
+
+@app.get("/api/actions/events")
+def action_events_status() -> dict[str, Any]:
+    """Current/last event-ingest status."""
+    return _job_status("events")
+
+
+class PostMetrics(BaseModel):
+    """What X shows for one posted card. The tweet may be a pasted link or a bare id."""
+
+    tweet: str
+    impressions: int = Field(0, ge=0)
+    likes: int = Field(0, ge=0)
+    reposts: int = Field(0, ge=0)
+    replies: int = Field(0, ge=0)
+    bookmarks: int = Field(0, ge=0)
+    follows: int = Field(0, ge=0)
+
+
+@app.post("/api/board/cards/{card_id}/metrics")
+def record_card_metrics(card_id: str, body: PostMetrics) -> dict[str, Any]:
+    """Record a post's numbers against the card's angle, so ranking can learn from them."""
+    import re
+
+    from padres_analytics.engagement import record_metrics
+
+    match = re.search(r"(\d{6,})", body.tweet)
+    if not match:
+        raise HTTPException(status_code=422, detail="Paste the post's link or its numeric id.")
+    conn = _rw()
+    try:
+        row = conn.execute(
+            "SELECT angle_key, subject FROM board_cards WHERE card_id = ?", [card_id]
+        ).fetchone()
+        if row is None:
+            raise HTTPException(status_code=404, detail="No such card.")
+        record_metrics(
+            conn,
+            match.group(1),
+            angle_key=row[0] or "",
+            subject=row[1] or "",
+            impressions=body.impressions,
+            likes=body.likes,
+            reposts=body.reposts,
+            replies=body.replies,
+            bookmarks=body.bookmarks,
+            follows=body.follows,
+        )
+    finally:
+        conn.close()
+    return {"recorded": True, "tweet_id": match.group(1), "angle_key": row[0] or ""}
 
 
 @app.get("/api/runs")

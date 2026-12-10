@@ -254,3 +254,60 @@ def test_run_health_flags_a_missed_night(db: Path) -> None:
         )
     assert {r["status"] for r in jobs.run_health(conn)} == {"STALE"}
     conn.close()
+
+
+def test_events_job_fails_a_group_that_wrote_nothing(
+    db: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        "padres_analytics.ingest.statcast_events.ingest_roster_events",
+        lambda conn, season: {"batted_balls": {"A": 5, "B": 0}, "pitches": {"A": 0}},
+    )
+    client = TestClient(api.app)
+    assert client.post("/api/actions/events?season=2026").json()["started"] is True
+    _wait_for_idle()
+
+    body = client.get("/api/actions/events").json()
+    by_name = {s["name"]: s for s in body["steps"]}
+    assert by_name["batted_balls"]["ok"] is True
+    assert "no data for B" in by_name["batted_balls"]["detail"]
+    assert by_name["pitches"]["ok"] is False
+    assert body["ok"] is False
+
+
+def test_metrics_form_lands_a_row_tagged_by_the_cards_angle(db: Path) -> None:
+    conn = duckdb.connect(str(db))
+    conn.execute(
+        "INSERT INTO board_cards (card_id, kind, angle_key, subject, image_path, status) "
+        "VALUES ('c1', 'season_story', 'pitcher_luck', 'Joe Musgrove', 'x.png', 'queued')"
+    )
+    conn.close()
+    client = TestClient(api.app)
+
+    ok = client.post(
+        "/api/board/cards/c1/metrics",
+        json={"tweet": "https://x.com/xFriars/status/1866000000000000000", "likes": 12},
+    )
+    assert ok.json() == {
+        "recorded": True,
+        "tweet_id": "1866000000000000000",
+        "angle_key": "pitcher_luck",
+    }
+    conn = duckdb.connect(str(db))
+    row = conn.execute(
+        "SELECT posted_tweet_id, likes, angle_key, subject FROM post_metrics"
+    ).fetchone()
+    conn.close()
+    assert row == ("1866000000000000000", 12, "pitcher_luck", "Joe Musgrove")
+
+    assert client.post("/api/board/cards/c1/metrics", json={"tweet": "nope"}).status_code == 422
+    assert (
+        client.post("/api/board/cards/zz/metrics", json={"tweet": "1866000000000"}).status_code
+        == 404
+    )
+    assert (
+        client.post(
+            "/api/board/cards/c1/metrics", json={"tweet": "1866000000000", "likes": -1}
+        ).status_code
+        == 422
+    )
