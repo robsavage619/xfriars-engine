@@ -77,7 +77,7 @@ function Freshness({ reports, runs }: { reports: CoverageReport[]; runs: RunHeal
               <span className="fresh-domain">{r.job} run</span>
               <span className="fresh-status">{r.status}</span>
               <span className="fresh-detail">
-                {r.finished_at ? `finished ${r.finished_at}` : "no run on record"}
+                {r.finished_at ? `last finished ${r.finished_at.slice(0, 16).replace("T", " ")} UTC` : "has never run"}
                 {r.summary ? ` · ${r.summary}` : ""}
               </span>
             </li>
