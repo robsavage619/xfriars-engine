@@ -12,7 +12,7 @@ import duckdb
 
 logger = logging.getLogger(__name__)
 
-SCHEMA_VERSION = 20
+SCHEMA_VERSION = 21
 
 DDL_STATEMENTS: tuple[str, ...] = (
     """
@@ -460,7 +460,8 @@ DDL_STATEMENTS: tuple[str, ...] = (
         image_path   VARCHAR NOT NULL,
         caption      VARCHAR,
         status       VARCHAR DEFAULT 'new',
-        created_at   TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        created_at   TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        facts_hash   VARCHAR
     )
     """,
     """
@@ -621,6 +622,7 @@ COLUMN_MIGRATIONS: tuple[tuple[str, str], ...] = (
     ("statcast_batter_exitvelo_barrels", "hard_hit_percent DOUBLE"),
     ("stat_candidates", "reject_reason VARCHAR"),
     ("tweet_drafts", "reject_reason VARCHAR"),
+    ("board_cards", "facts_hash VARCHAR"),
 )
 
 

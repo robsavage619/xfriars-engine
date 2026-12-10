@@ -7,6 +7,7 @@ All paths returned are absolute and suitable for file:// loading at render time.
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import logging
 import urllib.request
@@ -120,6 +121,28 @@ def team_logo_path(bref_code: str) -> Path | None:
             return None
 
     return dest
+
+
+def team_logo_uri(mlbam_id: int) -> str | None:
+    """Return a team logo as an inline SVG data URI by MLBAM team id, or None.
+
+    Args:
+        mlbam_id: MLBAM team id (the Padres are 135).
+
+    Returns:
+        A `data:image/svg+xml;base64,...` URI, or None when the likeness flag is set
+        or the logo is neither cached nor downloadable.
+    """
+    if likeness_off():
+        return None
+    dest = _LOGOS_DIR / f"{mlbam_id}.svg"
+    if not dest.exists():
+        try:
+            _fetch(_LOGO_URL.format(mlbam_id=mlbam_id), dest)
+        except OSError as exc:
+            logger.warning("Failed to download logo for team %d: %s", mlbam_id, exc)
+            return None
+    return "data:image/svg+xml;base64," + base64.b64encode(dest.read_bytes()).decode()
 
 
 def player_photo_path(mlb_id: int) -> Path | None:

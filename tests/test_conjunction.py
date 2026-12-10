@@ -340,3 +340,8 @@ def test_scope_first_since_respects_lower_is_better() -> None:
         "base",
     )
     assert (result.tier, result.prior_year) == ("first_since", 2017)
+
+
+def test_scope_upgrade_matches_whole_words_only() -> None:
+    assert check_scope_upgrade("this season", "every swing, never a walk") == []
+    assert check_scope_upgrade("this season", "best ever") != []

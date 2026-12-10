@@ -59,17 +59,26 @@ def parse_pitching_lines(box: dict[str, Any], team_id: int) -> list[tuple[int, d
     return []
 
 
-def opposing_pitcher_names(box: dict[str, Any], team_id: int) -> dict[int, str]:
-    """Return ``{pitcher_id: fullName}`` for the pitchers the other team used."""
+def opposing_pitcher_names(box: dict[str, Any], team_id: int) -> dict[int, dict[str, Any]]:
+    """Return ``{pitcher_id: {name, order, started}}`` for the pitchers the other team used.
+
+    ``order`` is the 0-based index in the boxscore pitchers list; ``started`` is
+    ``gamesStarted == 1``, falling back to ``order == 0`` when the field is absent.
+    """
     for side in ("home", "away"):
         team = box["teams"][side]
         if team["team"]["id"] == team_id:
             continue
-        return {
-            int(pid): team["players"][f"ID{pid}"]["person"]["fullName"]
-            for pid in team["pitchers"]
-            if team["players"].get(f"ID{pid}", {}).get("person", {}).get("fullName")
-        }
+        out: dict[int, dict[str, Any]] = {}
+        for order, pid in enumerate(team["pitchers"]):
+            player = team["players"].get(f"ID{pid}", {})
+            name = player.get("person", {}).get("fullName")
+            if not name:
+                continue
+            gs = (player.get("stats", {}).get("pitching") or {}).get("gamesStarted")
+            started = order == 0 if gs is None else int(gs) == 1
+            out[int(pid)] = {"name": name, "order": order, "started": started}
+        return out
     return {}
 
 
@@ -123,14 +132,14 @@ def ingest_pitching_lines(
                 opp_id = next(
                     t["team"]["id"] for t in box["teams"].values() if t["team"]["id"] != team_id
                 )
-                for pid, name in names.items():
+                for pid, info in names.items():
                     conn.execute(
                         "INSERT INTO player_game_logs "
                         "(game_pk, player_id, team_id, game_date, group_type, stats_json) "
                         "VALUES (?, ?, ?, ?, ?, ?) "
                         "ON CONFLICT (game_pk, player_id, group_type) DO UPDATE SET "
                         "stats_json = EXCLUDED.stats_json, ingested_at = now()",
-                        [game_pk, pid, opp_id, game_date, NAME_GROUP, json.dumps({"name": name})],
+                        [game_pk, pid, opp_id, game_date, NAME_GROUP, json.dumps(info)],
                     )
                 rows += len(lines)
         run["rows_written"] = rows

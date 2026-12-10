@@ -377,7 +377,7 @@ def check_scope_upgrade(framing: str, caption: str) -> list[str]:
         if not any(m in framing_lower for m in scope_markers):
             continue
         for phrase in forbidden_phrases:
-            if phrase in caption_lower:
+            if re.search(rf"\b{re.escape(phrase)}\b", caption_lower):
                 marker_hit = next(m for m in scope_markers if m in framing_lower)
                 violations.append(
                     f"Scope upgrade: caption uses '{phrase}' but framing scope is '{marker_hit}'"

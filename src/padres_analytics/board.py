@@ -9,6 +9,7 @@ the frontend. This is the surface where the generated images show up.
 from __future__ import annotations
 
 import hashlib
+import json
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
@@ -73,6 +74,77 @@ def add_card(
         ],
     )
     return cid
+
+
+def facts_card_id(kind: str, game_pk: int, pitcher_id: int | None) -> str:
+    """The stable id of a facts card: one per kind, game and pitcher."""
+    return _id(kind, str(game_pk), "" if pitcher_id is None else str(pitcher_id))
+
+
+def add_facts_card(
+    conn: duckdb.DuckDBPyConnection,
+    kind: str,
+    game_pk: int,
+    pitcher_id: int | None,
+    facts: dict[str, Any],
+    png_path: str,
+    caption: str,
+    *,
+    subject: str | None = None,
+    title: str | None = None,
+    headline: str | None = None,
+    source: str | None = None,
+) -> str | None:
+    """Queue a card built from a facts dict, once per kind, game and pitcher.
+
+    Unlike :func:`add_card` this never deletes: a re-run leaves an existing card,
+    and the status a human gave it, alone. ``facts_hash`` records the facts the
+    card was drawn from, so a later change to them can be detected.
+
+    Args:
+        conn: Write connection to padres.db.
+        kind: Card kind, e.g. ``"game_card"`` or ``"start_card"``.
+        game_pk: MLB game id.
+        pitcher_id: MLB pitcher id, or None for a per-game card.
+        facts: The facts dict the card was rendered from.
+        png_path: Path to the rendered PNG.
+        caption: The audited post text; every card ships with one.
+        subject: Who or what the card is about, for the Board.
+        title: Board title.
+        headline: Board headline.
+        source: Where the card's numbers come from.
+
+    Returns:
+        The card id when inserted, None when the card was already on the Board.
+
+    Raises:
+        ValueError: If ``caption`` is empty.
+    """
+    if not caption.strip():
+        raise ValueError(f"{kind} for game {game_pk} has no caption")
+    cid = facts_card_id(kind, game_pk, pitcher_id)
+    digest = hashlib.sha256(json.dumps(facts, sort_keys=True, default=str).encode()).hexdigest()
+    row = conn.execute(
+        "INSERT INTO board_cards (card_id, kind, angle_key, subject, title, headline, "
+        "reconciled, source, image_path, caption, status, created_at, facts_hash) "
+        "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING RETURNING card_id",
+        [
+            cid,
+            kind,
+            kind,
+            subject,
+            title,
+            headline,
+            False,
+            source,
+            png_path,
+            caption,
+            "new",
+            datetime.now(UTC),
+            digest,
+        ],
+    ).fetchone()
+    return row[0] if row else None
 
 
 def add_leads(conn: duckdb.DuckDBPyConnection, leads: list[Lead], *, lane: str = "scout") -> int:

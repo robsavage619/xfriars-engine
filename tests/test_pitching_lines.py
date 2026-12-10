@@ -95,19 +95,36 @@ def test_rerun_upserts_instead_of_duplicating(monkeypatch) -> None:
 
 def test_opposing_pitcher_names_stored_apart_from_pitching_lines(monkeypatch) -> None:
     box = _box()
-    box["teams"]["home"]["players"]["ID1"]["person"] = {"id": 1, "fullName": "Opp Starter"}
+    home = box["teams"]["home"]
+    home["players"]["ID1"]["person"] = {"id": 1, "fullName": "Opp Starter"}
+    for pid, name in ((2, "Opp Mid"), (3, "Opp Late")):
+        home["pitchers"].append(pid)
+        home["players"][f"ID{pid}"] = {
+            "person": {"id": pid, "fullName": name},
+            "stats": {"pitching": {"gamesStarted": 0}},
+        }
     conn = _conn()
     conn.execute("DELETE FROM game_box WHERE game_pk > 1")
     monkeypatch.setattr(pitching_lines, "MlbStatsClient", lambda: _Client({1: box}))
 
-    assert pitching_lines.opposing_pitcher_names(box, 135) == {1: "Opp Starter"}
+    assert pitching_lines.opposing_pitcher_names(box, 135) == {
+        1: {"name": "Opp Starter", "order": 0, "started": True},
+        2: {"name": "Opp Mid", "order": 1, "started": False},
+        3: {"name": "Opp Late", "order": 2, "started": False},
+    }
     rows, _ = pitching_lines.ingest_pitching_lines(conn, 2026)
 
     assert rows == 2
     assert conn.execute(
-        "SELECT team_id, json_extract_string(stats_json, '$.name') FROM player_game_logs "
-        "WHERE group_type = 'pitcher_name'"
-    ).fetchall() == [(119, "Opp Starter")]
+        "SELECT player_id, json_extract_string(stats_json, '$.name'),"
+        " json_extract_string(stats_json, '$.order'),"
+        " json_extract_string(stats_json, '$.started') FROM player_game_logs "
+        "WHERE group_type = 'pitcher_name' ORDER BY player_id"
+    ).fetchall() == [
+        (1, "Opp Starter", "0", "true"),
+        (2, "Opp Mid", "1", "false"),
+        (3, "Opp Late", "2", "false"),
+    ]
     assert conn.execute(
         "SELECT COUNT(*) FROM player_game_logs WHERE group_type = 'pitching'"
     ).fetchone() == (2,)
