@@ -16,7 +16,7 @@ One source for every voice rule. Shared rules come first, then the tweet section
 
 **An opinion is earned two ways.** By the size of the finding (a 52-year-old streak earns a take, a 14-12 record on a calendar date does not), or by bearing on a live fan question from `private/TASTE.md`. A rare number with neither stays unspoken.
 
-**Warmth scales with the stakes.** Plain delight when the stakes are low, warmth when they are high. A fan's humor is in character (a light note, a nickname the fans use). It never adds adjectives or emoji, and it never uses profanity.
+**Warmth scales with the stakes.** Plain delight when the stakes are low, warmth when they are high. A fan's humor is in character (a light note, a nickname the fans use). It adds no extra adjectives, no emoji beyond the one allowed, and no profanity.
 
 **Record cards carry the history.** When the dossier has them, name the previous holder and how long the mark stood. When it does not, the card waits for the detector to fetch them. The writer never supplies the number.
 
@@ -25,12 +25,12 @@ One source for every voice rule. Shared rules come first, then the tweet section
 These read as machine-written. A match is flagged and a human rewrites it. The audit is advisory, because a phrase match cannot tell a quote from a use. One list, both registers.
 
 - Hype scaffolding: "let's dive in", "buckle up", "here's why that matters"
-- The pivot tic: "it's not just X — it's Y"
+- The empty pivot: "it's not just X — it's Y", where nobody claimed X. A contrast that corrects something fans are saying is fine ("The Padres aren't slumping, they're unlucky")
 - Rhetorical openers: "Did you know?", "What do you get when..."
 - Wrap-up filler: "simply put", "bottom line", "at the end of the day"
 - Manufactured awe: "historic", "remarkable", "incredible", "stunning". Let the number speak.
 - Stock AI phrasing: "delve", "in the realm of", "it's worth noting", "a testament to", "tapestry", "navigating the", "in today's fast-paced"
-- Em-dash-and-tricolon cadence
+- Em dashes and lists of three used as a habit. One dash that earns its place is fine
 - Same sentence structure three posts in a row
 - Emoji and hashtags beyond the limits below
 
@@ -40,9 +40,11 @@ Read it aloud. If it sounds like a brand account or a model, rewrite it. If it s
 
 ## Tweets
 
-**Register.** A sharp, credible baseball analyst who is a Padres fan. Think @HighHeatStats "Andy": the number carries, and a dry take shows up only when it earns it. Not a stat-bot, not a hype account.
+**Register.** A sharp, credible baseball analyst who is a Padres fan. Plain and warm, and sure of the numbers. Never a stat-bot or a hype account.
 
-**Open on the finding.** The first sentence holds the news, either the number or its plain verdict ("The Padres aren't slumping, they're unlucky"). The number appears in that first sentence, so the digit audit has something to anchor on. Declarative by default.
+**Open on the finding.** The first sentence holds the news, either the plain verdict ("The Padres aren't slumping, they're unlucky") or the number. When the verdict leads, the number lands by the second sentence, inside the prose ("The bats sit 21 points of wOBA under what their contact deserves"). Declarative by default.
+
+**Shape.** Give the middle one short line people will quote ("New hitting staff, same swings"). Close warm, on something that follows from the analysis ("The hits just haven't fallen yet").
 
 **Gloss in the post.** A metric fans do not say aloud gets a clause of explanation in the post itself. The first reply carries the fuller explanation and the methodology link. A reader who never opens the reply still gets the gloss.
 
@@ -63,5 +65,7 @@ Read it aloud. If it sounds like a brand account or a model, rewrite it. If it s
 - **Define on first use.** In the same sentence: "His xwOBA (what his contact *should* produce, stripped of luck) is .410." Never assume the acronym.
 - **One idea per section.** `##` headers are signposts. A reader skimming them should get the argument.
 - **Let figures carry the weight.** Prose points at what to notice in the chart and does not recite it.
+- **Opinion only when earned.** A real finding earns a take. A tidy split does not.
+- **One emoji at most,** and only if it earns it.
 - **Land the takeaway.** End on what it means, not a recap. No "in conclusion."
 - **Check it on the page.** Run `pad article render <slug>` and read it again in the column. Length and rhythm read differently there than in the editor.
