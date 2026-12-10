@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Literal
 
 from pydantic import BaseModel, ConfigDict
 
-from padres_analytics.detect.weak_contact import peer_comparison
+from padres_analytics.detect.weak_contact import PEER_BAND, WEAK_XWOBA, peer_comparison
 from padres_analytics.export import ExportError
 
 if TYPE_CHECKING:
@@ -58,6 +58,7 @@ class Peers(_Strict):
     weak_hits: int
     peers: int
     peers_with_as_many_hits: int
+    peer_weak_hits: list[int]
 
 
 class Ledger(_Strict):
@@ -73,6 +74,29 @@ class Ledger(_Strict):
     unrated: int
     peers: Peers | None
     months: list[Month]
+
+
+_PEER_SQL = """
+WITH p AS (
+    SELECT player_id, COUNT(*) AS bip,
+           COUNT(*) FILTER (WHERE events IN ('single', 'double', 'triple', 'home_run')
+                            AND estimated_woba < ?) AS weak_hits
+    FROM (SELECT DISTINCT player_id, game_date, game_pk, at_bat_number, pitch_number,
+                          estimated_woba, events
+          FROM statcast_batted_balls
+          WHERE season = ? AND game_type = 'R' AND estimated_woba IS NOT NULL)
+    GROUP BY player_id
+)
+SELECT p.weak_hits FROM p JOIN (SELECT bip FROM p WHERE player_id = ?) f
+  ON ABS(p.bip - f.bip) <= ? * f.bip
+WHERE p.player_id <> ? ORDER BY p.weak_hits DESC
+"""
+
+
+def peer_weak_hits(conn: duckdb.DuckDBPyConnection, player_id: int, season: int) -> list[int]:
+    """Each peer's hits on balls rated under .250, most first, same peers as the detector."""
+    rows = conn.execute(_PEER_SQL, [WEAK_XWOBA, season, player_id, PEER_BAND, player_id])
+    return [int(r[0]) for r in rows.fetchall()]
 
 
 def export_ledger(
@@ -107,6 +131,12 @@ def export_ledger(
         for m, b in sorted(buckets.items())
     ]
     pc = peer_comparison(conn, player_id, season)
+    counts = peer_weak_hits(conn, player_id, season) if pc else []
+    if pc and (
+        len(counts) != pc["peers"]
+        or sum(c >= int(pc["weak_hits"]) for c in counts) != pc["peers_with_as_many_hits"]
+    ):
+        raise ExportError(f"{player_id}: peer distribution disagrees with the detector")
     rec = Ledger(
         player_id=player_id,
         name=f"{first} {last}".strip(),
@@ -121,6 +151,7 @@ def export_ledger(
             weak_hits=int(pc["weak_hits"]),
             peers=int(pc["peers"]),
             peers_with_as_many_hits=int(pc["peers_with_as_many_hits"]),
+            peer_weak_hits=counts,
         ),
         months=months,
     )
