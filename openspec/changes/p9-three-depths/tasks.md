@@ -12,9 +12,9 @@
 
 ## 3. 9c Cutting room
 
-- [ ] 3.1 Search prior art
-- [ ] 3.2 Export rejects with reasons from `pad boring`
-- [ ] 3.3 Build the page and regenerate it on each run
+- [x] 3.1 Search prior art (`prior-art.md`: no page like it found)
+- [x] 3.2 Export rejects with reasons from `pad boring` (`export/cutting_room.py`, `python -m padres_analytics.export cutting-room <dir>`)
+- [x] 3.3 Build the page and regenerate it on each run (xfriars `cutting-room.astro`; regenerates when the command runs: not yet called from `pad daily`, which p5 owns)
 
 ## 4. 9d Percentile bars
 

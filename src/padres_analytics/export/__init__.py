@@ -267,6 +267,11 @@ def check_dir(directory: Path) -> int:
             raw = json.loads(f.read_text(encoding="utf-8"))
         except json.JSONDecodeError as exc:
             raise ExportError(f"{f.name}: not valid JSON: {exc}") from exc
+        if f.name == "cutting-room.json":
+            from padres_analytics.export.cutting_room import check_cutting_room
+
+            check_cutting_room(raw)
+            continue
         record = validate_record(raw, f.name)
         if record.card and not (directory / record.card.file).is_file():
             raise ExportError(f"{f.name}: card file {record.card.file} missing")
