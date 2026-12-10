@@ -87,6 +87,7 @@ def _require_fresh(conn: duckdb.DuckDBPyConnection, season: int) -> None:
 _DETECTOR_MODULES = (
     "crossjoin",
     "first_since",
+    "drought",  # one_run_history
     "ghosts",  # age_ghost
     "gems",  # career_chase, milestone_club, hit_streak, career_conjunction, pitcher_career_chase
     "historical",
