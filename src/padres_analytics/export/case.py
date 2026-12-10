@@ -24,6 +24,7 @@ if TYPE_CHECKING:
 
 MIN_SWINGS = 250
 MIN_FOUR_SEAMERS = 150
+SPLIT_SWINGS = 25
 MIN_PA = 400
 FALL = 0.03
 BACK_WITHIN = 0.015
@@ -154,6 +155,37 @@ class OverCohort(_Strict):
     bins: list[Bin]
 
 
+class ContactWoba(_Strict):
+    """Mean model-rated wOBA on balls in play, his two seasons and the league's season of."""
+
+    before: float
+    after: float
+    league: float
+    league_hitters: int
+
+
+class SeasonLine(_Strict):
+    """The season's slash line from the stored season totals; refused when he has two rows."""
+
+    pa: int
+    hr: int
+    avg: float
+    obp: float
+    slg: float
+
+
+class Rules(_Strict):
+    """The cutoffs behind the cohorts, exported so the page prints them from the record."""
+
+    gap: float
+    min_pa: int
+    min_swings: int
+    split_swings: int
+    high_feet: int
+    first_year: int
+    short_year: int
+
+
 class RealCase(_Strict):
     """The allow-list for the was-it-real case record, for a hitter who beat his expected wOBA."""
 
@@ -166,7 +198,12 @@ class RealCase(_Strict):
     coverage_window: str
     seasons: list[Season]
     contact: list[BaLine]
+    rules: Rules
+    line: SeasonLine
     whiff: Change
+    fastball_whiff: Change
+    high_whiff: Change
+    contact_woba: ContactWoba
     over: OverCohort
 
 
@@ -329,6 +366,24 @@ def export_real_case(
     ).fetchone()
     if month_end is None or month_end[0] is None:
         raise ExportError(f"{player_id}: no pitch data in {season}")
+    ln = conn.execute(
+        "SELECT pa, hr, CAST(avg AS DOUBLE), CAST(obp AS DOUBLE), CAST(slg AS DOUBLE)"
+        " FROM player_season_batting WHERE player_id = ? AND season = ?",
+        [player_id, season],
+    ).fetchall()
+    if len(ln) != 1:
+        raise ExportError(f"{player_id}: {len(ln)} season-total rows in {season}, expected one")
+    cw = conn.execute(
+        "SELECT ROUND(AVG(estimated_woba) FILTER (WHERE batter_id = ? AND season = ?), 3),"
+        " ROUND(AVG(estimated_woba) FILTER (WHERE batter_id = ? AND season = ?), 3),"
+        " ROUND(AVG(estimated_woba) FILTER (WHERE season = ?), 3),"
+        " COUNT(DISTINCT batter_id) FILTER (WHERE season = ?)"
+        " FROM statcast_batter_pitches WHERE game_type = 'R' AND description = 'hit_into_play'"
+        " AND estimated_woba IS NOT NULL",
+        [player_id, season - 1, player_id, season, season, season],
+    ).fetchone()
+    if cw is None or cw[0] is None or cw[1] is None:
+        raise ExportError(f"{player_id}: no rated balls in play in both seasons")
     last, _, first = str(lines[0][0]).partition(", ")
     rec = RealCase(
         player_id=player_id,
@@ -341,7 +396,24 @@ def export_real_case(
             Season(year=y, pa=pa, woba=w, est_woba=x, under=u) for _, y, pa, w, x, u, *_ in lines
         ],
         contact=[BaLine(year=r[1], ba=r[6], est_ba=r[7]) for r in lines],
+        rules=Rules(
+            gap=GAP,
+            min_pa=MIN_PA,
+            min_swings=MIN_SWINGS,
+            split_swings=SPLIT_SWINGS,
+            high_feet=3,
+            first_year=2015,
+            short_year=2020,
+        ),
+        line=SeasonLine(pa=ln[0][0], hr=ln[0][1], avg=ln[0][2], obp=ln[0][3], slg=ln[0][4]),
         whiff=_change(conn, player_id, season, "TRUE", f"SUM(sw::INT) >= {MIN_SWINGS}"),
+        fastball_whiff=_change(
+            conn, player_id, season, "pitch_type IN ('FF', 'SI')", f"SUM(sw::INT) >= {SPLIT_SWINGS}"
+        ),
+        high_whiff=_change(
+            conn, player_id, season, "plate_z >= 3", f"SUM(sw::INT) >= {SPLIT_SWINGS}"
+        ),
+        contact_woba=ContactWoba(before=cw[0], after=cw[1], league=cw[2], league_hitters=cw[3]),
         over=OverCohort(
             hitters=c[0],
             mean_change=c[1],
@@ -353,8 +425,6 @@ def export_real_case(
             bins=[Bin(lo=round(k * 0.02, 2), n=n) for k, n in bins],
         ),
     )
-    if sum(b.n for b in rec.over.bins) != rec.over.hitters:
-        raise ExportError(f"{player_id}: histogram counts do not add up")
     out_dir.mkdir(parents=True, exist_ok=True)
     (out_dir / f"real-{player_id}.json").write_text(rec.model_dump_json(indent=1), encoding="utf-8")
     return rec

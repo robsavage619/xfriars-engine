@@ -62,6 +62,28 @@ def test_hitter_outside_the_cohort_is_refused(
         export_case(padres_db, 7, 2026, tmp_path)
 
 
+def _balls(conn: duckdb.DuckDBPyConnection, pid: int, season: int, xwoba: float) -> None:
+    """Ten balls in play, all rated ``xwoba``."""
+    conn.execute(
+        "INSERT INTO statcast_batter_pitches (batter_id, season, game_type, game_date, game_pk,"
+        " at_bat_number, pitch_number, pitch_type, plate_z, description, estimated_woba)"
+        " SELECT ?, ?, 'R', make_date(?, 6, 1), ?, i, 1, 'SL', 2.0, 'hit_into_play', ?"
+        " FROM range(10) t(i)",
+        [pid, season, season, pid * 10000 + season + 777, xwoba],
+    )
+
+
+def _totals(conn: duckdb.DuckDBPyConnection) -> None:
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS player_season_batting (player_id INT, player_name VARCHAR,"
+        " season INT, team_id INT, pa INT, hr INT, avg VARCHAR, obp VARCHAR, slg VARCHAR)"
+    )
+    conn.execute(
+        "INSERT INTO player_season_batting VALUES (7, 'Bat, Al', 2026, 135, 500, 21, '.295',"
+        " '.363', '.502')"
+    )
+
+
 def _bat(conn: duckdb.DuckDBPyConnection, pid: int, year: int, woba: float, xwoba: float) -> None:
     conn.execute(
         "INSERT INTO statcast_batting_expected (player_id, player_name, year, pa, woba, est_woba,"
@@ -75,6 +97,10 @@ def test_real_case_counts_the_over_expected_cohort(
 ) -> None:
     _pitches(padres_db, 7, 2025, 30)
     _pitches(padres_db, 7, 2026, 60)
+    _balls(padres_db, 7, 2025, 0.30)
+    _balls(padres_db, 7, 2026, 0.40)
+    _balls(padres_db, 8, 2026, 0.20)
+    _totals(padres_db)
     _bat(padres_db, 7, 2025, 0.30, 0.30)
     _bat(padres_db, 7, 2026, 0.37, 0.32)
     for pid, a, b in [(1, (0.36, 0.32), (0.305, 0.32)), (2, (0.34, 0.31), (0.35, 0.31))]:
@@ -88,6 +114,11 @@ def test_real_case_counts_the_over_expected_cohort(
     assert o.mean_change == -0.0225
     assert [(b.lo, b.n) for b in o.bins] == [(-0.06, 1), (0.0, 1)]
     assert rec.seasons[-1].under == -0.05 and rec.contact[-1].est_ba == 0.24
+    assert (rec.line.hr, rec.line.avg, rec.line.slg) == (21, 0.295, 0.502)
+    assert (rec.rules.gap, rec.rules.min_pa, rec.rules.split_swings) == (0.02, 400, 25)
+    cw = rec.contact_woba
+    assert (cw.before, cw.after, cw.league, cw.league_hitters) == (0.3, 0.4, 0.3, 2)
+    assert rec.high_whiff.cohort == 1 and rec.fastball_whiff.after == 0.2
 
 
 def test_real_case_refuses_a_hitter_who_did_not_beat_expected(
@@ -131,6 +162,9 @@ def test_real_case_counts_hitters_exactly_on_each_cutoff(
 ) -> None:
     _pitches(padres_db, 7, 2025, 30)
     _pitches(padres_db, 7, 2026, 60)
+    _balls(padres_db, 7, 2025, 0.30)
+    _balls(padres_db, 7, 2026, 0.40)
+    _totals(padres_db)
     _bat(padres_db, 7, 2025, 0.30, 0.30)
     _bat(padres_db, 7, 2026, 0.37, 0.32)
     for pid, a, b in [
