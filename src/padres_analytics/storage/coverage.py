@@ -281,7 +281,7 @@ def expected_through(conn: duckdb.DuckDBPyConnection, season: int, today: date) 
         ).fetchone()
     except duckdb.Error:
         return today
-    # 160, not 162: a cancelled game must not leave a finished season stale.
+    # 160, not 162: a canceled game must not leave a finished season stale.
     if played and stored and played[0] >= 160 and stored[0] >= played[0]:
         return stored[1]
     return today

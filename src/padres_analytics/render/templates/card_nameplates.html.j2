@@ -157,7 +157,7 @@ html, body { width: 540px; height: 675px; overflow: hidden; background: {{ paper
     ROWS.forEach((row, i) => {
       if (!HOT.has(i)) return;
       const cx = m.l + colW * (i + 0.5), top = base - row.count * (ph + gap);
-      // Sit above the taller of this stack and its neighbours, so the words cross no plate.
+      // Sit above the taller of this stack and its neighbors, so the words cross no plate.
       const right = i >= ROWS.length / 2;
       const near = (right ? ROWS.slice(Math.max(0, i - 3), i + 1) : ROWS.slice(i, i + 4)).map(r => r.count);
       const ny = base - Math.max(...near) * (ph + gap) - 46;

@@ -2767,7 +2767,7 @@ def learn_run(
         False, "--dry-run", help="Report what would change without persisting."
     ),
 ) -> None:
-    """Recompute editorial priors from every labelled decision, then report."""
+    """Recompute editorial priors from every labeled decision, then report."""
     configure_logging()
     import contextlib
 

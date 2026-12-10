@@ -32,7 +32,7 @@ _VALUE_ROLES = frozenset({"value", "measure", "magnitude"})
 
 
 def _clean(text: str) -> str:
-    """Normalise a rendered label for speech.
+    """Normalize a rendered label for speech.
 
     Card titles are set in caps for the visual hierarchy; a screen reader may
     spell those letter by letter, so they are lowered back to sentence case.
@@ -96,7 +96,7 @@ def build_alt_text(facts_json: dict[str, Any]) -> str:
 
     Returns:
         Alt text of at most :data:`MAX_ALT_CHARS` characters. Never empty: a card
-        with no recognisable structure still gets its title and source, because
+        with no recognizable structure still gets its title and source, because
         silent alt text is indistinguishable from a missing image.
     """
     # facts_json *is* the ChartDataset dump — the same corpus the digit audit reads.

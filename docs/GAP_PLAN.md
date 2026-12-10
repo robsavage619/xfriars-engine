@@ -91,7 +91,7 @@ The article had these errors, corrected on December 8:
 - Seven hitters had positive gaps, not six.
 - It compares Cronenworth's xwOBA with a batting average, and calls .270 a team
   figure when it is Machado's wOBA.
-- The table is labelled through June 21. Its plate appearances match June 18.
+- The table is labeled through June 21. Its plate appearances match June 18.
 
 ## Phase 4: offseason and workflow
 
@@ -220,7 +220,7 @@ treat them as the same site for cookies.
 
 The first page waits for two things: phase 1 is done, and a JSON exporter exists
 whose output passes the digit audit and the scope guard. The exporter is new work. Type,
-layout and interactions can be designed earlier against labelled sample values.
+layout and interactions can be designed earlier against labeled sample values.
 
 | Layer | Pick | Reason |
 |---|---|---|

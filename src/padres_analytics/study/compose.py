@@ -75,7 +75,7 @@ _PANEL_SPEC: dict[str, dict[str, str]] = {
 def _tone(node: StudyNode) -> str:
     """Read direction from the node's own facts, never from prose.
 
-    A luck gap in the hitter's favour and one against him look identical in the
+    A luck gap in the hitter's favor and one against him look identical in the
     finding string; only the sign of the fact distinguishes them.
     """
     if node.node_id == "gap":

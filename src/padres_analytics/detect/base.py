@@ -243,7 +243,7 @@ def _settle(
     )
     if not budget.account.solvent:
         logger.warning(
-            "emit: season %d alpha-wealth is exhausted — the exploration programme has "
+            "emit: season %d alpha-wealth is exhausted — the exploration program has "
             "spent its false-discovery budget. Further claims are unfunded.",
             budget.season,
         )

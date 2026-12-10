@@ -957,7 +957,7 @@ def _build_conjunction_candidate(
     # count_players_meeting_all already did the honest work: how many players
     # clear a pre-registered cut on *every* member metric, out of the universe
     # present in all member tables. That count was written into the headline and
-    # then ignored in favour of combined_rarity — a geometric mean of values the
+    # then ignored in favor of combined_rarity — a geometric mean of values the
     # lens had already gated to >= 0.80, which therefore cannot fall low enough
     # to reject anything. The empirical count is the evidence.
     #

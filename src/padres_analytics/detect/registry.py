@@ -53,10 +53,10 @@ class MetricSpec(BaseModel):
 
     The flag shipped inert: it was declared here and in the example registry and
     read by nothing, so a registry author who set it got no adjustment and no
-    warning. It is now honoured in ``scanner.lenses_over_rows``.
+    warning. It is now honored in ``scanner.lenses_over_rows``.
     """
     era_indexed: bool = False
-    """Normalise this metric against its own season's league average before ranking.
+    """Normalize this metric against its own season's league average before ranking.
 
     **Not implemented.** Declared here since the registry was written and read by
     nothing, so a metric that set it got raw cross-era values and no warning. The
@@ -65,7 +65,7 @@ class MetricSpec(BaseModel):
 
     :func:`load_registry` refuses a registry that sets it rather than accepting a
     flag it will ignore — see [[gordon-2023-standardized-peak-war]] and
-    [[alter-2022-flaws-in-jaws]] for what honouring it would need to do.
+    [[alter-2022-flaws-in-jaws]] for what honoring it would need to do.
     """
     stabilization_n: int = 200
     distribution: Literal["empirical", "normal_ok"] = "empirical"
@@ -87,7 +87,7 @@ class MetricSpec(BaseModel):
 
 
 class ScanConfig(BaseModel):
-    """Top-level scan behaviour knobs."""
+    """Top-level scan behavior knobs."""
 
     top_k: int = 12
     subject_filter: str = "padres"
@@ -104,7 +104,7 @@ class ScanConfig(BaseModel):
     """How the season-long alpha-investing budget acts on emitted claims.
 
     ``fdr_mode`` above corrects *one run*. This corrects the exploration
-    programme — the same detectors re-run daily, plus every hypothesis and deep
+    program — the same detectors re-run daily, plus every hypothesis and deep
     dive — which is the family that actually produces posts. BH cannot be
     stretched over it: it needs the whole hypothesis set up front, and its
     verdicts flip when tests are added, which would mean retracting a posted
@@ -143,10 +143,10 @@ class Registry(BaseModel):
 
 
 def _reject_unimplemented(metrics: list[MetricSpec]) -> None:
-    """Refuse a registry that declares behaviour the engine does not perform.
+    """Refuse a registry that declares behavior the engine does not perform.
 
     ``park_adjusted`` shipped inert for months: declared in the model and the
-    example registry, honoured nowhere, so an author who set it believed an
+    example registry, honored nowhere, so an author who set it believed an
     adjustment was happening that never was. Silence is the failure mode — a
     config flag that does nothing is indistinguishable from one that works.
 
@@ -158,13 +158,13 @@ def _reject_unimplemented(metrics: list[MetricSpec]) -> None:
         metrics: Parsed metric specs.
 
     Raises:
-        ValueError: If any metric declares an unimplemented behaviour.
+        ValueError: If any metric declares an unimplemented behavior.
     """
     offenders = [m.id for m in metrics if m.era_indexed]
     if offenders:
         raise ValueError(
             f"era_indexed is declared by {', '.join(offenders)} but the engine does not "
-            f"implement era normalisation. Remove the flag or implement it — a config "
+            f"implement era normalization. Remove the flag or implement it — a config "
             f"option that silently does nothing is worse than one that is absent."
         )
 

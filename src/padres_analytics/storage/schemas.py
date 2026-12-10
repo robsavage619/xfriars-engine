@@ -571,7 +571,7 @@ DDL_STATEMENTS: tuple[str, ...] = (
     # test charged, in charge order, so season wealth is a replay of this table
     # rather than a stored scalar that can drift from its own history. BH inside
     # scanner corrects a single run; this is the correction across the whole
-    # exploration programme, which is the family that actually produces posts.
+    # exploration program, which is the family that actually produces posts.
     # battery_size records the comparisons the run made *behind* each charged
     # claim: the multiplicity the budget knowingly does not pay for.
     """

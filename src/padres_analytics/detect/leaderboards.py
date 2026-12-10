@@ -168,7 +168,7 @@ def _build_leaderboard_candidate(
         logger.error("leaderboards: %s Padre row fell out of the display slice", stat_type)
         return None
 
-    # Bar rows: [labelled player, numeric value]. Padre row highlighted.
+    # Bar rows: [labeled player, numeric value]. Padre row highlighted.
     def _num(v: str) -> float:
         try:
             return float(v)

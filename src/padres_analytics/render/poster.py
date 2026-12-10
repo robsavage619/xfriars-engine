@@ -1,4 +1,4 @@
-"""Normalise any number-and-name dataset into the fields the poster card draws.
+"""Normalize any number-and-name dataset into the fields the poster card draws.
 
 The poster never computes: every figure here is read from the dataset's rows, hero,
 or facts and only reformatted (leading zero dropped on rates, ordinals spelled out).

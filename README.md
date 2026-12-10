@@ -150,7 +150,7 @@ and reports expected false discoveries instead (~7 of 46 at a 0.85 floor).
 ([ADR-007](DECISIONS.md), [docs/evaluation.md](docs/evaluation.md))
 
 **Correcting today against today is the wrong family.** The set that actually
-produces posted claims is the season's entire exploration programme, and BH does
+produces posted claims is the season's entire exploration program, and BH does
 not stretch over it: it needs a complete hypothesis set, and adding tomorrow's
 tests can revoke today's survivor, which would mean retracting a published card.
 Alpha-investing (Foster and Stine) is incremental and never revokes, buying

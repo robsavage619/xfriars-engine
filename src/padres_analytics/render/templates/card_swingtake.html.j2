@@ -149,7 +149,7 @@ html, body { width: 540px; height: 675px; overflow: hidden; background: {{ paper
         .attr("paint-order", "stroke").attr("stroke", "{{ paper }}").attr("stroke-width", 3).text(fmt(p.value));
       return;
     }
-    // Ring labels sit on one line, centred in their own band, so nothing straddles an edge.
+    // Ring labels sit on one line, centered in their own band, so nothing straddles an edge.
     const t = g.append("text").attr("x", x).attr("y", y).attr("text-anchor", "middle").attr("font-size", 9)
       .attr("font-family", "Space Grotesk").attr("fill", INK).attr("font-weight", 700)
       .attr("paint-order", "stroke").attr("stroke", "{{ paper }}").attr("stroke-width", 3);

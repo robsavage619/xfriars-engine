@@ -184,7 +184,7 @@ def _tense(last: _Game, as_of: date, now: str, then: str) -> tuple[str, str]:
 
 
 def _bh_filter(tests: list[_Test], family: str) -> list[_Test]:
-    """Benjamini-Hochberg within the family, honouring the registry's fdr_mode."""
+    """Benjamini-Hochberg within the family, honoring the registry's fdr_mode."""
     alpha, mode = _fdr_config()
     if mode == "off" or not tests:
         return tests

@@ -40,7 +40,7 @@ _STATS: tuple[tuple[str, str, str, int], ...] = (
     ("doubles", "double", "2B", 12),
 )
 _TOP_N = 10  # rows shown on the all-time bar card
-_WINDOW = 7  # rows on a leaderboard card, centred on its subject
+_WINDOW = 7  # rows on a leaderboard card, centered on its subject
 _RANK_CEILING = 15  # only surface an active player inside the all-time top N
 
 

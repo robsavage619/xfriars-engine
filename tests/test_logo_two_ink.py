@@ -18,8 +18,8 @@ def test_two_ink_keeps_the_wordmark_and_prints_both_inks(tmp_path: Path) -> None
     assert box is not None
     assert w >= box[2] - box[0] and h >= box[3] - box[1]
     out = Image.open(dst).convert("RGB")
-    colours = {out.getpixel((x, y)) for x in range(0, w, 3) for y in range(0, h, 3)}
-    assert GOLD in colours and BROWN in colours
+    colors = {out.getpixel((x, y)) for x in range(0, w, 3) for y in range(0, h, 3)}
+    assert GOLD in colors and BROWN in colors
 
 
 def test_the_card_asset_is_checked_in() -> None:

@@ -1,4 +1,4 @@
-"""`pad learn run` — recompute priors from every labelled decision, and report.
+"""`pad learn run` — recompute priors from every labeled decision, and report.
 
 The recompute is stateless: priors are rebuilt from the raw signal tables every
 run, and ``learned_priors`` is a snapshot for consumers plus an audit trail.
@@ -128,7 +128,7 @@ def learn(
     *,
     dry_run: bool = False,
 ) -> LearnResult:
-    """Recompute every prior from the labelled record.
+    """Recompute every prior from the labeled record.
 
     Args:
         conn: Write-mode connection (read-only when ``dry_run``).
@@ -147,7 +147,7 @@ def learn(
     notes: list[str] = []
     if not observations:
         notes.append(
-            "No labelled decisions yet — every prior is neutral. Priors start "
+            "No labeled decisions yet — every prior is neutral. Priors start "
             "learning once cards are queued/dismissed on the Board, candidates "
             "are rejected in Studio, or the referee records verdicts."
         )
@@ -189,7 +189,7 @@ def report(result: LearnResult) -> str:
     """
     lines = [
         f"Learning run {result.run_id} — {result.as_of}",
-        f"{result.observations} labelled observation(s), {len(result.feature_stats)} feature(s)",
+        f"{result.observations} labeled observation(s), {len(result.feature_stats)} feature(s)",
         "",
     ]
 

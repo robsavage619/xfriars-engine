@@ -2,7 +2,7 @@
 
 ``lenses.bh_surviving_indices`` corrects one scan run. That is the wrong family.
 The family that actually produces posted claims is the whole exploration
-programme — the same detectors re-run every day, every LLM-proposed MetricSpec
+program — the same detectors re-run every day, every LLM-proposed MetricSpec
 from ``pad hypothesize``, every ad-hoc deep dive. Benjamini-Hochberg cannot be
 stretched over that, for two reasons:
 

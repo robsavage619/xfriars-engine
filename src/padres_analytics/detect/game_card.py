@@ -20,7 +20,7 @@ _LINE_KEYS = ("inningsPitched", "hits", "runs", "earnedRuns", "baseOnBalls", "st
 
 
 def first_last(name: str | None) -> str | None:
-    """Normalise 'Last, First [Jr.]' to 'First Last [Jr.]'; other names pass through unchanged."""
+    """Normalize 'Last, First [Jr.]' to 'First Last [Jr.]'; other names pass through unchanged."""
     if name is None or "," not in name:
         return name.strip() if name else name
     parts = [p.strip() for p in name.split(",") if p.strip()]

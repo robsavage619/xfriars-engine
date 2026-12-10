@@ -449,7 +449,7 @@ def _board_rows() -> list[tuple[str, dict]]:
 def test_prior_reorders_the_board() -> None:
     rows = _board_rows()
     neutral = [cid for cid, _ in rank_board(rows, limit=3, exploration_slots=0)]
-    favoured = [
+    favored = [
         cid
         for cid, _ in rank_board(
             rows,
@@ -458,8 +458,8 @@ def test_prior_reorders_the_board() -> None:
             prior=lambda d, p: 1.4 if d == "det_c" else 0.8,
         )
     ]
-    assert set(neutral) == set(favoured)
-    assert favoured[0] == "c"  # the prior moved it to the front
+    assert set(neutral) == set(favored)
+    assert favored[0] == "c"  # the prior moved it to the front
 
 
 def test_prior_never_changes_the_score_the_gates_read() -> None:

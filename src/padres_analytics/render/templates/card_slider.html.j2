@@ -160,7 +160,7 @@ html, body {
   const W = container.offsetWidth  || 540;
   const H = container.offsetHeight || 480;
 
-  // Savant-style shading: bar length and colour both read as "how good", best first.
+  // Savant-style shading: bar length and color both read as "how good", best first.
   data.sort((a, b) => b.pct - a.pct);
 
   const PAD = 30, TOP = 58, VALUE_W = 92, BAR = 14, BADGE_W = 66, BADGE_H = 40;
@@ -187,7 +187,7 @@ html, body {
     { x: px, y: py, "font-size": size, fill: MARKS.ink, "font-family": "Space Grotesk, sans-serif" },
     extra)).text(str);
 
-  // Colour key: the same ramp the bars use.
+  // Color key: the same ramp the bars use.
   const quiet = { fill: "{{ ink_soft }}" };
   const key = svg.append("defs").append("linearGradient").attr("id", "savant-ramp");
   [0, 50, 100].forEach(v => key.append("stop").attr("offset", v + "%").attr("stop-color", savant(v)));

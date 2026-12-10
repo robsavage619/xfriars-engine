@@ -207,7 +207,7 @@ html, body { width: 540px; height: 675px; overflow: hidden; background: {{ paper
     }
     text(W / 2, top + lines * gap + 6, scale.caption, 14, Object.assign({ "text-anchor": "middle" }, quiet));
   } else if (scale.kind === "percentile") {
-    // Savant's ramp, so the colour says how far from the league middle he sits.
+    // Savant's ramp, so the color says how far from the league middle he sits.
     const savant = d3.scaleLinear().domain([0, 50, 100])
       .range(["#3b6bb5", "#8c8c8c", "#d22d49"]).clamp(true);
     const x = d3.scaleLinear().domain([0, 100]).range([PAD + 10, W - PAD - 10]);

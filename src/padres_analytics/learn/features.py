@@ -171,7 +171,7 @@ def _rows(conn: duckdb.DuckDBPyConnection, sql: str) -> list[tuple]:
 
 
 def collect(conn: duckdb.DuckDBPyConnection) -> list[Observation]:
-    """Gather every labelled observation the system has accumulated.
+    """Gather every labeled observation the system has accumulated.
 
     Four label sources, strongest signal first:
 
@@ -258,7 +258,7 @@ def collect(conn: duckdb.DuckDBPyConnection) -> list[Observation]:
             )
         )
 
-    logger.info("learn: collected %d labelled observation(s)", len(out))
+    logger.info("learn: collected %d labeled observation(s)", len(out))
     return out
 
 

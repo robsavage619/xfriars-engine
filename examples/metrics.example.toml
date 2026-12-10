@@ -64,7 +64,7 @@ scope     = "mlb"
 #   qualify: barrel rate and sprint speed are park-independent, and the xwOBA-wOBA gap
 #   is a differential where the park largely cancels.
 #
-# era_indexed is NOT listed below: the engine does not implement era normalisation, and
+# era_indexed is NOT listed below: the engine does not implement era normalization, and
 #   load_registry() raises if a metric declares it rather than ignoring it silently.
 #
 # stabilization_n — empirical-Bayes shrinkage point; shrink toward 0.5 until n reaches this.

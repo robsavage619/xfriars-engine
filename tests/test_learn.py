@@ -232,7 +232,7 @@ def test_report_names_starvation_rather_than_showing_a_clean_sheet(padres_db) ->
     from padres_analytics.learn.run import learn, report
 
     text = report(learn(padres_db, _TODAY, dry_run=True))
-    assert "No labelled decisions yet" in text
+    assert "No labeled decisions yet" in text
     assert "No graded predictions yet" in text
 
 

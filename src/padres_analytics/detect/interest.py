@@ -76,7 +76,7 @@ class Interest:
     components: dict[str, float] = field(default_factory=dict)
     flags: list[str] = field(default_factory=list)
     # False when nothing about this claim could actually be measured — no
-    # evidence supplied and no recognised shape. Callers must not suppress on
+    # evidence supplied and no recognized shape. Callers must not suppress on
     # an unscored verdict: a 0 there means "could not judge", and filtering on
     # it is the same fail-open bug in reverse.
     scored: bool = True
@@ -177,7 +177,7 @@ def _score_extremeness(facts: dict[str, Any]) -> tuple[float, float, list[str]]:
         pctl = max(raw_pctl, 100.0 - raw_pctl)
     population = facts.get("population_size")
     if pctl is None:
-        return 0.0, 0.0, ["shape not recognised — surface only, not a verdict"]
+        return 0.0, 0.0, ["shape not recognized — surface only, not a verdict"]
 
     pop = int(population) if population else 200
     tail = max((100.0 - float(pctl)) / 100.0, 1.0 / pop)
@@ -454,7 +454,7 @@ def _score_evidence(evidence: Any) -> tuple[float, float, list[str]]:
 
     The preferred path. Shape sniffing below is the transitional fallback for
     detectors that have not been converted yet, and it silently scores zero for
-    shapes it does not recognise — which is precisely the failure this replaces.
+    shapes it does not recognize — which is precisely the failure this replaces.
     """
     flags: list[str] = []
     if evidence.kind == "none":
@@ -526,7 +526,7 @@ def score_candidate(
     ):
         raw, search, f = _score_extremeness(inner)
     else:
-        # No recognised rarity shape. Stakes and tension can still carry the
+        # No recognized rarity shape. Stakes and tension can still carry the
         # claim, but the surprise term is absent rather than measured — a zero
         # here means "not scored", not "not surprising".
         shape_recognised = False

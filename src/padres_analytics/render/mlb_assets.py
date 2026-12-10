@@ -80,7 +80,7 @@ _PHOTO_URL = (
 # ── Download helpers ───────────────────────────────────────────────────────────
 
 
-# MLB answers 200 with one of these in place of a real headshot: the grey silhouette
+# MLB answers 200 with one of these in place of a real headshot: the gray silhouette
 # for an unknown id, and (since early December 2026) a home-plate graphic for every
 # player. Checked on the bytes, since the status and the URL look the same.
 # ponytail: fixed fingerprints, a new stand-in design slips through until added here.

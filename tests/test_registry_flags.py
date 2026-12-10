@@ -1,4 +1,4 @@
-"""The registry's declared properties are honoured, or refused — never ignored."""
+"""The registry's declared properties are honored, or refused — never ignored."""
 
 from __future__ import annotations
 
