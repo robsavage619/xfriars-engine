@@ -32,7 +32,7 @@
 ## 5. Rest of the site
 
 - [ ] 5.1 Home page
-- [ ] 5.2 Player pages
+- [x] 5.2 Player pages (2026-12-10: `/players/` index and one page per 40-man position player in the `xfriars` repo, fed by `export/players.py`; phone and desktop renders reviewed by dataviz-designer, two rounds. 19 of 19 position players have a page; pitchers have none, the ranks table is batters only)
 - [ ] 5.3 Method page
 - [ ] 5.4 Source credits, Retrosheet notice and non-affiliation statement on every page
 - [ ] 5.5 Ship font and library license texts beside the files

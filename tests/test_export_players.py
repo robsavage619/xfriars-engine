@@ -63,3 +63,29 @@ def test_fractional_percentile_is_refused(
     _ranks(padres_db, 1, "Bat, A", xwoba=44.5)
     with pytest.raises(ExportError):
         export_players(padres_db, tmp_path)
+
+
+def test_finding_skips_neutral_marks_and_uses_roster_name(
+    padres_db: duckdb.DuckDBPyConnection, tmp_path: Path
+) -> None:
+    _roster(padres_db, 1, "Al Bat")
+    _ranks(padres_db, 1, "Bat, Al", xwoba=92.0, chase_percent=21.0, swing_length=99.0)
+    padres_db.execute(
+        "INSERT INTO statcast_batting_expected (player_id, player_name, year, pa, ba, est_ba,"
+        " woba, est_woba) VALUES (1, 'Bat, Al', 2026, 600, 0.217, 0.243, 0.31, 0.328)"
+    )
+    export_players(padres_db, tmp_path)
+    rec = json.loads((tmp_path / "1.json").read_text())
+    assert rec["name"] == "Al Bat"
+    assert rec["finding"] == (
+        "xwOBA is the high mark, in the 92nd percentile. Chase % is the low, in the 21st."
+    )
+    assert rec["results"] == {
+        "pa": 600,
+        "ba": 0.217,
+        "est_ba": 0.243,
+        "woba": 0.31,
+        "est_woba": 0.328,
+    }
+    by_key = {m["key"]: m for m in rec["marks"]}
+    assert by_key["swing_length"]["neutral"] and by_key["xwoba"]["gloss"]

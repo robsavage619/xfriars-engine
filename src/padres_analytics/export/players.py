@@ -22,6 +22,7 @@ if TYPE_CHECKING:
 
 STATCAST_FIRST_YEAR = 2015
 SOURCE = "Baseball Savant percentile ranks"
+SOURCE_EXPECTED = "Baseball Savant expected statistics"
 COVERAGE_WINDOW = "Statcast, 2015 onward"
 
 LABELS: dict[str, str] = {
@@ -36,7 +37,7 @@ LABELS: dict[str, str] = {
     "max_ev": "Max exit velocity",
     "hard_hit_percent": "Hard-hit %",
     "k_percent": "K %",
-    "bb_percent": "BB %",
+    "bb_percent": "Walk rate (BB %)",
     "whiff_percent": "Whiff %",
     "chase_percent": "Chase %",
     "arm_strength": "Arm strength",
@@ -46,6 +47,29 @@ LABELS: dict[str, str] = {
     "squared_up_rate": "Squared-up %",
     "swing_length": "Swing length",
 }
+
+
+GLOSSES: dict[str, str] = {
+    "brl": "A barrel is a ball hit hard and at the ideal angle, the kind that usually goes for "
+    "extra bases. This counts them.",
+    "brl_percent": "The share of batted balls that were barrels.",
+    "hard_hit_percent": "The share of batted balls hit very hard.",
+    "xwoba": "What the contact should have been worth, judged by how hard and at what angle "
+    "the ball was hit, with no credit for lucky bounces or where fielders stood.",
+    "xba": "The batting average the contact should have earned, from exit speed and launch angle.",
+    "xslg": "The slugging the contact should have earned, from exit speed and launch angle.",
+    "xiso": "The extra-base power the contact should have earned: slugging with the singles "
+    "taken out.",
+    "xobp": "How often a hitter should reach base, given the quality of contact and the walks.",
+    "oaa": "The outs a fielder saves compared with an average fielder at the same position.",
+    "k_percent": "Ranked so a longer bar means fewer strikeouts.",
+    "chase_percent": "Ranked so a longer bar means fewer swings at pitches outside the zone.",
+    "whiff_percent": "Ranked so a longer bar means fewer swings that miss.",
+    "squared_up_rate": "How often a swing meets the ball as solidly as that swing speed allows.",
+    "swing_length": "How far the bat travels before it meets the ball. A longer bar is a longer "
+    "swing, which is not good or bad on its own.",
+}
+NEUTRAL = frozenset({"swing_length"})
 
 
 class _Strict(BaseModel):
@@ -58,6 +82,18 @@ class Mark(_Strict):
     key: str
     label: str
     percentile: int = Field(ge=0, le=100)
+    gloss: str | None = None
+    neutral: bool = False
+
+
+class Results(_Strict):
+    """Stored results next to what the contact should have earned, for the same season."""
+
+    pa: int
+    ba: float | None
+    est_ba: float | None
+    woba: float | None
+    est_woba: float | None
 
 
 class PlayerBars(_Strict):
@@ -67,10 +103,33 @@ class PlayerBars(_Strict):
     name: str
     kind: Literal["player_percentiles"] = "player_percentiles"
     season: int = Field(ge=STATCAST_FIRST_YEAR)
+    latest_season: int = Field(ge=STATCAST_FIRST_YEAR)
     sources: list[str] = Field(min_length=1)
     coverage_window: str
     through: date
+    finding: str = Field(min_length=1)
+    results: Results | None = None
     marks: list[Mark] = Field(min_length=1)
+
+
+def ordinal(n: int) -> str:
+    """Return ``n`` with its English ordinal suffix."""
+    suffix = "th" if 10 <= n % 100 <= 20 else {1: "st", 2: "nd", 3: "rd"}.get(n % 10, "th")
+    return f"{n}{suffix}"
+
+
+def finding(marks: list[Mark]) -> str:
+    """Name the best and weakest mark from the stored percentiles, nothing else.
+
+    Marks with no better direction (``neutral``) never count as best or weakest.
+    """
+    ranked = [m for m in marks if not m.neutral]
+    best, worst = ranked[0], ranked[-1]
+    text = f"{best.label} is the high mark, in the {ordinal(best.percentile)} percentile."
+    if worst is best:
+        return text
+    text += f" {worst.label} is the low, in the {ordinal(worst.percentile)}."
+    return text
 
 
 def _whole(value: float, where: str) -> int:
@@ -96,7 +155,18 @@ def _roster(conn: duckdb.DuckDBPyConnection) -> tuple[int, list[tuple[int, str]]
     return season, [(int(p), str(n)) for p, n in players]
 
 
-def _bars(conn: duckdb.DuckDBPyConnection) -> dict[int, PlayerBars]:
+def _results(conn: duckdb.DuckDBPyConnection, pid: int, year: int) -> Results | None:
+    row = conn.execute(
+        "SELECT pa, ba, est_ba, woba, est_woba FROM statcast_batting_expected"
+        " WHERE player_id = ? AND year = ?",
+        [pid, year],
+    ).fetchone()
+    if row is None or row[0] is None:
+        return None
+    return Results(pa=int(row[0]), ba=row[1], est_ba=row[2], woba=row[3], est_woba=row[4])
+
+
+def _bars(conn: duckdb.DuckDBPyConnection, latest: int) -> dict[int, PlayerBars]:
     """Each player's bars from his latest ranked season that has any mark."""
     cols = ", ".join(LABELS)
     out: dict[int, PlayerBars] = {}
@@ -107,20 +177,32 @@ def _bars(conn: duckdb.DuckDBPyConnection) -> dict[int, PlayerBars]:
     )
     for pid, name, year, ingested, *vals in cur.fetchall():
         marks = [
-            Mark(key=k, label=LABELS[k], percentile=_whole(v, f"{name} {year} {k}"))
+            Mark(
+                key=k,
+                label=LABELS[k],
+                percentile=_whole(v, f"{name} {year} {k}"),
+                gloss=GLOSSES.get(k),
+                neutral=k in NEUTRAL,
+            )
             for k, v in zip(LABELS, vals, strict=True)
             if v is not None
         ]
         if not marks:
             continue
         marks.sort(key=lambda m: (-m.percentile, m.label))
+        if all(m.neutral for m in marks):
+            continue
+        results = _results(conn, int(pid), int(year))
         out[int(pid)] = PlayerBars(
             player_id=int(pid),
             name=str(name),
             season=int(year),
-            sources=[SOURCE],
+            latest_season=latest,
+            sources=[SOURCE, *([SOURCE_EXPECTED] if results else [])],
             coverage_window=COVERAGE_WINDOW,
             through=ingested.date(),
+            finding=finding(marks),
+            results=results,
             marks=marks,
         )
     return out
@@ -146,7 +228,7 @@ def export_players(conn: duckdb.DuckDBPyConnection, out_dir: Path) -> dict[str, 
         raise ExportError("statcast_batter_percentile_ranks is empty")
     latest = int(row[0])
     _, roster = _roster(conn)
-    bars = _bars(conn)
+    bars = _bars(conn, latest)
     has_row = {
         int(r[0])
         for r in conn.execute(
@@ -158,9 +240,8 @@ def export_players(conn: duckdb.DuckDBPyConnection, out_dir: Path) -> dict[str, 
     result: dict[str, list[str]] = {"written": [], "stale": [], "no_data": [], "missing_bars": []}
     for pid, name in roster:
         if pid in bars:
-            (out_dir / f"{pid}.json").write_text(
-                bars[pid].model_dump_json(indent=2), encoding="utf-8"
-            )
+            rec = bars[pid].model_copy(update={"name": name})
+            (out_dir / f"{pid}.json").write_text(rec.model_dump_json(indent=2), encoding="utf-8")
             result["written"].append(name)
             if bars[pid].season != latest:
                 result["stale"].append(f"{name} ({bars[pid].season})")
