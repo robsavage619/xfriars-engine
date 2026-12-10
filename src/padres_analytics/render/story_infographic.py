@@ -31,7 +31,7 @@ from padres_analytics.render.tokens import (
     SLATE,
     SPACE_GROTESK_TTF,
     TEXT_MUTED,
-    XFRIARS_LOGO_MARKER_PNG,
+    XFRIARS_LOGO_CARD_PNG,
     XFRIARS_LOGO_PNG,
 )
 
@@ -47,14 +47,12 @@ def xfriars_logo_uri() -> str:
     Raises:
         FileNotFoundError: if the logo asset is absent.
     """
-    for asset in (XFRIARS_LOGO_PNG, XFRIARS_LOGO_MARKER_PNG):
+    for asset in (XFRIARS_LOGO_PNG, XFRIARS_LOGO_CARD_PNG):
         if not asset.exists():
             raise FileNotFoundError(
                 f"xFriars logo asset missing: {asset} — cards must use the real logo"
             )
-    return (
-        "data:image/png;base64," + base64.b64encode(XFRIARS_LOGO_MARKER_PNG.read_bytes()).decode()
-    )
+    return "data:image/png;base64," + base64.b64encode(XFRIARS_LOGO_CARD_PNG.read_bytes()).decode()
 
 
 _W = 480

@@ -70,7 +70,7 @@ from padres_analytics.render.tokens import (
     VIEWPORT_H,
     VIEWPORT_W,
     XBH_FILL,
-    XFRIARS_LOGO_MARKER_PNG,
+    XFRIARS_LOGO_CARD_PNG,
 )
 
 if TYPE_CHECKING:
@@ -206,7 +206,7 @@ def _token_kwargs() -> dict[str, object]:
         "barlow_regular_ttf": str(BARLOW_REGULAR_TTF),
         "barlow_semibold_ttf": str(BARLOW_SEMIBOLD_TTF),
         "barlow_bold_ttf": str(BARLOW_BOLD_TTF),
-        "xfriars_logo": str(XFRIARS_LOGO_MARKER_PNG),
+        "xfriars_logo": str(XFRIARS_LOGO_CARD_PNG),
         "paper_grain": str(ASSETS_DIR / "paper_grain.jpg"),
         "d3_js": str(D3_JS),
         "plot_js": str(PLOT_JS),
