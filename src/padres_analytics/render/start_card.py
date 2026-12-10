@@ -96,18 +96,6 @@ def _signed(value: float) -> str:
     return s if s.startswith("-") else f"+{s}"
 
 
-def _rings(
-    marks: list[dict[str, Any]], box: tuple[float, float, float, float]
-) -> list[tuple[float, float]]:
-    """Centers of filled marks outside the edge band (layout only)."""
-    x_lo, y_lo, x_hi, y_hi = box
-    return [
-        (m["cx"], m["cy"])
-        for m in marks
-        if m["whiff"] and not (x_lo <= m["cx"] <= x_hi and y_lo <= m["cy"] <= y_hi)
-    ]
-
-
 def _crease_clip() -> str:
     """Even-odd clip path that keeps fold creases off the plot square and the table."""
     px, ph = LAYOUT["plot_x"], LAYOUT["plot"]
@@ -122,7 +110,6 @@ def _crease_clip() -> str:
 def _code_labels(
     marks: list[dict[str, Any]],
     zlabel: tuple[float, float, str],
-    rings: list[tuple[float, float]],
     rule: tuple[float, float, float, float],
     plot: tuple[float, float, float, float],
 ) -> list[dict[str, Any]]:
@@ -151,10 +138,9 @@ def _code_labels(
     placed.append((lo, zy - 12, lo + _ZL_W, zy + 4))
     rx0, ry0, rx1, ry1 = rule
     px0, py0, px1, py1 = plot
-    ring_set = set(rings)
 
     def radius(m: dict[str, Any]) -> float:
-        if (m["cx"], m["cy"]) in ring_set:
+        if m["chase"]:
             return _R_RING
         return _R_FILLED if m["whiff"] else _R_HOLLOW
 
@@ -171,17 +157,17 @@ def _code_labels(
             if m["code"] not in codes:
                 codes.append(m["code"])
         text = "·".join(codes)
-        w = 6.5 * len(text)
+        w = 7.2 * len(text)
         xs, ys = [m["cx"] for m in g], [m["cy"] for m in g]
-        d = 13.0 if any((m["cx"], m["cy"]) in ring_set for m in g) else 11.0
+        d = 13.0 if any(m["chase"] for m in g) else 11.0
         mx, my = sum(xs) / len(xs), sum(ys) / len(ys)
         sides = [
-            (max(xs) + d, my + 3.5, "start", (max(xs) + d, my - 6, max(xs) + d + w, my + 4)),
-            (min(xs) - d, my + 3.5, "end", (min(xs) - d - w, my - 6, min(xs) - d, my + 4)),
+            (max(xs) + d, my + 4, "start", (max(xs) + d, my - 7, max(xs) + d + w, my + 4)),
+            (min(xs) - d, my + 4, "end", (min(xs) - d - w, my - 7, min(xs) - d, my + 4)),
             (mx, min(ys) - d - 2, "middle",
-             (mx - w / 2, min(ys) - d - 11, mx + w / 2, min(ys) - d - 1)),
-            (mx, max(ys) + d + 11, "middle",
-             (mx - w / 2, max(ys) + d + 2, mx + w / 2, max(ys) + d + 12)),
+             (mx - w / 2, min(ys) - d - 12, mx + w / 2, min(ys) - d - 1)),
+            (mx, max(ys) + d + 12, "middle",
+             (mx - w / 2, max(ys) + d + 2, mx + w / 2, max(ys) + d + 13)),
         ]  # fmt: skip
         for tx, ty, anc, (x0, y0, x1, y1) in sides:
             for ex in (rx0, rx1):
@@ -320,6 +306,12 @@ def _view(facts: dict[str, Any]) -> dict[str, Any]:
         code = p["pitch_type"]
         colors[code] = _PITCH_COLORS.get(code, _FALLBACK_COLORS[i % 6])
 
+    hw = zone["half_width"]
+
+    def inside(s: dict[str, Any]) -> bool:
+        """The same per-swing zone test the builder uses for the counts."""
+        return abs(s["x"]) <= hw and zone["sz_bot"] <= s["z"] <= zone["sz_top"]
+
     marks = []
     for s in facts["swings"]:
         off = not (_FX0 <= s["x"] <= _FX1 and _FZ0 <= s["z"] <= _FZ1)
@@ -333,17 +325,17 @@ def _view(facts: dict[str, Any]) -> dict[str, Any]:
                 "cy": cy,
                 "clamped": off,
                 "whiff": bool(s["whiff"]),
+                "chase": bool(s["whiff"]) and not inside(s),
                 "color": colors.get(s["pitch_type"], "#5A4636"),
                 "code": s["pitch_type"],
             }
         )
     rc = facts["region_counts"]
-    hw = zone["half_width"]
     phw = zone.get("plate_half_width", hw)
     m = (hw - phw) * scale
     rule = (px(-phw), pz(zone["sz_top"]), px(phw), pz(zone["sz_bot"]))
     band = (px(-hw), pz(zone["sz_top"]) - m, px(hw), pz(zone["sz_bot"]) + m)
-    rings = _rings(marks, band)
+    rings = [(m["cx"], m["cy"]) for m in marks if m["chase"]]
     zlabel = (round(ox + pw - 4, 1), oy + 14.0, "end")
     rows = []
     bars = _bars(facts["pitches"])
@@ -419,17 +411,17 @@ def _view(facts: dict[str, Any]) -> dict[str, Any]:
         "grid": _grid(*rule),
         "plate": _plate(px(0), band[3], phw, scale, oy + ph),
         "x_ticks": [
-            (ox, f"{_FX0:g} ft", "start"),
-            (ox + pw, f"{_FX1:g} ft", "end"),
+            (ox + 4, f"{_FX0:g} ft", "start"),
+            (ox + pw - 4, f"{_FX1:g} ft", "end"),
         ],
-        "tick_y": ph + 13,
+        "tick_y": ph - 5,
         "off_chart": off_chart,
-        "off_x": ox + pw / 2,
+        "off_x": ox + 4,
         "rings": rings,
         "has_gold": has_gold,
         "gold_color": _GOLD_BAR,
-        "codes": _code_labels(marks, zlabel, rings, rule, (ox, oy, ox + pw, oy + ph)),
-        "z_ticks": [(pz(float(z)), f"{z} ft" if z == 4 else str(z)) for z in (1, 2, 3, 4)],
+        "codes": _code_labels(marks, zlabel, rule, (ox, oy, ox + pw, oy + ph)),
+        "z_ticks": [(pz(float(z)), str(z)) for z in (1, 2, 3, 4)],
     }
 
 

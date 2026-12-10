@@ -34,6 +34,16 @@ def test_every_2026_start_builds_and_passes_digit_audit() -> None:
                 blob = json.dumps(facts)
                 text = _visible_text(start_card_html(facts))
                 missing = [n for n in re.findall(r"\d+(?:\.\d+)?", text) if n not in blob]
+                from .test_start_card_render import mark_counts
+
+                html = start_card_html(facts)
+                rc = facts["region_counts"]
+                got = mark_counts(html)
+                if (got["chased"], got["in_zone"]) != (
+                    rc["chase_whiffs"],
+                    rc["in_zone_whiffs"],
+                ) or (got["hollow"] + got["in_zone"] + got["chased"] != len(facts["swings"])):
+                    failures["MarkCounts"].append((gpk, pid, f"{got} vs {rc}"))
                 if missing:
                     failures["DigitAudit"].append((gpk, pid, f"not in facts: {missing}"))
             except Exception as exc:

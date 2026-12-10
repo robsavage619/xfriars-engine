@@ -181,7 +181,7 @@ def test_code_labels_never_overprint() -> None:
         {"x": 0.04, "z": 2.0, "whiff": True, "pitch_type": "FF"},
     ]
     html = start_card_html(facts)
-    labels = re.findall(r'text-anchor="\w+" font-size="10"[^>]*>(FF|SL)</text>', html)
+    labels = re.findall(r'text-anchor="\w+" font-size="11"[^>]*>(FF|SL)</text>', html)
     assert len(labels) < 3
 
 
@@ -381,7 +381,11 @@ def test_legend_glyph_shares_its_lines_row() -> None:
     lg = css.split(".legend .lg {")[1].split("}")[0]
     assert "display: flex" in lg and "align-items: center" in lg
     rows = re.findall(r'<div class="lg[ a-z]*"><svg[^>]*>.*?</svg><span>([^<]+)</span></div>', html)
-    assert rows == ["swing-and-miss", "contact or foul", "chased miss"]
+    assert rows == [
+        "missed, in the zone",
+        "missed, chased (outside his zone)",
+        "contact or foul",
+    ]
 
 
 def test_logos_present_and_degrade_cleanly(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -490,12 +494,12 @@ def _circles(html: str) -> list[tuple[float, float, float]]:
 def _code_boxes(html: str) -> list[tuple[float, float, float, float]]:
     boxes = []
     for x, y, anc, code in re.findall(
-        r'<text x="([\d.]+)" y="([\d.]+)" text-anchor="(\w+)" font-size="10"[^>]*>([^<]+)</text>',
+        r'<text x="([\d.]+)" y="([\d.]+)" text-anchor="(\w+)" font-size="11"[^>]*>([^<]+)</text>',
         html,
     ):
-        x, y, w = float(x), float(y), 6.5 * len(code)
+        x, y, w = float(x), float(y), 7.2 * len(code)
         x0 = {"start": x, "end": x - w}.get(anc, x - w / 2)
-        boxes.append((x0, y - 9.5, x0 + w, y + 1.5))
+        boxes.append((x0, y - 10, x0 + w, y + 2))
     return boxes
 
 
@@ -510,4 +514,35 @@ def test_no_code_box_touches_any_marker_and_codes_draw_first(facts: dict) -> Non
             dx = max(x0 - cx, 0.0, cx - x1)
             dy = max(y0 - cy, 0.0, cy - y1)
             assert (dx * dx + dy * dy) ** 0.5 >= r + 3, ((x0, y0, x1, y1), (cx, cy, r))
-    assert html.index('font-size="10" font-weight="700"') < html.index('class="hol"')
+    assert html.index('font-size="11" font-weight="700"') < html.index('class="hol"')
+
+
+def mark_counts(html: str) -> dict[str, int]:
+    """Mark classes as drawn: hollow, plain filled, ringed filled."""
+    fil = len(re.findall(r'class="fil"', html))
+    ring = len(re.findall(r'class="chase"', html))
+    return {"hollow": len(re.findall(r'class="hol"', html)), "in_zone": fil - ring, "chased": ring}
+
+
+def test_marks_match_numerals_including_edge_swings() -> None:
+    facts = _dense(12)
+    zone = facts["zone"]
+    edge = [
+        {"x": 0.0, "z": zone["sz_top"], "whiff": True, "pitch_type": "FF"},
+        {"x": zone["half_width"], "z": zone["sz_bot"], "whiff": True, "pitch_type": "SI"},
+        {"x": 0.0, "z": zone["sz_top"] + 0.01, "whiff": True, "pitch_type": "SL"},
+    ]
+    facts["swings"] += edge
+    rc = {"in_zone_whiffs": 0, "chase_whiffs": 0, "in_zone_swings": 0, "chase_swings": 0}
+    for sw in facts["swings"]:
+        inz = abs(sw["x"]) <= zone["half_width"] and zone["sz_bot"] <= sw["z"] <= zone["sz_top"]
+        rc["in_zone_swings" if inz else "chase_swings"] += 1
+        if sw["whiff"]:
+            rc["in_zone_whiffs" if inz else "chase_whiffs"] += 1
+    facts["region_counts"] = rc
+    html = start_card_html(facts)
+    got = mark_counts(html)
+    assert got["chased"] == rc["chase_whiffs"] and got["in_zone"] == rc["in_zone_whiffs"]
+    assert got["hollow"] + got["in_zone"] + got["chased"] == len(facts["swings"])
+    text = _visible_text(html)
+    assert f"{rc['chase_whiffs']} of {rc['chase_swings']}" in text
