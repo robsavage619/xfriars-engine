@@ -27,6 +27,7 @@ import re
 from typing import TYPE_CHECKING
 
 from padres_analytics.detect.angles import lead_gloss
+from padres_analytics.voice import banned_phrases
 
 if TYPE_CHECKING:
     from padres_analytics.detect.angles import StoryAngle
@@ -58,17 +59,8 @@ _BAIT = (
     "drop a follow",
     "comment below if",
 )
-# Tells that read as AI-written — off-brand for a human analyst voice.
-_AI_TELLS = (
-    "delve",
-    "in the realm of",
-    "it's worth noting",
-    "a testament to",
-    "tapestry",
-    "navigating the",
-    "in today's fast-paced",
-)
 _URL = re.compile(r"https?://|www\.", re.IGNORECASE)
+_EMOJI = re.compile("[\U0001f300-\U0001faff\u2600-\u27bf]")
 
 
 def reply_hook(angle: StoryAngle) -> str | None:
@@ -91,7 +83,7 @@ def reply_hook(angle: StoryAngle) -> str | None:
         "contact_change": "Found something at the plate, or small-sample noise?"
         if up
         else "Lost the barrel, or noise that evens out?",
-        "league_control": "Him, or is the whole league hot right now? You buying it?",
+        "league_control": "Him, or is the whole league hot right now?",
     }
     return hooks.get(angle.key)
 
@@ -99,13 +91,14 @@ def reply_hook(angle: StoryAngle) -> str | None:
 def build_caption(angle: StoryAngle) -> str:
     """The main post: a line-1 verdict hook, plus a debate question when the angle has one.
 
+    No confidence tag: that belongs on the card or in the first reply (VOICE.md).
+
     Uses only the angle's own (audited) numbers, no link, no jargon left unglossed-
     elsewhere — the explainer and any link ride in :func:`first_reply`. A draft for
     the caption skill to sharpen; this guarantees the engagement shape.
     """
     hook = reply_hook(angle)
-    lead = f"{angle.headline} {hook}" if hook else angle.headline
-    return f"{lead} ({angle.confidence} confidence)"
+    return f"{angle.headline} {hook}" if hook else angle.headline
 
 
 def first_reply(angle: StoryAngle) -> str | None:
@@ -122,12 +115,12 @@ def first_reply(angle: StoryAngle) -> str | None:
 
 
 def tell_audit(text: str) -> list[str]:
-    """Flag AI-written tells. Empty means none of the banned phrases appear."""
+    """Flag the banned tells in VOICE.md. Empty means none of them appear."""
     low = text.lower().replace("\u2019", "'")  # chat windows paste curly apostrophes
     return [
         f"AI-tell '{tell}' — off-brand for a human analyst voice"
-        for tell in _AI_TELLS
-        if tell in low
+        for tell in banned_phrases()
+        if re.search(rf"\b{re.escape(tell)}\b", low)
     ]
 
 
@@ -147,6 +140,10 @@ def caption_audit(text: str) -> list[str]:
         if phrase in low:
             out.append(f"engagement-bait '{phrase}' — X demotes begging for interactions")
             break
+    if "#padres" in low:
+        out.append("#Padres is redundant on a Padres account — drop it")
+    if len(_EMOJI.findall(text)) > 1:
+        out.append("more than one emoji — VOICE.md allows one, only if it earns it")
     out.extend(tell_audit(text))
     if len(text) > MAX_LEN:
         out.append(f"{len(text)} chars — over {MAX_LEN}; tighten so reach isn't clipped")

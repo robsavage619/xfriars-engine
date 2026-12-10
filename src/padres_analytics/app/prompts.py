@@ -28,6 +28,8 @@ from datetime import date
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from padres_analytics import voice
+
 if TYPE_CHECKING:
     import duckdb
 
@@ -52,27 +54,6 @@ or return the honest-exit response. A downstream digit audit compares every digi
 token in your output against the source data and rejects the whole deliverable on
 a single mismatch, so a guessed number does not get published; it gets thrown away
 along with the rest of your work."""
-
-_VOICE = """\
-VOICE
-Sharp, credible baseball analyst who happens to be a Padres fan. The number is the
-news — lead with it. Declarative sentences, active voice. An opinion only when the
-finding earns one: a 52-year streak earns a take, a .500 record on a Tuesday does not.
-
-Banned — any one of these means a rewrite:
-- Hype scaffolding: "let's dive in", "buckle up", "here's why that matters"
-- The pivot tic: "it's not just X — it's Y"
-- Rhetorical openers: "Did you know?", "What do you get when..."
-- Wrap-up filler: "simply put", "bottom line", "at the end of the day"
-- Manufactured awe: "historic", "remarkable", "incredible", "stunning" — the number
-  carries the weight, adjectives dilute it
-- Emoji/hashtag stuffing (one emoji maximum, and only if it earns its place;
-  #Padres is redundant on a Padres account)
-- The same sentence structure three posts running — that reads as a bot
-
-Read it aloud before you commit. If it sounds like a brand account, rewrite it. If
-it sounds like a knowledgeable fan on baseball Twitter, ship it."""
-
 
 _TASTE_FOR_POSTS = """\
 FAN CONTEXT — judgment only, never a source of numbers
@@ -313,7 +294,7 @@ def draft_prompt(conn: duckdb.DuckDBPyConnection, candidate_id: str) -> PromptSp
     contract = {
         "candidate_id": cand["candidate_id"],
         "draft_kind": "feed",
-        "text": "<the post, 280 characters max, every number from the dossier>",
+        "text": "<the post, 270 characters max, every number from the dossier>",
         "is_projection": False,
         "interesting_judgment": "<one sentence: why this is worth a reader's attention>",
         "humanized": False,
@@ -342,14 +323,14 @@ facts_json (verbatim — every digit you write must appear here):
 
 {_COVERAGE}
 
-{_taste_block()}{_VOICE}
+{_taste_block()}{voice.block("tweet")}
 
 OUTPUT CONTRACT
 Return exactly this JSON shape:
 {_fence(contract)}
 
 Field notes:
-- "text": the post itself. 280 characters hard maximum, counted including spaces.
+- "text": the post itself. 270 characters maximum, counted including spaces.
 - "is_projection": true only if the claim is about what WILL happen, not what has.
 - "interesting_judgment": your honest read on why this clears the bar. If you find
   yourself straining to write it, that is the finding telling you to take the exit.
@@ -414,7 +395,7 @@ facts_json:
     contract = {
         "candidate_id": "<the candidate_id above>",
         "draft_kind": "feed",
-        "text": "<the post, 280 characters max>",
+        "text": "<the post, 270 characters max>",
         "is_projection": False,
         "interesting_judgment": "<what the dive established that the lead alone did not>",
         "humanized": False,
@@ -453,7 +434,7 @@ already run. Your job is the reasoning they cannot do.{candidate_block}
 
 {_COVERAGE}
 
-{_taste_block()}{_VOICE}
+{_taste_block()}{voice.block("tweet")}
 
 OUTPUT CONTRACT
 If the lead survives, return exactly:
@@ -530,7 +511,8 @@ can only catch what the packet exposes; treat that list as where to look hardest
 - editor: is it worth a reader's attention, or true-but-empty? Where FAN CONTEXT
   is given above, judge against it.
   Failure modes: trivial, tautological, filter_artifact
-- voice: does it read as a knowledgeable fan, or as a bot?
+- voice: does it read as a knowledgeable fan, or as a bot? Judge a post against
+  the tweet voice and an article against the long-form voice.
   Failure modes: voice_tell, register_mismatch, jargon_ungloss
 
 CONFIDENCE IS LOAD-BEARING

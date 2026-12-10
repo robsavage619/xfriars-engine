@@ -29,7 +29,7 @@ def test_post_leads_with_hook_and_asks_when_there_is_an_argument() -> None:
     """The main post opens with the verdict and asks a real question when the angle has one."""
     cap = build_caption(_angle("change"))
     assert cap.startswith("Gavin Sheets has cooled hard")  # line-1 hook
-    assert cap.rstrip().endswith("confidence)") and "?" in cap  # a real question, then the tag
+    assert cap.endswith("?") and "confidence" not in cap  # question last, no tag
     assert "http" not in cap  # no link in the post
 
 
@@ -45,7 +45,7 @@ def test_an_angle_with_no_real_argument_gets_no_question() -> None:
     angle = _angle("power_outlier")
     assert reply_hook(angle) is None
     cap = build_caption(angle)
-    assert "?" not in cap and cap.endswith("(high confidence)")
+    assert "?" not in cap and "confidence" not in cap
     assert not any("reply hook" in w or "question" in w for w in caption_audit(cap))
 
 
@@ -72,3 +72,11 @@ def test_audit_flags_what_x_demotes() -> None:
 def test_audit_passes_a_clean_post() -> None:
     """A tight, question-ending, link-free post has nothing to flag."""
     assert caption_audit(build_caption(_angle("change"))) == []
+
+
+def test_tells_and_limits_come_from_voice_md() -> None:
+    """The audit reads VOICE.md, so a tweet-list tell and #Padres are flagged."""
+    assert any("buckle up" in w for w in caption_audit("Buckle up. He is hot."))
+    assert any("#Padres" in w for w in caption_audit("He is hot. #Padres"))
+    assert any("emoji" in w for w in caption_audit("Hot \U0001f525\U0001f525"))
+    assert not caption_audit("He has cooled hard.")
