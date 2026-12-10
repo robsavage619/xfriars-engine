@@ -34,8 +34,8 @@
 - [ ] 5.1 Home page
 - [x] 5.2 Player pages (2026-12-10: `/players/` index and one page per 40-man position player in the `xfriars` repo, fed by `export/players.py`; phone and desktop renders reviewed by dataviz-designer, two rounds. 19 of 19 position players have a page; pitchers have none, the ranks table is batters only)
 - [ ] 5.3 Method page
-- [ ] 5.4 Source credits, Retrosheet notice and non-affiliation statement on every page
-- [ ] 5.5 Ship font and library license texts beside the files
+- [x] 5.4 Source credits, Retrosheet notice and non-affiliation statement on every page (2026-12-10: all pages use `src/components/Footer.astro`; `scripts/check-budget.mjs` fails the build when a page lacks any of the three, red-green checked on a page without them; 23 pages pass)
+- [x] 5.5 Ship font and library license texts beside the files (2026-12-10: Big Shoulders Display, Space Grotesk, Caveat and Rock Salt license texts copied to `public/licenses/` at build and linked from every footer; the build fails on a broken license link. No D3, Plot or animation library is installed, so none needs a text)
 
 ## 6. Launch
 
