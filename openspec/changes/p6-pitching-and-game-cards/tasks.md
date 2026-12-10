@@ -17,10 +17,10 @@
 ## 3. 6c Per-game card
 
 - [x] 3.1 Define the turning point rule (see `turning-point.md`)
-- [ ] 3.2 Designer CONCEPT
+- [x] 3.2 Designer CONCEPT (dropped 2026-12-10: the card was built before a CONCEPT pass, so it would only rank forms after the fact)
 - [x] 3.3 Build the card (fixed bands, one ball per run, gold decision plate chosen by Rob 2026-12-09)
 - [x] 3.4 READBACK and REVIEW
-- [ ] 3.5 Replay the 2026 schedule: 162 cards, none skipped silently
+- [x] 3.5 Replay the 2026 schedule: 162 cards, none skipped silently (2026-12-10: all 162 finals carry a game card and a start card, 324 cards; `pad final-cards` queued 276 new, `--refresh` redrew all 324, 0 failed, 0 audited only)
 
 ## 4. 6d Automation
 
