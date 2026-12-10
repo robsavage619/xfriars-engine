@@ -394,3 +394,19 @@ def test_cli_draft_ingest_warns_on_unhumanized_copy_and_tells(
     assert result.exit_code == 0
     assert "Warning (humanizer)" in result.output
     assert "Warning (ai_tells)" in result.output
+
+
+def test_a_pasted_draft_that_breaks_the_post_limits_is_flagged(
+    padres_db: duckdb.DuckDBPyConnection, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Advisory: #Padres and a link are named from VOICE.md's limits, and the draft still lands."""
+    monkeypatch.setattr("padres_analytics.tweets.draft.ingest_draft", lambda *_: "d1")
+    outcome = results.land(
+        padres_db,
+        json.dumps({"candidate_id": "c", "text": "Tatis is hot. https://x.com/a #Padres"}),
+        inbox=tmp_path,
+        cards_dir=tmp_path,
+    )
+    gate = next(g for g in outcome.gates if g["name"] == "post_shape")
+    assert outcome.accepted is True and gate["ok"] is False
+    assert "#Padres" in gate["detail"] and "post shape" in outcome.summary

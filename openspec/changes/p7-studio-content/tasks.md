@@ -10,7 +10,7 @@
 ## 2. 7b Prompts
 
 - [x] 2.1 Add league comparison, sample size, caveats and past posts to dive and draft prompts: `_context_block` in app/prompts.py; facts and review-packet only, missing items stated as missing
-- [ ] 2.2 Read voice rules from the single source (open: the single voice source does not exist yet, blocked on p3 5.x rulings)
+- [x] 2.2 Read voice rules from the single source: draft and dive prompts embed `voice.block('tweet')` from `VOICE.md`; pasted drafts get the tell and post-shape advisory gates (`app/results.py`) from the same file
 
 ## 3. 7c Rejections
 

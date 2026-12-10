@@ -119,15 +119,20 @@ def _archive(payload: dict[str, Any], kind: str, inbox: Path) -> Path:
 
 
 def advisory_gates(payload: dict[str, Any]) -> list[dict[str, Any]]:
-    """Copy checks that flag and never reject: humanize-first order and AI tells.
+    """Copy checks that flag and never reject: humanize-first order, AI tells, post shape.
+
+    Tells and post limits (link, hashtags, emoji, length) come from ``VOICE.md``
+    through ``caption``, so a pasted draft meets the same rules the prompt stated.
 
     The humanizer is a skill, not code, so the order is checked by declaration: a
     draft must say it was humanized before it reaches the digit audit. Copy
     humanized after the audit has passed was never audited in its final form.
     """
-    from padres_analytics.caption import tell_audit
+    from padres_analytics.caption import caption_audit, tell_audit
 
-    tells = tell_audit(str(payload.get("text", "")))
+    text = str(payload.get("text", ""))
+    tells = tell_audit(text)
+    shape = [w for w in caption_audit(text) if not w.startswith("AI-tell")]
     humanized = payload.get("humanized") is True
     return [
         {
@@ -139,6 +144,7 @@ def advisory_gates(payload: dict[str, Any]) -> list[dict[str, Any]]:
             '"humanized": true and paste it again, so the digit audit sees the final copy',
         },
         {"name": "ai_tells", "ok": not tells, "detail": "; ".join(tells) or "passed"},
+        {"name": "post_shape", "ok": not shape, "detail": "; ".join(shape) or "passed"},
     ]
 
 
@@ -199,9 +205,11 @@ def _ingest_draft_payload(
     for name in ("schema", "digit_audit", "scope_guard", "render", "verification"):
         gates.append({"name": name, "ok": True, "detail": "passed"})
     gates.extend(advisory)
-    humanizer, tells = advisory
-    flag = (" Humanize and paste it again." if not humanizer["ok"] else "") + (
-        " Fix the AI tells before posting." if not tells["ok"] else ""
+    humanizer, tells, shape = advisory
+    flag = (
+        (" Humanize and paste it again." if not humanizer["ok"] else "")
+        + (" Fix the AI tells before posting." if not tells["ok"] else "")
+        + (" Fix the post shape before posting." if not shape["ok"] else "")
     )
     return GateResult(
         kind="draft",

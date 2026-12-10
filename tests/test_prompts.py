@@ -316,3 +316,18 @@ def test_draft_and_dive_prompts_carry_their_context(
         assert "earlier tatis post" in flat
     lead = _lead(padres_db)
     assert "league comparison" in _flat(prompts.dive_prompt(padres_db, lead).prompt)
+
+
+def test_draft_and_dive_prompts_carry_the_voice_source(
+    padres_db: duckdb.DuckDBPyConnection,
+) -> None:
+    """Both prompts embed VOICE.md's tweet block, so an edit there reaches the next prompt."""
+    from padres_analytics import voice
+
+    block = _flat(voice.block("tweet"))
+    candidate_id = _candidate(padres_db)
+    for spec in (
+        prompts.draft_prompt(padres_db, candidate_id),
+        prompts.dive_prompt(padres_db, _lead(padres_db)),
+    ):
+        assert block in _flat(spec.prompt)
