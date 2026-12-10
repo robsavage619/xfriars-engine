@@ -14,7 +14,7 @@
 
 - [x] 3.1 Search prior art (`prior-art.md`: no page like it found)
 - [x] 3.2 Export rejects with reasons from `pad boring` (`export/cutting_room.py`, `python -m padres_analytics.export cutting-room <dir>`)
-- [x] 3.3 Build the page and regenerate it on each run (xfriars `cutting-room.astro`; `pad daily` rewrites the page data on each run via `run_briefing(site_dir=SITE_DATA_DIR)`; Studio's chains in `app/chains.py` do not pass it yet)
+- [x] 3.3 Build the page and regenerate it on each run (xfriars `cutting-room.astro`; `pad daily` rewrites the page data on each run via `run_briefing(site_dir=SITE_DATA_DIR)`; Studio's discover and daily chains pass it too)
 
 ## 4. 9d Percentile bars
 
