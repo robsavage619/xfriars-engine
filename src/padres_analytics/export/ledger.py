@@ -8,6 +8,7 @@ beyond sorting. Run ``python -m padres_analytics.export.ledger <dir> <player_id>
 from __future__ import annotations
 
 import sys
+from collections.abc import Callable
 from datetime import date
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
@@ -15,7 +16,7 @@ from typing import TYPE_CHECKING, Literal
 from pydantic import BaseModel, ConfigDict
 
 from padres_analytics.detect.weak_contact import PEER_BAND, WEAK_XWOBA, peer_comparison
-from padres_analytics.export import ExportError
+from padres_analytics.export import Card, ExportError
 
 if TYPE_CHECKING:
     import duckdb
@@ -59,6 +60,7 @@ class Peers(_Strict):
     peers: int
     peers_with_as_many_hits: int
     peer_weak_hits: list[int]
+    peer_weak_balls: list[int]
 
 
 class Ledger(_Strict):
@@ -74,29 +76,35 @@ class Ledger(_Strict):
     unrated: int
     peers: Peers | None
     months: list[Month]
+    card: Card | None = None
 
 
 _PEER_SQL = """
 WITH p AS (
     SELECT player_id, COUNT(*) AS bip,
            COUNT(*) FILTER (WHERE events IN ('single', 'double', 'triple', 'home_run')
-                            AND estimated_woba < ?) AS weak_hits
+                            AND estimated_woba < ?) AS weak_hits,
+           COUNT(*) FILTER (WHERE estimated_woba < ?) AS weak_balls
     FROM (SELECT DISTINCT player_id, game_date, game_pk, at_bat_number, pitch_number,
                           estimated_woba, events
           FROM statcast_batted_balls
           WHERE season = ? AND game_type = 'R' AND estimated_woba IS NOT NULL)
     GROUP BY player_id
 )
-SELECT p.weak_hits FROM p JOIN (SELECT bip FROM p WHERE player_id = ?) f
+SELECT p.weak_hits, p.weak_balls FROM p JOIN (SELECT bip FROM p WHERE player_id = ?) f
   ON ABS(p.bip - f.bip) <= ? * f.bip
-WHERE p.player_id <> ? ORDER BY p.weak_hits DESC
+WHERE p.player_id <> ? ORDER BY p.weak_hits DESC, p.weak_balls DESC, p.player_id
 """
 
 
-def peer_weak_hits(conn: duckdb.DuckDBPyConnection, player_id: int, season: int) -> list[int]:
-    """Each peer's hits on balls rated under .250, most first, same peers as the detector."""
-    rows = conn.execute(_PEER_SQL, [WEAK_XWOBA, season, player_id, PEER_BAND, player_id])
-    return [int(r[0]) for r in rows.fetchall()]
+def peer_weak_hits(
+    conn: duckdb.DuckDBPyConnection, player_id: int, season: int
+) -> list[tuple[int, int]]:
+    """Each peer's (hits, balls) rated under .250, most hits first, same peers as the detector."""
+    rows = conn.execute(
+        _PEER_SQL, [WEAK_XWOBA, WEAK_XWOBA, season, player_id, PEER_BAND, player_id]
+    )
+    return [(int(r[0]), int(r[1])) for r in rows.fetchall()]
 
 
 def export_ledger(
@@ -134,7 +142,7 @@ def export_ledger(
     counts = peer_weak_hits(conn, player_id, season) if pc else []
     if pc and (
         len(counts) != pc["peers"]
-        or sum(c >= int(pc["weak_hits"]) for c in counts) != pc["peers_with_as_many_hits"]
+        or sum(c[0] >= int(pc["weak_hits"]) for c in counts) != pc["peers_with_as_many_hits"]
     ):
         raise ExportError(f"{player_id}: peer distribution disagrees with the detector")
     rec = Ledger(
@@ -151,12 +159,44 @@ def export_ledger(
             weak_hits=int(pc["weak_hits"]),
             peers=int(pc["peers"]),
             peers_with_as_many_hits=int(pc["peers_with_as_many_hits"]),
-            peer_weak_hits=counts,
+            peer_weak_hits=[c[0] for c in counts],
+            peer_weak_balls=[c[1] for c in counts],
         ),
         months=months,
     )
     out_dir.mkdir(parents=True, exist_ok=True)
     (out_dir / f"ledger-{player_id}.json").write_text(
+        rec.model_dump_json(indent=1), encoding="utf-8"
+    )
+    return rec
+
+
+def export_ledger_card(
+    rec: Ledger,
+    out_dir: Path,
+    *,
+    render_fn: Callable[[Ledger, Path], Path] | None = None,
+) -> Ledger:
+    """Render ``og/ledger-<player_id>.png`` and rewrite the record with its ``card``.
+
+    The alt text passes the digit audit and scope guard first, and the render audits every
+    string it draws against the record before it writes a PNG.
+
+    Raises:
+        ExportError: A gate failed or the card did not render.
+    """
+    from padres_analytics.render import og_card
+    from padres_analytics.render.ledger_card import alt_text, facts_of, render_ledger_card
+
+    alt = alt_text(rec)
+    rel = f"og/ledger-{rec.player_id}.png"
+    try:
+        og_card.gate_alt(facts_of(rec), alt, f"this season {rec.season}")
+        (render_fn or render_ledger_card)(rec, out_dir / rel)
+    except (ValueError, RuntimeError) as exc:
+        raise ExportError(f"ledger card refused: {exc}") from exc
+    rec = rec.model_copy(update={"card": Card(file=rel, alt=alt)})
+    (out_dir / f"ledger-{rec.player_id}.json").write_text(
         rec.model_dump_json(indent=1), encoding="utf-8"
     )
     return rec
@@ -169,4 +209,5 @@ if __name__ == "__main__":
         sys.exit("usage: python -m padres_analytics.export.ledger <dir> <player_id> <season> [db]")
     with connect(Path(sys.argv[4]) if len(sys.argv) == 5 else None, read_only=True) as c:
         r = export_ledger(c, int(sys.argv[2]), int(sys.argv[3]), Path(sys.argv[1]))
+        r = export_ledger_card(r, Path(sys.argv[1]))
     print(f"{r.name}: {sum(len(m.balls) for m in r.months)} balls, {r.unrated} unrated")

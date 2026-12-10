@@ -50,7 +50,7 @@ def test_no_regular_season_balls_is_refused(
 def test_peer_weak_hits_counts_peers_in_the_workload_band(
     padres_db: duckdb.DuckDBPyConnection,
 ) -> None:
-    """Peers are other hitters within 15 percent of his balls in play; counts sort high to low."""
+    """Peers are within 15 percent of his balls in play; pairs sort by hits, high to low."""
     n = 0
     for pid, balls, weak in [(7, 10, 0), (8, 10, 3), (9, 11, 1), (10, 30, 5)]:
         for i in range(balls):
@@ -61,4 +61,4 @@ def test_peer_weak_hits_counts_peers_in_the_workload_band(
                 " VALUES (?, 'X, Y', 2026, 'R', DATE '2026-05-01', ?, 1, 1, ?, ?)",
                 [pid, n, "single" if i < weak else "field_out", 0.1 if i < weak else 0.4],
             )
-    assert peer_weak_hits(padres_db, 7, 2026) == [3, 1]
+    assert peer_weak_hits(padres_db, 7, 2026) == [(3, 3), (1, 1)]
