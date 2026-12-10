@@ -24,7 +24,7 @@
 - [x] 4.1 Create the `xfriars` repo with Astro
 - [x] 4.2 Design type, layout and the four interactions against labeled sample values
 - [x] 4.3 Content security policy with no third-party scripts; download the chosen free font files at build time, pin them and serve them from the site's own origin; test the animation libraries under it
-- [ ] 4.4 Build one story page on a phone under the 150 KB and 60 fps budget, with reduced motion honored (2026-12-09 pane check at 375 wide: script 1.9 KB, no long tasks, no frame over 34 ms while scrolling the page; the pane renders at 30 Hz, so 60 fps still needs a real phone)
+- [ ] 4.4 Build one story page on a phone under the 150 KB and 60 fps budget, with reduced motion honored (2026-12-09 pane check at 375 wide: script 1.9 KB, no long tasks, no frame over 34 ms while scrolling the page; the pane renders at 30 Hz, so 60 fps still needs a real phone. 2026-12-10 headless Chromium at 375x812, 2x, touch, chase-rate story page, after the player-page changes: 7 requests, 172.2 KB total with fonts and images, script 1.9 KB of the 150 KB limit; 120 scroll frames, slowest 17.7 ms, none over 34 ms, no long tasks; no CSS or JS animations exist on the page, so reduced motion has nothing to turn off and gave the same numbers (slowest frame 17.2 ms). Headless is not a phone: the check stays open until it runs on a real device)
 - [x] 4.5 Measure the bundle and drop Motion or GSAP if one is not earning its weight
 - [x] 4.6 Read taste-skill's `consistency.mjs` and list which checks run on an Astro page without its kit; keep those, skip the rest
 - [ ] 4.7 The story page's `og:image` is the card the engine already rendered for it, so a shared link shows the picture
