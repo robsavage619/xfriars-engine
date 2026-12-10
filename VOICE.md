@@ -25,7 +25,7 @@ One source for every voice rule. Shared rules come first, then the tweet section
 These read as machine-written. A match is flagged and a human rewrites it. The audit is advisory, because a phrase match cannot tell a quote from a use. One list, both registers.
 
 - Hype scaffolding: "let's dive in", "buckle up", "here's why that matters"
-- The empty pivot: "it's not just X — it's Y", where nobody claimed X. A contrast that corrects something fans are saying is fine ("The Padres aren't slumping, they're unlucky")
+- The empty pivot: "it's not just X — it's Y", where nobody claimed X. A contrast that corrects something fans are saying is fine, like the verdict example under Tweets
 - Rhetorical openers: "Did you know?", "What do you get when..."
 - Wrap-up filler: "simply put", "bottom line", "at the end of the day"
 - Manufactured awe: "historic", "remarkable", "incredible", "stunning". Let the number speak.
