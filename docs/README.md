@@ -20,7 +20,7 @@ this way. Everything below is the depth behind it.
 | [VISUAL_LIBRARY.md](VISUAL_LIBRARY.md) | Card families and panel specifications |
 | [CAPTIONS.md](CAPTIONS.md) | Caption structure and engagement patterns |
 | [VOICE.md](../VOICE.md) | Short-card editorial voice and banned tells |
-| [VOICE_LONGFORM.md](../VOICE_LONGFORM.md) | Long-form register, a different spec |
+| [VOICE.md](../VOICE.md) | Tweet and long-form voice, one source |
 
 ## Decisions and history
 

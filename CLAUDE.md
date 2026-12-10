@@ -43,5 +43,5 @@ Every new or changed visual is reviewed by the `dataviz-designer` agent (`.claud
 
 - [README.md](README.md): constraints, architecture, hard problems, known limitations
 - [DECISIONS.md](DECISIONS.md): 16 ADRs (scan engine, FDR scope, alpha-investing, the prompt desk)
-- [VOICE.md](VOICE.md) / [VOICE_LONGFORM.md](VOICE_LONGFORM.md): editorial voice and banned AI tells. Tweets and articles use different registers; don't blend them.
+- [VOICE.md](VOICE.md): editorial voice and banned AI tells, with separate tweet and long-form sections. The registers differ; don't blend them.
 - [docs/README.md](docs/README.md): index. architecture, evaluation, data-model, METHODOLOGY, GLOSSARY, VISUAL_LIBRARY, CAPTIONS

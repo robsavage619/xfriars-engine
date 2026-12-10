@@ -4,6 +4,8 @@ Task 5.1 of `openspec/changes/p3-close-the-loops/tasks.md`. This is an inventory
 
 ## The five sources
 
+Line references below point at the sources as they stood before the 5.2 merge. `VOICE_LONGFORM.md` is now a section of `VOICE.md`.
+
 | Short name | File | What it governs |
 |---|---|---|
 | VOICE | `VOICE.md` | Tweet register and banned tells |

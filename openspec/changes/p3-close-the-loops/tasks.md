@@ -23,8 +23,8 @@
 
 ## 5. Voice
 
-- [ ] 5.1 List every conflict across the five sources and get a ruling on each (closing question ruled 2026-12-09: allowed, not required; `VOICE.md`, `docs/CAPTIONS.md` and `caption.py` now agree; the rest of the list is still open)
-- [ ] 5.2 Merge into one source with tweet and long-form sections
+- [x] 5.1 List every conflict across the five sources and get a ruling on each (closing question ruled 2026-12-09: allowed, not required; `VOICE.md`, `docs/CAPTIONS.md` and `caption.py` now agree; the other 15 ruled 2026-12-10 in `docs/VOICE_CONFLICTS.md`)
+- [x] 5.2 Merge into one source with tweet and long-form sections
 - [ ] 5.3 Point `app/prompts.py` and `caption.py` at it
 
 ## 6. Posting

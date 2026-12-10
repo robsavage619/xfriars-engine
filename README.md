@@ -243,7 +243,7 @@ creates `padres.db`, `uv run pad ingest` fills it from the public sources, and
 | [docs/VISUAL_LIBRARY.md](docs/VISUAL_LIBRARY.md) | Card families and panel specs |
 | [docs/CAPTIONS.md](docs/CAPTIONS.md) | Caption structure and engagement |
 | [DECISIONS.md](DECISIONS.md) | 16 ADRs, the reasoning behind the above |
-| [VOICE.md](VOICE.md) / [VOICE_LONGFORM.md](VOICE_LONGFORM.md) | Editorial voice, banned tells |
+| [VOICE.md](VOICE.md) | Editorial voice (tweet and long-form), banned tells |
 
 Full index: [docs/README.md](docs/README.md).
 

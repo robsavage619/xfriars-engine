@@ -64,7 +64,7 @@ places a control or a disclosure changed a conclusion the engine wanted to draw.
 - **Authoring stays in-repo, chat-driven.** Articles live at `articles/<slug>/article.md`: YAML frontmatter (metadata + figures) + Markdown body, with `[[figure:id]]` shortcodes. Prose is written by hand; nothing in the pipeline calls an LLM (consistent with the no-backend-API-key posture).
 - **Charts reuse the card engine.** Figures render through the same Jinja2 -> Playwright -> PNG pipeline as the X cards (Observable Plot/D3, brand tokens), baked to PNG so they survive Medium's importer (which re-hosts `<img>` and strips scripts). One visual language across cards and articles. New `longform/` module; `pad article new|render|render-all|list`.
 - **Publishing: GitHub Pages, then Medium "Import a story."** Rendered HTML lands in `docs/articles/<slug>/`; Pages serves it; Medium imports from the public URL and sets the canonical link back to us. Durable (no API), and we own SEO. Inline images use relative URLs (preview locally + Medium resolves against the fetch URL); canonical/OG tags use the absolute Pages URL. `.nojekyll` keeps Pages from munging the raw assets.
-- **Voice:** `VOICE_LONGFORM.md` governs the long-form register (companion to the tweet-tuned `VOICE.md`).
+- **Voice:** `VOICE.md` holds both registers, with separate tweet and long-form sections.
 
 **Consequences:** One manual click per publish (the Medium import), accepted in exchange for durability and canonical ownership. If Medium ever re-opens API tokens, a `publish.py` direct-to-draft path can be added without changing authoring or rendering. Requires GitHub Pages enabled on the repo (source: `main` / `docs`).
 
