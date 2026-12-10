@@ -21,6 +21,27 @@ def fmt_name(raw: str) -> str:
     return raw
 
 
+def collapse_ops(rows: list[tuple]) -> dict[int, tuple[int, float]]:
+    """Fold ``(season, pa, ops)`` rows, one per club stint, into one ``(pa, ops)`` per season.
+
+    ``player_season_batting`` has a row for each club a player batted for in a season.
+    OPS is the PA-weighted mean of the stints (within rounding of a recomputed OPS);
+    stints with no PA or an unreadable OPS are ignored, strings like ``".796"`` included.
+    """
+    acc: dict[int, list[float]] = {}
+    for season, pa, ops in rows:
+        try:
+            value = float(ops)
+        except (TypeError, ValueError):
+            continue
+        if not pa:
+            continue
+        pair = acc.setdefault(int(season), [0.0, 0.0])
+        pair[0] += int(pa)
+        pair[1] += int(pa) * value
+    return {s: (int(pa), total / pa) for s, (pa, total) in acc.items() if pa}
+
+
 def ordinal(n: float | int) -> str:
     """Format a number as an ordinal string ('1st', '42nd', '95th')."""
     i = round(n)

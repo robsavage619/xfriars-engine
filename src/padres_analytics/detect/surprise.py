@@ -23,6 +23,8 @@ from typing import TYPE_CHECKING
 
 import duckdb
 
+from padres_analytics.detect.sql import collapse_ops
+
 if TYPE_CHECKING:
     from padres_analytics.detect.angles import StoryAngle
 
@@ -40,17 +42,6 @@ class Surprise:
     note: str
 
 
-def _f(value: object) -> float | None:
-    if isinstance(value, (int, float)):
-        return float(value)
-    if isinstance(value, str):  # OPS is stored like ".796"
-        try:
-            return float(value)
-        except ValueError:
-            return None
-    return None
-
-
 def _player_ops_surprise(conn: duckdb.DuckDBPyConnection, pid: int, season: int) -> Surprise | None:
     try:
         rows = conn.execute(
@@ -60,12 +51,9 @@ def _player_ops_surprise(conn: duckdb.DuckDBPyConnection, pid: int, season: int)
         ).fetchall()
     except duckdb.CatalogException:
         return None
-    current = next((_f(o) for s, _pa, o in rows if s == season), None)
-    prior: list[tuple[int, float]] = []
-    for s, pa, o in rows:
-        ops = _f(o)
-        if s < season and pa and ops is not None:
-            prior.append((int(pa), ops))
+    by_season = collapse_ops(rows)
+    current = by_season[season][1] if season in by_season else None
+    prior = [(pa, ops) for s, (pa, ops) in by_season.items() if s < season]
     total_pa = sum(pa for pa, _ in prior)
     if current is None or not prior or not total_pa:
         return None

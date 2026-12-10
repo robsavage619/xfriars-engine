@@ -255,3 +255,34 @@ def test_scout_drops_claims_older_than_the_data(padres_db) -> None:
     leads = scout(padres_db, 2026, as_of=date(2026, 6, 20))
 
     assert not [x for x in leads if x.kind == "engine"]
+
+
+def test_a_traded_players_current_ops_is_his_whole_season(padres_db) -> None:
+    from padres_analytics.detect.leads import _ops_career
+
+    _setup(padres_db)
+    # 2026 split across two clubs: 100 PA at .600 and 300 PA at .800 -> .750 over the season
+    padres_db.execute("DELETE FROM player_season_batting WHERE season = 2026")
+    for pa, ops in ((100, ".600"), (300, ".800")):
+        padres_db.execute(
+            "INSERT INTO player_season_batting VALUES (1, 2026, ?, ?, ?)", [pa, ops, _NOW]
+        )
+    cur, career = _ops_career(padres_db, 1, 2026) or (0.0, 0.0)
+    assert round(cur, 3) == 0.750 and round(career, 3) == 0.815
+
+
+def test_a_traded_player_counts_once_in_the_league_ops_spread(padres_db) -> None:
+    from padres_analytics.detect.leads import _league_spreads
+
+    _setup(padres_db)
+    padres_db.execute("DELETE FROM player_season_batting")
+    for pid, rows in {
+        10: ((2025, 400, ".800"), (2026, 400, ".900")),  # +.100 vs career
+        11: ((2025, 400, ".700"), (2026, 300, ".700"), (2026, 300, ".800")),  # +.050, two stints
+    }.items():
+        for season, pa, ops in rows:
+            padres_db.execute(
+                "INSERT INTO player_season_batting VALUES (?,?,?,?,?)", [pid, season, pa, ops, _NOW]
+            )
+    _, spread = _league_spreads(padres_db, 2026)
+    assert round(spread, 4) == 0.025  # pstdev of [.100, .050], not of three rows

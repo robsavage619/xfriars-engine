@@ -112,3 +112,14 @@ def test_novelty_downweights_recent_subject(padres_db: duckdb.DuckDBPyConnection
     assert mult == 0.7 and note == "recently featured"
     mult2, _ = novelty(padres_db, _angle("player_luck", subject="Nobody Here"), date(2026, 6, 20))
     assert mult2 == 1.0
+
+
+def test_a_traded_players_season_is_both_stints(padres_db) -> None:
+    from padres_analytics.detect.surprise import _player_ops_surprise
+
+    _psb(padres_db)
+    _season(padres_db, 7, 2025, 500, ".700")
+    _season(padres_db, 7, 2026, 100, ".500")  # one stint
+    _season(padres_db, 7, 2026, 300, ".800")  # the other: .725 together, .025 above career
+    s = _player_ops_surprise(padres_db, 7, 2026)
+    assert s is not None and "in line with his" in s.note

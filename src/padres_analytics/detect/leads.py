@@ -34,6 +34,7 @@ from padres_analytics.detect.angles import (
     reliability,
 )
 from padres_analytics.detect.interest import score_signal
+from padres_analytics.detect.sql import collapse_ops
 from padres_analytics.storage.coverage import STALE_AFTER, expected_through
 
 _MIN_PA = 100  # adequate sample before a per-player lead is worth raising
@@ -87,17 +88,6 @@ class Lead:
     interest: float  # 0..1 from detect.interest, the same scale as candidates and angles
 
 
-def _f(value: object) -> float | None:
-    if isinstance(value, (int, float)):
-        return float(value)
-    if isinstance(value, str):
-        try:
-            return float(value)
-        except ValueError:
-            return None
-    return None
-
-
 def _ops_career(
     conn: duckdb.DuckDBPyConnection, pid: int, season: int
 ) -> tuple[float, float] | None:
@@ -110,12 +100,13 @@ def _ops_career(
         ).fetchall()
     except duckdb.CatalogException:
         return None
-    current = next((_f(o) for s, _pa, o in rows if s == season), None)
-    prior = [(int(pa), _f(o)) for s, pa, o in rows if s < season and pa and _f(o) is not None]
+    by_season = collapse_ops(rows)
+    current = by_season[season][1] if season in by_season else None
+    prior = [(pa, o) for s, (pa, o) in by_season.items() if s < season]
     total = sum(pa for pa, _ in prior)
     if current is None or not prior or not total:
         return None
-    return current, sum(pa * o for pa, o in prior if o is not None) / total
+    return current, sum(pa * o for pa, o in prior) / total
 
 
 def _league_spreads(conn: duckdb.DuckDBPyConnection, season: int) -> tuple[float, float]:
@@ -133,8 +124,11 @@ def _league_spreads(conn: duckdb.DuckDBPyConnection, season: int) -> tuple[float
         ops = conn.execute(
             f"""
             WITH cur AS (
-                SELECT player_id, TRY_CAST(ops AS DOUBLE) AS o FROM player_season_batting
-                WHERE season = ? AND pa >= {_MIN_PA}
+                SELECT player_id, SUM(pa * TRY_CAST(ops AS DOUBLE)) / SUM(pa) AS o
+                FROM player_season_batting
+                WHERE season = ? AND pa > 0 AND TRY_CAST(ops AS DOUBLE) IS NOT NULL
+                GROUP BY player_id
+                HAVING SUM(pa) >= {_MIN_PA}
             ), career AS (
                 SELECT player_id, SUM(pa * TRY_CAST(ops AS DOUBLE)) / SUM(pa) AS c
                 FROM player_season_batting
