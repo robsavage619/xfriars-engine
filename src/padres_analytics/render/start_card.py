@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import math
 import re
+from itertools import pairwise
 from pathlib import Path
 from typing import Any
 
@@ -53,6 +54,8 @@ _MARK_INSET = 8.0
 _ZL_W = 130.0
 _R_HOLLOW, _R_FILLED, _R_RING = 4.3, 5.0, 7.5
 _HALO, _OWN_CLEAR = 2.0, 3.0
+_MAX_LABEL_GAP = 14.0
+_MIN_PIN_GAP = 16.0
 _PITCH_COLORS = {
     "FF": "#A3201B",
     "SI": "#2C6E7F",
@@ -79,6 +82,14 @@ _PITCH_NAMES = {
     "KC": "Curveball",
     "FS": "Splitter",
     "KN": "Knuckleball",
+    "SV": "Slurve",
+    "CS": "Slow curve",
+    "SC": "Screwball",
+    "EP": "Eephus",
+    "FO": "Forkball",
+    "PO": "Pitchout",
+    "FA": "Fastball",
+    "UN": "Unknown",
 }
 _DECISIONS = {"W": "Win", "L": "Loss", "S": "Save"}
 
@@ -107,10 +118,46 @@ def _crease_clip() -> str:
     )
 
 
+def _seg_hits(
+    a: tuple[float, float], b: tuple[float, float], box: tuple[float, float, float, float]
+) -> bool:
+    """True when the segment a-b, with a 2 px stroke allowance, touches the box."""
+    n = max(int(math.hypot(b[0] - a[0], b[1] - a[1])), 1)
+    for i in range(n + 1):
+        x = a[0] + (b[0] - a[0]) * i / n
+        y = a[1] + (b[1] - a[1]) * i / n
+        if box[0] - 2 <= x <= box[2] + 2 and box[1] - 2 <= y <= box[3] + 2:
+            return True
+    return False
+
+
+def _spread_pinned(
+    marks: list[dict[str, Any]], lo: tuple[float, float], hi: tuple[float, float]
+) -> None:
+    """Spread overlapping clamped marks along the frame edge they are pinned to."""
+    groups: dict[tuple[str, float], list[dict[str, Any]]] = {}
+    for m in marks:
+        if m["pin_z"] and not m["pin_x"]:
+            groups.setdefault(("h", m["cy"]), []).append(m)
+        elif m["pin_x"] and not m["pin_z"]:
+            groups.setdefault(("v", m["cx"]), []).append(m)
+    for (axis, _), g in groups.items():
+        key = "cx" if axis == "h" else "cy"
+        low, high = (lo[0], hi[0]) if axis == "h" else (lo[1], hi[1])
+        g.sort(key=lambda m: m[key])
+        for prev, cur in pairwise(g):
+            cur[key] = round(max(cur[key], prev[key] + _MIN_PIN_GAP), 1)
+        g[-1][key] = min(g[-1][key], high)
+        for cur, nxt in reversed(list(pairwise(g))):
+            cur[key] = round(min(cur[key], nxt[key] - _MIN_PIN_GAP), 1)
+        for m in g:
+            m[key] = max(m[key], low)
+
+
 def _code_labels(
     marks: list[dict[str, Any]],
     zlabel: tuple[float, float, str],
-    rule: tuple[float, float, float, float],
+    outlines: list[tuple[tuple[float, float], tuple[float, float]]],
     plot: tuple[float, float, float, float],
 ) -> list[dict[str, Any]]:
     """Pitch-code labels per cluster of filled marks, on a side clear within 14px."""
@@ -136,7 +183,6 @@ def _code_labels(
     zx, zy, anchor = zlabel
     lo = {"middle": zx - _ZL_W / 2, "start": zx}.get(anchor, zx - _ZL_W)
     placed.append((lo, zy - 12, lo + _ZL_W, zy + 4))
-    rx0, ry0, rx1, ry1 = rule
     px0, py0, px1, py1 = plot
 
     def radius(m: dict[str, Any]) -> float:
@@ -170,14 +216,6 @@ def _code_labels(
              (mx - w / 2, max(ys) + d + 2, mx + w / 2, max(ys) + d + 13)),
         ]  # fmt: skip
         for tx, ty, anc, (x0, y0, x1, y1) in sides:
-            for ex in (rx0, rx1):
-                if x0 < ex < x1 and ry0 - 2 < y1 and y0 < ry1 + 2:
-                    sh = -8.0 if (x0 + x1) / 2 < ex else 8.0
-                    tx, x0, x1 = tx + sh, x0 + sh, x1 + sh
-            for ey in (ry0, ry1):
-                if y0 < ey < y1 and rx0 - 2 < x1 and x0 < rx1 + 2:
-                    sh = -8.0 if (y0 + y1) / 2 < ey else 8.0
-                    ty, y0, y1 = ty + sh, y0 + sh, y1 + sh
             halo = (x0 - _HALO, y0 - _HALO, x1 + _HALO, y1 + _HALO)
             ok = (
                 all(gap(halo, o) >= (_OWN_CLEAR if o in g else 0.0) for o in marks)
@@ -194,6 +232,8 @@ def _code_labels(
                 and halo[2] <= px1 - 1
                 and halo[1] >= py0 + 1
                 and halo[3] <= py1 - 1
+                and not any(_seg_hits(a, b, halo) for a, b in outlines)
+                and min(gap((x0, y0, x1, y1), o) for o in g) <= _MAX_LABEL_GAP
             )
             if not ok:
                 continue
@@ -316,6 +356,8 @@ def _view(facts: dict[str, Any]) -> dict[str, Any]:
     for s in facts["swings"]:
         off = not (_FX0 <= s["x"] <= _FX1 and _FZ0 <= s["z"] <= _FZ1)
         cx, cy = px(s["x"]), pz(s["z"])
+        pin_x = not _FX0 <= s["x"] <= _FX1
+        pin_z = not _FZ0 <= s["z"] <= _FZ1
         if off:
             cx = round(min(max(cx, ox + _MARK_INSET), ox + pw - _MARK_INSET), 1)
             cy = round(min(max(cy, oy + _MARK_INSET), oy + ph - _MARK_INSET), 1)
@@ -324,12 +366,17 @@ def _view(facts: dict[str, Any]) -> dict[str, Any]:
                 "cx": cx,
                 "cy": cy,
                 "clamped": off,
+                "pin_x": pin_x,
+                "pin_z": pin_z,
                 "whiff": bool(s["whiff"]),
                 "chase": bool(s["whiff"]) and not inside(s),
                 "color": colors.get(s["pitch_type"], "#5A4636"),
                 "code": s["pitch_type"],
             }
         )
+    _spread_pinned(
+        marks, (ox + _MARK_INSET, oy + _MARK_INSET), (ox + pw - _MARK_INSET, oy + ph - _MARK_INSET)
+    )
     rc = facts["region_counts"]
     phw = zone.get("plate_half_width", hw)
     m = (hw - phw) * scale
@@ -337,6 +384,15 @@ def _view(facts: dict[str, Any]) -> dict[str, Any]:
     band = (px(-hw), pz(zone["sz_top"]) - m, px(hw), pz(zone["sz_bot"]) + m)
     rings = [(m["cx"], m["cy"]) for m in marks if m["chase"]]
     zlabel = (round(ox + pw - 4, 1), oy + 14.0, "end")
+    plate = _plate(px(0), band[3], phw, scale, oy + ph)
+    ring = [(float(q.split(",")[0]), float(q.split(",")[1])) for q in plate.split()]
+    outlines = [
+        *zip(ring, [*ring[1:], ring[0]], strict=True),
+        ((rule[0], rule[1]), (rule[2], rule[1])),
+        ((rule[2], rule[1]), (rule[2], rule[3])),
+        ((rule[2], rule[3]), (rule[0], rule[3])),
+        ((rule[0], rule[3]), (rule[0], rule[1])),
+    ]
     rows = []
     bars = _bars(facts["pitches"])
     fast = (facts.get("finding") or {}).get("fastest_gain_pitch")
@@ -346,7 +402,7 @@ def _view(facts: dict[str, Any]) -> dict[str, Any]:
         if d is not None and p.get("baseline_mph") is not None:
             length = round(abs(d) * bars["k"], 1)
             neg = d < 0
-            gold = p["pitch_type"] == fast
+            gold = p["pitch_type"] == fast and d > 0
             bar = {
                 "x": round(bars["zero"] - length if neg else bars["zero"], 1),
                 "w": max(length, 1.0),
@@ -409,18 +465,19 @@ def _view(facts: dict[str, Any]) -> dict[str, Any]:
         "zlabel": zlabel,
         "shadow": _shadow(ox, oy, pw, ph, band),
         "grid": _grid(*rule),
-        "plate": _plate(px(0), band[3], phw, scale, oy + ph),
+        "plate": plate,
         "x_ticks": [
             (ox + 4, f"{_FX0:g} ft", "start"),
             (ox + pw - 4, f"{_FX1:g} ft", "end"),
         ],
         "tick_y": ph - 5,
+        "off_y": oy + 14,
         "off_chart": off_chart,
-        "off_x": ox + pw / 2,
+        "off_x": ox + 4,
         "rings": rings,
         "has_gold": has_gold,
         "gold_color": _GOLD_BAR,
-        "codes": _code_labels(marks, zlabel, rule, (ox, oy, ox + pw, oy + ph)),
+        "codes": _code_labels(marks, zlabel, outlines, (ox, oy, ox + pw, oy + ph)),
         "z_ticks": [(pz(float(z)), str(z)) for z in (1, 2, 3, 4)],
     }
 

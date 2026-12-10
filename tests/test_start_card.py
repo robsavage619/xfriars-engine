@@ -115,6 +115,15 @@ def test_finding_all_faster_and_not() -> None:
     assert f["faster_than_baseline"] == 2 and f["all_faster"] is False
 
 
+def test_no_fastest_gain_when_every_pitch_is_slower() -> None:
+    c = _conn()
+    _three_types_game(c, 1, "2026-04-01", (90.0, 90.0, 80.0))
+    _three_types_game(c, 2, "2026-04-10", (89.0, 89.6, 79.0))
+    f = build_start_facts(c, 2, PID)["finding"]
+    assert f["faster_than_baseline"] == 0
+    assert f["fastest_gain_pitch"] is None and f["fastest_gain_mph"] is None
+
+
 def test_finding_needs_three_pitches_and_first_start_is_empty() -> None:
     c = _conn()
     _game(c, 1, "2026-04-01", [("FF", 90.0, 0, 2, "ball")])

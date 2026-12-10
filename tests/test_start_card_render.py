@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import re
 from html.parser import HTMLParser
+from itertools import pairwise
 from pathlib import Path
 
 import pytest
@@ -327,7 +328,7 @@ def test_marker_sizes_are_constant_and_small(facts: dict) -> None:
 
 def test_offchart_swings_clamped_to_frame_and_counted() -> None:
     html = start_card_html(_dense(10))
-    assert "1 swing off the chart" in _visible_text(html)
+    assert "1 off chart" in _visible_text(html)
     assert "off the chart" not in _visible_text(start_card_html(_facts()))
     box = re.search(
         r'class="plotbox" x="([\d.]+)" y="([\d.]+)" width="([\d.]+)" height="([\d.]+)"', html
@@ -548,12 +549,75 @@ def test_marks_match_numerals_including_edge_swings() -> None:
     assert f"{rc['chase_whiffs']} of {rc['chase_swings']}" in text
 
 
-def test_offchart_note_sits_in_gap_below_plot() -> None:
+def test_offchart_note_inside_plot_corner_clear_of_zone_label() -> None:
     html = start_card_html(_dense(10))
     m = re.search(r'<text class="offchart" x="([\d.]+)" y="([\d.]+)"[^>]*>([^<]+)<', html)
     assert m
     x, y, txt = float(m.group(1)), float(m.group(2)), m.group(3)
     box = (x, y - 8, x + 5.5 * len(txt), y + 2)
-    plot_bottom, table_top = 248.0, 456.0 - 192.0
-    assert box[1] >= plot_bottom and box[3] <= table_top
-    assert box[0] >= 46 and box[2] <= 294
+    z = re.search(r'<text x="([\d.]+)" y="[\d.]+"[^>]*text-anchor="end"[^>]*>strike zone', html)
+    assert z
+    zone_left = float(z.group(1)) - 6.5 * len("strike zone · avg batter")
+    assert box[2] <= zone_left - 8
+    assert box[0] >= 46 and box[1] >= 0 and box[3] <= 248
+    assert html.index('class="offchart"') < html.index('class="hol"')
+
+
+def test_gold_needs_a_positive_delta() -> None:
+    facts = _facts()
+    for p in facts["pitches"]:
+        if p["delta_mph"] is not None:
+            p["delta_mph"] = -abs(p["delta_mph"])
+    facts["finding"]["fastest_gain_pitch"] = "FF"
+    html = start_card_html(facts)
+    assert "his biggest jump" not in html and "hl ib" not in html and "outline: 1px" not in html
+
+
+def _outline_segments(html: str) -> list[tuple[tuple[float, ...], tuple[float, ...]]]:
+    pts = re.search(r'class="plate"[^>]*points="([^"]+)"', html)
+    zb = re.search(
+        r'class="zbox" d="M ([\d.-]+) ([\d.-]+) L ([\d.-]+) ([\d.-]+) L ([\d.-]+) ([\d.-]+)', html
+    )
+    assert pts and zb
+    ring = [tuple(float(v) for v in q.split(",")) for q in pts.group(1).split()]
+    x0, y0, x1, _, _, y2 = (float(v) for v in zb.groups())
+    corners = [(x0, y0), (x1, y0), (x1, y2), (x0, y2)]
+    return [
+        *zip(ring, [*ring[1:], ring[0]], strict=True),
+        *zip(corners, [*corners[1:], corners[0]], strict=True),
+    ]
+
+
+@pytest.mark.parametrize("facts", [_facts(), _dense(30), _dense(80)])
+def test_codes_not_crossed_by_outlines_and_near_their_dot(facts: dict) -> None:
+    html = start_card_html(facts)
+    segs = _outline_segments(html)
+    dots = [c for c in _circles(html)]
+    for x0, y0, x1, y1 in _code_boxes(html):
+        for a, b in segs:
+            for i in range(41):
+                px = a[0] + (b[0] - a[0]) * i / 40
+                py = a[1] + (b[1] - a[1]) * i / 40
+                assert not (x0 <= px <= x1 and y0 <= py <= y1), ((x0, y0, x1, y1), a, b)
+        near = min(
+            max(
+                (max(x0 - cx, 0, cx - x1) ** 2 + max(y0 - cy, 0, cy - y1) ** 2) ** 0.5 - r,
+                0,
+            )
+            for cx, cy, r in dots
+        )
+        assert near <= 14
+
+
+def test_overlapping_pinned_marks_are_spread_along_their_edge() -> None:
+    facts = _facts()
+    facts["swings"] = [
+        {"x": 0.0, "z": -3.0, "whiff": True, "pitch_type": "FS"} for _ in range(3)
+    ] + [{"x": 0.3, "z": 2.0, "whiff": False, "pitch_type": "FF"}]
+    html = start_card_html(facts)
+    xs = sorted(float(v) for v in re.findall(r'class="chase" cx="([\d.]+)"', html))
+    assert len(xs) == 3 and all(b - a >= 16 for a, b in pairwise(xs))
+    ys = set(re.findall(r'class="chase" cx="[\d.]+" cy="([\d.]+)"', html))
+    assert len(ys) == 1
+    hol = re.search(r'class="hol" cx="([\d.]+)" cy="([\d.]+)"', html)
+    assert hol and float(hol.group(1)) == round(46 + (0.3 + 2) * 62, 1)

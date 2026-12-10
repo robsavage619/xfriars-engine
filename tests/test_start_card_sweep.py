@@ -51,3 +51,22 @@ def test_every_2026_start_builds_and_passes_digit_audit() -> None:
     report = {k: v for k, v in failures.items()}
     passed = len(starts) - sum(len(v) for v in failures.values())
     assert not failures, f"{passed}/{len(starts)} passed; failures: {report}"
+
+
+@pytest.mark.skipif(not DUCKDB_PATH.exists(), reason="live padres.db absent")
+def test_every_2026_pitch_type_has_a_name() -> None:
+    from padres_analytics.render.start_card import _PITCH_NAMES
+
+    with connect(read_only=True) as conn:
+        codes = {
+            r[0]
+            for r in conn.execute(
+                "SELECT DISTINCT COALESCE(pitch_type, 'UN') FROM statcast_pitches "
+                "WHERE EXTRACT(YEAR FROM game_date) = 2026 AND pitcher_id IN ("
+                "SELECT DISTINCT player_id FROM player_game_logs WHERE group_type = 'pitching' "
+                "AND team_id = ? "
+                "AND CAST(json_extract(stats_json, '$.gamesStarted') AS INTEGER) = 1)",
+                [PADRES_TEAM_ID],
+            ).fetchall()
+        }
+    assert codes - set(_PITCH_NAMES) == set()

@@ -165,7 +165,8 @@ def build_start_facts(
 
     deltas = [r for r in pitch_rows if r["delta_mph"] is not None]
     faster = sum(1 for r in deltas if r["delta_mph"] > 0)
-    top = max(deltas, key=lambda r: r["delta_mph"], default=None)
+    gains = [r for r in deltas if r["delta_mph"] > 0]
+    top = max(gains, key=lambda r: r["delta_mph"], default=None)
     finding = {
         "pitches_compared": len(deltas),
         "faster_than_baseline": faster,
