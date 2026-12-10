@@ -24,11 +24,22 @@ def _psb(conn: duckdb.DuckDBPyConnection) -> None:
     )
 
 
-def _season(conn: duckdb.DuckDBPyConnection, pid: int, season: int, pa: int, ops: str) -> None:
+def _season(
+    conn: duckdb.DuckDBPyConnection,
+    pid: int,
+    season: int,
+    pa: int,
+    ops: str,
+    *,
+    ab: int | None = None,
+    obp: str | None = None,
+    slg: str | None = None,
+) -> None:
+    half = f"{float(ops) / 2:.3f}"
     conn.execute(
-        "INSERT INTO player_season_batting (player_id, season, pa, ops, ingested_at) "
-        "VALUES (?,?,?,?,?)",
-        [pid, season, pa, ops, _NOW],
+        "INSERT INTO player_season_batting (player_id, season, pa, ab, obp, slg, ops, "
+        "ingested_at) VALUES (?,?,?,?,?,?,?,?)",
+        [pid, season, pa, pa if ab is None else ab, obp or half, slg or half, ops, _NOW],
     )
 
 

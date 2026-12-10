@@ -15,6 +15,24 @@ if TYPE_CHECKING:
 _NOW = datetime(2026, 6, 20)
 
 
+def _put(
+    conn: duckdb.DuckDBPyConnection,
+    pid: int,
+    season: int,
+    pa: int,
+    ops: str,
+    *,
+    ab: int | None = None,
+    obp: str | None = None,
+    slg: str | None = None,
+) -> None:
+    half = f"{float(ops) / 2:.3f}"
+    conn.execute(
+        "INSERT INTO player_season_batting VALUES (?,?,?,?,?,?,?,?)",
+        [pid, season, pa, ops, pa if ab is None else ab, obp or half, slg or half, _NOW],
+    )
+
+
 def _setup(conn: duckdb.DuckDBPyConnection) -> None:
     conn.execute(
         "CREATE TABLE IF NOT EXISTS team_rosters "
@@ -22,7 +40,7 @@ def _setup(conn: duckdb.DuckDBPyConnection) -> None:
     )
     conn.execute(
         "CREATE TABLE IF NOT EXISTS player_season_batting (player_id INTEGER, season INTEGER, "
-        "pa INTEGER, ops VARCHAR, ingested_at TIMESTAMP)"
+        "pa INTEGER, ops VARCHAR, ab INTEGER, obp VARCHAR, slg VARCHAR, ingested_at TIMESTAMP)"
     )
     # active down-year star + injured star (must be excluded)
     conn.execute("INSERT INTO team_rosters VALUES (1, 'Star, Down', 'Active')")
@@ -34,7 +52,7 @@ def _setup(conn: duckdb.DuckDBPyConnection) -> None:
             [pid, nm, 2026, 300, 270, 0.25, 0.25, 0.4, 0.4, w, x, _NOW],
         )
     for s, ops in [(2024, ".820"), (2025, ".810"), (2026, ".600")]:
-        conn.execute("INSERT INTO player_season_batting VALUES (1, ?, 300, ?, ?)", [s, ops, _NOW])
+        _put(conn, 1, s, 300, ops)
 
 
 def test_scout_surfaces_active_player_leads(padres_db) -> None:
@@ -264,9 +282,7 @@ def test_a_traded_players_current_ops_is_his_whole_season(padres_db) -> None:
     # 2026 split across two clubs: 100 PA at .600 and 300 PA at .800 -> .750 over the season
     padres_db.execute("DELETE FROM player_season_batting WHERE season = 2026")
     for pa, ops in ((100, ".600"), (300, ".800")):
-        padres_db.execute(
-            "INSERT INTO player_season_batting VALUES (1, 2026, ?, ?, ?)", [pa, ops, _NOW]
-        )
+        _put(padres_db, 1, 2026, pa, ops)
     cur, career = _ops_career(padres_db, 1, 2026) or (0.0, 0.0)
     assert round(cur, 3) == 0.750 and round(career, 3) == 0.815
 
@@ -281,8 +297,19 @@ def test_a_traded_player_counts_once_in_the_league_ops_spread(padres_db) -> None
         11: ((2025, 400, ".700"), (2026, 300, ".700"), (2026, 300, ".800")),  # +.050, two stints
     }.items():
         for season, pa, ops in rows:
-            padres_db.execute(
-                "INSERT INTO player_season_batting VALUES (?,?,?,?,?)", [pid, season, pa, ops, _NOW]
-            )
+            _put(padres_db, pid, season, pa, ops)
     _, spread = _league_spreads(padres_db, 2026)
     assert round(spread, 4) == 0.025  # pstdev of [.100, .050], not of three rows
+
+
+def test_a_traded_players_slg_is_weighted_by_at_bats_not_plate_appearances(padres_db) -> None:
+    from padres_analytics.detect.leads import _ops_career
+
+    _setup(padres_db)
+    padres_db.execute("DELETE FROM player_season_batting WHERE season = 2026")
+    # OBP over 700 PA is .3429 and SLG over 600 AB is .4583: .801, where weighting the
+    # stints' OPS by PA alone gives .807
+    _put(padres_db, 1, 2026, 600, ".850", ab=500, obp=".350", slg=".500")
+    _put(padres_db, 1, 2026, 100, ".550", ab=100, obp=".300", slg=".250")
+    cur, _ = _ops_career(padres_db, 1, 2026) or (0.0, 0.0)
+    assert round(cur, 3) == 0.801

@@ -23,7 +23,7 @@ from typing import TYPE_CHECKING
 
 import duckdb
 
-from padres_analytics.detect.sql import collapse_ops
+from padres_analytics.detect.sql import season_vs_career_ops
 
 if TYPE_CHECKING:
     from padres_analytics.detect.angles import StoryAngle
@@ -45,19 +45,15 @@ class Surprise:
 def _player_ops_surprise(conn: duckdb.DuckDBPyConnection, pid: int, season: int) -> Surprise | None:
     try:
         rows = conn.execute(
-            "SELECT season, pa, ops FROM player_season_batting "
-            "WHERE player_id = ? AND ops IS NOT NULL",
+            "SELECT season, pa, ab, obp, slg FROM player_season_batting WHERE player_id = ?",
             [pid],
         ).fetchall()
     except duckdb.CatalogException:
         return None
-    by_season = collapse_ops(rows)
-    current = by_season[season][1] if season in by_season else None
-    prior = [(pa, ops) for s, (pa, ops) in by_season.items() if s < season]
-    total_pa = sum(pa for pa, _ in prior)
-    if current is None or not prior or not total_pa:
+    pair = season_vs_career_ops(rows, season)
+    if pair is None:
         return None
-    career = sum(pa * o for pa, o in prior) / total_pa
+    current, career = pair
     delta = current - career
     multiplier = 0.8 + min(0.7, abs(delta) / _OPS_FULL_SURPRISE * 0.7)
     career_s = f"{career:.3f}".lstrip("0")

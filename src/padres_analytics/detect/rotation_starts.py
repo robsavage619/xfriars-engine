@@ -202,8 +202,8 @@ class RotationStartsDetector:
                 f"{short_before} starts before and {short_after} since lasted {_SHORT_OUTS // 3} "
                 f"innings or fewer (openers and early exits) and are included. Innings per "
                 f"start cover the whole season. Days of rest are the full "
-                f"days between a pitcher's starts, dated by the later start. Pitchers on the "
-                f"injured list are counted under all other starters"
+                f"days between a pitcher's starts, dated by the later start. Pitchers not shown, "
+                f"including those on the injured list, are counted under all other starters"
             ),
             as_of=as_of,
             columns=[

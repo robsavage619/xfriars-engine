@@ -64,7 +64,7 @@ LEFT JOIN (SELECT player_id, ANY_VALUE(player_name) AS player_name
        ON b.player_id = lf.player_id
 GROUP BY lf.player_id
 HAVING COUNT(*) >= ?
-ORDER BY starts DESC
+ORDER BY starts DESC, lf.player_id
 """
 
 _COMPLETE_SQL = """

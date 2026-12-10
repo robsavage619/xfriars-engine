@@ -34,7 +34,7 @@ from padres_analytics.detect.angles import (
     reliability,
 )
 from padres_analytics.detect.interest import score_signal
-from padres_analytics.detect.sql import collapse_ops
+from padres_analytics.detect.sql import season_vs_career_ops
 from padres_analytics.storage.coverage import STALE_AFTER, expected_through
 
 _MIN_PA = 100  # adequate sample before a per-player lead is worth raising
@@ -94,19 +94,12 @@ def _ops_career(
     """(current-season OPS, PA-weighted career OPS) or None when history is thin."""
     try:
         rows = conn.execute(
-            "SELECT season, pa, ops FROM player_season_batting "
-            "WHERE player_id = ? AND ops IS NOT NULL",
+            "SELECT season, pa, ab, obp, slg FROM player_season_batting WHERE player_id = ?",
             [pid],
         ).fetchall()
     except duckdb.CatalogException:
         return None
-    by_season = collapse_ops(rows)
-    current = by_season[season][1] if season in by_season else None
-    prior = [(pa, o) for s, (pa, o) in by_season.items() if s < season]
-    total = sum(pa for pa, _ in prior)
-    if current is None or not prior or not total:
-        return None
-    return current, sum(pa * o for pa, o in prior) / total
+    return season_vs_career_ops(rows, season)
 
 
 def _league_spreads(conn: duckdb.DuckDBPyConnection, season: int) -> tuple[float, float]:
@@ -124,15 +117,21 @@ def _league_spreads(conn: duckdb.DuckDBPyConnection, season: int) -> tuple[float
         ops = conn.execute(
             f"""
             WITH cur AS (
-                SELECT player_id, SUM(pa * TRY_CAST(ops AS DOUBLE)) / SUM(pa) AS o
+                SELECT player_id,
+                       SUM(pa * TRY_CAST(obp AS DOUBLE)) / SUM(pa)
+                       + SUM(ab * TRY_CAST(slg AS DOUBLE)) / SUM(ab) AS o
                 FROM player_season_batting
-                WHERE season = ? AND pa > 0 AND TRY_CAST(ops AS DOUBLE) IS NOT NULL
+                WHERE season = ? AND pa > 0 AND ab > 0
+                  AND TRY_CAST(obp AS DOUBLE) IS NOT NULL AND TRY_CAST(slg AS DOUBLE) IS NOT NULL
                 GROUP BY player_id
                 HAVING SUM(pa) >= {_MIN_PA}
             ), career AS (
-                SELECT player_id, SUM(pa * TRY_CAST(ops AS DOUBLE)) / SUM(pa) AS c
+                SELECT player_id,
+                       SUM(pa * TRY_CAST(obp AS DOUBLE)) / SUM(pa)
+                       + SUM(ab * TRY_CAST(slg AS DOUBLE)) / SUM(ab) AS c
                 FROM player_season_batting
-                WHERE season < ? AND pa > 0 AND TRY_CAST(ops AS DOUBLE) IS NOT NULL
+                WHERE season < ? AND pa > 0 AND ab > 0
+                  AND TRY_CAST(obp AS DOUBLE) IS NOT NULL AND TRY_CAST(slg AS DOUBLE) IS NOT NULL
                 GROUP BY player_id
             )
             SELECT STDDEV_POP(cur.o - career.c) FROM cur JOIN career USING (player_id)

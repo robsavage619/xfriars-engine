@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable
 
 # Runtime import (not TYPE_CHECKING-only): the availability helpers below
 # discriminate on duckdb's exception classes, not just annotate with them.
@@ -21,25 +22,44 @@ def fmt_name(raw: str) -> str:
     return raw
 
 
-def collapse_ops(rows: list[tuple]) -> dict[int, tuple[int, float]]:
-    """Fold ``(season, pa, ops)`` rows, one per club stint, into one ``(pa, ops)`` per season.
-
-    ``player_season_batting`` has a row for each club a player batted for in a season.
-    OPS is the PA-weighted mean of the stints (within rounding of a recomputed OPS);
-    stints with no PA or an unreadable OPS are ignored, strings like ``".796"`` included.
-    """
-    acc: dict[int, list[float]] = {}
-    for season, pa, ops in rows:
+def _ops_parts(
+    rows: list[tuple], keep: Callable[[int], bool]
+) -> tuple[float, float, int, int] | None:
+    """Sum ``(obp * pa, slg * ab, pa, ab)`` over the rows whose season passes ``keep``."""
+    obp_w = slg_w = 0.0
+    pa_t = ab_t = 0
+    for season, pa, ab, obp, slg in rows:
         try:
-            value = float(ops)
+            o, sl = float(obp), float(slg)
         except (TypeError, ValueError):
             continue
-        if not pa:
+        if not pa or not ab or not keep(int(season)):
             continue
-        pair = acc.setdefault(int(season), [0.0, 0.0])
-        pair[0] += int(pa)
-        pair[1] += int(pa) * value
-    return {s: (int(pa), total / pa) for s, (pa, total) in acc.items() if pa}
+        obp_w += int(pa) * o
+        slg_w += int(ab) * sl
+        pa_t += int(pa)
+        ab_t += int(ab)
+    return (obp_w, slg_w, pa_t, ab_t) if pa_t and ab_t else None
+
+
+def season_vs_career_ops(rows: list[tuple], season: int) -> tuple[float, float] | None:
+    """``(this season's OPS, career OPS before it)`` from ``(season, pa, ab, obp, slg)`` rows.
+
+    ``player_season_batting`` has a row for each club a player batted for in a season, so
+    stints are pooled, not read one at a time. OBP is weighted by plate appearances and SLG
+    by at-bats, because those are their denominators; weighting OPS by PA alone is off by
+    a few points for a hitter who walks a lot. Stints with unreadable OBP or SLG, or no PA
+    or AB, are ignored (strings like ``".796"`` included). None when either side is empty.
+    """
+    cur = _ops_parts(rows, lambda s: s == season)
+    prior = _ops_parts(rows, lambda s: s < season)
+    if cur is None or prior is None:
+        return None
+
+    def ops(parts: tuple[float, float, int, int]) -> float:
+        return parts[0] / parts[2] + parts[1] / parts[3]
+
+    return ops(cur), ops(prior)
 
 
 def ordinal(n: float | int) -> str:

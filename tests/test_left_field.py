@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import random
 from datetime import date
 
 import duckdb
@@ -96,3 +97,30 @@ def test_duplicate_season_rows_do_not_inflate_starts() -> None:
     c.execute("INSERT INTO player_season_batting VALUES (2, 'Dustin Harris', 2026)")
     (cand,) = LeftFieldPlatoonDetector().run(c, AS_OF)
     assert cand.facts_json["facts"]["harris_lf_starts"] == 12
+
+
+def test_tied_start_counts_rank_by_player_id() -> None:
+    """Taylor and Harris tie at 12 starts; the order must not follow the engine's hash."""
+    for seed in range(8):
+        lo, hi = sorted(random.Random(seed).sample(range(10, 900_000), 2))
+        c = _conn()
+        for pid in (lo, hi):
+            c.execute("INSERT INTO player_season_batting VALUES (?, ?, 2026)", [pid, f"P{pid}"])
+        c.execute(
+            "UPDATE player_game_logs SET player_id = CASE player_id WHEN ? THEN ? ELSE ? END "
+            "WHERE group_type = 'lineup' AND player_id IN (?, ?)",
+            [TAYLOR, hi, lo, TAYLOR, HARRIS],
+        )
+        c.execute(
+            "UPDATE statcast_batter_pitches SET batter_id = CASE batter_id WHEN ? THEN ? "
+            "WHEN ? THEN ? ELSE batter_id END",
+            [TAYLOR, hi, HARRIS, lo],
+        )
+        c.execute(
+            "UPDATE player_game_batting SET player_id = CASE player_id WHEN ? THEN ? "
+            "WHEN ? THEN ? ELSE player_id END",
+            [TAYLOR, hi, HARRIS, lo],
+        )
+        (cand,) = LeftFieldPlatoonDetector().run(c, AS_OF)
+        names = [row[0] for row in cand.facts_json["rows"][:2]]
+        assert names == [f"P{lo}", f"P{hi}"]

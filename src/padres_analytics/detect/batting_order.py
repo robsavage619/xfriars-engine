@@ -2,10 +2,10 @@
 
 The second slot was a live question all year, so this counts starts in it, per hitter,
 before and after a cutoff date (June 20, fixed in advance, not found by scanning for the
-biggest swing). Counts only: no verdict on whether the change helped. Hitters not
-available now (injured list) are folded into an "others" count so the totals still add up
-to the games played. Lineups are the stored boxscore starters; the gate requires a
-nine-man lineup for every Padres game.
+biggest swing). Counts only: no verdict on whether the change helped. Hitters not shown,
+including those not available now (injured list), are folded into an "others" count so
+the totals still add up to the games played. Lineups are the stored boxscore starters;
+the gate requires a nine-man lineup for every Padres game.
 """
 
 from __future__ import annotations
@@ -45,7 +45,7 @@ LEFT JOIN (SELECT player_id, ANY_VALUE(player_name) AS player_name
 WHERE l.group_type = 'lineup' AND EXTRACT(YEAR FROM l.game_date) = ?
   AND CAST(json_extract_string(l.stats_json, '$.slot') AS INTEGER) = ?
 GROUP BY l.player_id
-ORDER BY COUNT(*) DESC
+ORDER BY COUNT(*) DESC, l.player_id
 """
 
 _GAMES_SQL = """
@@ -128,8 +128,8 @@ class SecondSlotDetector:
             title="WHO HIT SECOND",
             subtitle=(
                 f"{season} regular season, starts in the second batting slot. Before and "
-                f"after {day}, a date fixed in advance. Players on the injured list are "
-                f"counted under all others"
+                f"after {day}, a date fixed in advance. Players not shown, including those "
+                f"on the injured list, are counted under all others"
             ),
             as_of=as_of,
             columns=[
