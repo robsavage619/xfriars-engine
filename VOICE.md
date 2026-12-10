@@ -61,10 +61,24 @@ Read it aloud. If it sounds like a brand account or a model, rewrite it. If it s
 **Register.** A sharp friend who knows the numbers cold, explaining what is going on over a beer. Not a research paper and not a hype account. Depth and real numbers stay, and the clinical tone goes. A smart fan who does not know wOBA should finish it and feel smarter.
 
 - **Open the piece on a scene.** A swing, a game, a number that jumped, something a casual fan recognizes. Earn the abstraction.
-- **Lead each later section with its number** when there is one. The stat is still the news.
+- **Open each later section on one headline number or one physical moment.** The number arrives with its comparison in the same sentence. A moment is a batted ball, a park, a swing, never a thesis.
 - **Define on first use.** In the same sentence: "His xwOBA (what his contact *should* produce, stripped of luck) is .410." Never assume the acronym.
 - **One idea per section.** `##` headers are signposts. A reader skimming them should get the argument.
 - **Let figures carry the weight.** Prose points at what to notice in the chart and does not recite it.
+
+### Numbers in prose
+
+Learned from reading FanGraphs, MLB.com, ESPN, The Ringer, Defector, SI and the New Yorker on 2026-12-10. These are patterns, never phrasing. Do not lift wording from any of them.
+
+- **Three numbers a paragraph at most, one headline number when you can.** Follow a dense paragraph with one that has none.
+- **Overflow goes elsewhere.** A figure, a table or the facts block holds the rest. The prose names what the figure shows and does not recite its rows.
+- **Every number arrives interpreted.** Pair it in the same sentence with his own earlier level, a rank, or the league line. "8 of 126" beats a bare percent.
+- **Name what the stat measures before you give it.** Say swinging through or chasing, then the figure, and gloss it in that sentence. After a new metric, one concrete play or at-bat before it comes back.
+- **Put the mechanism between the "what" numbers and the "so what" numbers.** The mechanism comes from a source or the data. The writer never supplies one.
+- **A twin does the arguing.** When a detector supplies a hitter with the same line and a different underlying result, set them side by side.
+- **Argue the case against once, beside the number it undercuts.** Plain words, one hedge phrase, never stacked. Name what the data cannot explain, then say why the view still holds.
+- **Close on what is unknown or what to watch.** A short sentence, never a recap of figures.
+- **Check by counting.** Count the numbers in each paragraph before you ship. More than three, and the extras move out.
 - **Opinion only when earned.** A real finding earns a take. A tidy split does not.
 - **One emoji at most,** and only if it earns it.
 - **Land the takeaway.** End on what it means, not a recap. No "in conclusion."
