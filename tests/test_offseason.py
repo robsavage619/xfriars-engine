@@ -202,3 +202,37 @@ def test_acquisitions_count_only_major_league_adds_since_nov_1() -> None:
 
 def test_acquisitions_silent_before_the_offseason() -> None:
     assert OffseasonAcquisitionsDetector().run(_tx_conn(), date(2026, 10, 20)) == []
+
+
+def test_dodgers_gap_reports_the_wild_card_cushion(monkeypatch: pytest.MonkeyPatch) -> None:
+    from padres_analytics.detect.offseason import DodgersGapDetector
+
+    c = _conn()
+    c.execute("DELETE FROM standings WHERE team_id <> 135")
+    # NL West: Dodgers 100-62 win it. Padres 91-71 are the top wild card; the
+    # Cubs, Phillies, and D-backs follow, and the D-backs (86-76) are the first out.
+    teams = [
+        (119, "Dodgers", 203, 100, 62), (109, "D-backs", 203, 86, 76),
+        (144, "Braves", 204, 94, 68), (143, "Phillies", 204, 88, 74),
+        (158, "Brewers", 205, 103, 59), (112, "Cubs", 205, 89, 73),
+        (999, "Marlins", 204, 80, 82),
+    ]  # fmt: skip
+    for tid, _name, div, w, ls in teams:
+        c.execute(
+            "INSERT INTO standings VALUES (?, 2026, ?, ?, ?, ?)", [tid, w, ls, w / (w + ls), div]
+        )
+    c.execute("UPDATE standings SET division_id = 203 WHERE team_id = 135")
+    c.execute("ALTER TABLE standings ADD COLUMN team_name VARCHAR")
+    for tid, name, *_ in teams:
+        c.execute("UPDATE standings SET team_name = ? WHERE team_id = ?", [name, tid])
+    monkeypatch.setattr(offseason, "_racers_supported", lambda *_: True)
+    assert DodgersGapDetector().run(c, date(2026, 12, 10))  # supported
+    monkeypatch.setattr(offseason, "_racers_supported", lambda *_: False)
+    assert DodgersGapDetector().run(c, AS_OF) == []
+    monkeypatch.setattr(offseason, "_racers_supported", lambda *_: True)
+    (cand,) = DodgersGapDetector().run(c, AS_OF)
+    f = cand.facts_json["facts"]
+    assert f["games_behind_lad"] == 9 and f["wild_card_rank"] == 1
+    assert f["games_clear_of_first_out"] == 5  # D-backs 86-76 are the first team out
+    assert "took the top wild-card spot, 5 games clear" in cand.facts_json["headline"]
+    assert "behind the Dodgers" in cand.facts_json["headline"]

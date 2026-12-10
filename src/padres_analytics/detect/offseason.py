@@ -531,6 +531,136 @@ class FranchiseHistoryDetector:
         ]
 
 
+_LAD_ID = 119
+_NL_DIVISIONS = (203, 204, 205)  # NL West, Central, East; the AL is 200-202
+_WILD_CARDS = 3
+
+_RACE_SQL = """
+WITH nl AS (
+    SELECT team_id, team_name, division_id, wins, losses,
+           ROW_NUMBER() OVER (PARTITION BY division_id ORDER BY wins DESC, losses) AS div_rank
+    FROM standings WHERE season = ? AND division_id IN (203, 204, 205)
+), wc AS (
+    SELECT *, ROW_NUMBER() OVER (ORDER BY wins DESC, losses) AS wc_rank
+    FROM nl WHERE div_rank > 1
+)
+SELECT
+    (SELECT wc_rank FROM wc WHERE team_id = ?),
+    (SELECT div_rank FROM nl WHERE team_id = ?),
+    (SELECT team_name || '|' || wins || '|' || losses FROM wc WHERE wc_rank = ?),
+    (SELECT team_name || '|' || wins || '|' || losses FROM wc WHERE wc_rank = ?),
+    (SELECT wins || '|' || losses FROM nl WHERE team_id = ?)
+"""
+
+
+def _racers_supported(conn: duckdb.DuckDBPyConnection, as_of: date) -> bool:
+    """Standings must back the division gap and wild-card read."""
+    from padres_analytics.storage.coverage import STANDINGS_RACE, audit, can_support
+
+    try:
+        ok, reason = can_support(audit(conn, as_of), STANDINGS_RACE)
+    except Exception as exc:  # coverage machinery absent (fixtures) — don't block
+        logger.debug("dodgers_gap: coverage check unavailable: %s", exc)
+        return True
+    if not ok:
+        logger.info("dodgers_gap: blocked by coverage: %s", reason)
+    return ok
+
+
+class DodgersGapDetector:
+    """How far behind Los Angeles the Padres finished, and where the wild card left them."""
+
+    name = "dodgers_gap"
+
+    def run(self, conn: duckdb.DuckDBPyConnection, as_of: date) -> list[StatCandidate]:
+        """Emit the final gap to the Dodgers and the Padres' wild-card cushion.
+
+        Args:
+            conn: Read-mode padres.db connection.
+            as_of: Reference date.
+
+        Returns:
+            A single-element list, or empty if the season is unfinished, the Padres won
+            the division, or standings are unsupported.
+        """
+        rec = _padres_record(conn)
+        if rec is None or not _racers_supported(conn, as_of):
+            return []
+        season, wins, losses = rec
+        scope = scope_for("mlb_api", _WINDOWS["mlb_api"])
+        try:
+            wc_rank, div_rank, last_in, first_out, lad = (
+                conn.execute(
+                    _RACE_SQL, [season, _SD_ID, _SD_ID, _WILD_CARDS, _WILD_CARDS + 1, _LAD_ID]
+                ).fetchone()
+                or (None,) * 5
+            )
+        except duckdb.Error as exc:
+            logger.warning("dodgers_gap: standings unavailable (%s)", exc)
+            return []
+        if div_rank != 2 or not lad or not first_out or not last_in:
+            return []  # only the "chasing Los Angeles" story; a division win is another card
+        lw, ll = (int(x) for x in lad.split("|"))
+        gap = ((lw - wins) + (losses - ll)) / 2
+        out_name, ow, ol = first_out.split("|")
+        cushion = ((wins - int(ow)) + (int(ol) - losses)) / 2
+        rank = int(wc_rank) if wc_rank is not None else 0
+        if 0 < rank <= _WILD_CARDS:
+            tail = (
+                f"and took the {'top' if rank == 1 else ordinal(rank)} wild-card spot, "
+                f"{cushion:g} games clear of the first team out"
+            )
+        else:
+            tail = f"and missed the wild card, {-cushion:g} games short of the last spot in"
+        headline = f"The Padres finished {gap:g} games behind the Dodgers {tail}"
+        rows: list[list[str | int | float | None]] = [
+            ["Dodgers", lw, f"{lw}-{ll}"],
+            ["Padres", wins, f"{wins}-{losses}"],
+            [out_name, int(ow), f"{ow}-{ol}"],
+        ]
+        dataset = ChartDataset(
+            title=f"{gap:g} GAMES BEHIND LOS ANGELES",
+            subtitle=f"{season} final standings; {_WILD_CARDS} non-winners take wild cards",
+            as_of=as_of,
+            columns=[
+                Column(key="team", label="Team", role="dimension"),
+                Column(key="wins", label="Wins", role="measure", format="d"),
+                Column(key="record", label="Record", role="label"),
+            ],
+            rows=rows,
+            highlight=[Mark(row_index=1, label="Padres")],
+            framing=headline,
+            source="MLB Stats API standings",
+            headline=headline,
+            claim_scope=scope,
+            population_label=f"15 NL clubs, {season}",
+            facts={
+                "season": season,
+                "games_behind_lad": gap,
+                "wild_card_rank": rank,
+                "games_clear_of_first_out": cushion,
+                "lad_wins": lw,
+                "lad_losses": ll,
+                "padres_wins": wins,
+                "padres_losses": losses,
+                "_no_rank": True,
+            },
+        )
+        return [
+            _candidate(
+                self.name,
+                f"SDP|dodgers_gap|{season}",
+                dataset,
+                as_of,
+                category="season",
+                evidence=RarityEvidence(kind="none"),
+                source_table="standings",
+                coverage=f"{season}",
+            )
+        ]
+
+
 register(SeasonReviewDetector())
+register(DodgersGapDetector())
 register(OffseasonAcquisitionsDetector())
 register(FranchiseHistoryDetector())
