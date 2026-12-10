@@ -85,3 +85,4 @@ DM_SANS_TTF = FONTS_DIR / "DMSans-Variable.ttf"
 BIG_SHOULDERS_TTF = FONTS_DIR / "BigShouldersDisplay-Variable.ttf"
 SPACE_GROTESK_TTF = FONTS_DIR / "SpaceGrotesk-Variable.ttf"
 CAVEAT_TTF = FONTS_DIR / "Caveat-Variable.ttf"  # handwriting, OFL
+ROCK_SALT_TTF = FONTS_DIR / "RockSalt-Regular.ttf"  # pen notes, Apache 2.0

@@ -6,7 +6,7 @@
 <style>
 @font-face { font-family: "Big Shoulders Display"; src: url("file://{{ big_shoulders_ttf }}") format("truetype"); font-weight: 400 900; }
 @font-face { font-family: "Space Grotesk"; src: url("file://{{ space_grotesk_ttf }}") format("truetype"); font-weight: 100 900; }
-@font-face { font-family: "Caveat"; src: url("file://{{ caveat_ttf }}") format("truetype"); font-weight: 400 700; }
+@font-face { font-family: "Rock Salt"; src: url("file://{{ rock_salt_ttf }}") format("truetype"); font-weight: 400; }
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 html, body { width: 540px; height: 675px; overflow: hidden; background: {{ paper }}; }
 .card { position: relative; isolation: isolate; width: 540px; height: 675px; display: flex; flex-direction: column; background: {{ paper }}; box-shadow: inset 0 0 70px rgba(28,23,20,0.06); font-family: "Space Grotesk", sans-serif; color: #141110; }
@@ -23,7 +23,7 @@ html, body { width: 540px; height: 675px; overflow: hidden; background: {{ paper
 .hl::before { content: ""; position: absolute; left: max(-0.15em, -6px); right: max(-0.15em, -6px); top: 19%; bottom: -17%; background: var(--mk) no-repeat; background-size: 100% 100%; mix-blend-mode: multiply; transform: rotate(var(--rot)); pointer-events: none; z-index: 1; }
 .hl.cream { isolation: isolate; }
 .hl.cream::before { mix-blend-mode: normal; z-index: -1; }
-.sh { font-family: "Caveat", cursive; font-weight: 700; font-size: 30px; line-height: 46px; color: #141110; white-space: nowrap; }
+.sh { font-family: "Rock Salt", cursive; font-weight: 400; font-size: 16px; line-height: 46px; color: #141110; white-space: nowrap; }
 .top-rule { position: absolute; left: 0; top: 0; width: 540px; height: 4px; background: {{ brown }}; }
 .band { position: absolute; left: 0; width: 540px; }
 .band > * { position: absolute; }
@@ -44,8 +44,8 @@ html, body { width: 540px; height: 675px; overflow: hidden; background: {{ paper
 .brow .lbox img { max-width: 32px; max-height: 32px; width: auto; height: auto; display: block; }
 .brow svg.bs { position: absolute; left: 78px; top: 0; overflow: visible; }
 .tail { display: flex; align-items: center; gap: 16px; height: 52px; white-space: nowrap; }
-.tail .zero { font-family: "Caveat", cursive; font-weight: 700; font-size: 52px; line-height: 52px; color: #141110; }
-.tail .sh { font-family: "Caveat", cursive; font-weight: 700; font-size: 28px; line-height: 40px; color: #141110; }
+.tail .zero { font-family: "Big Shoulders Display", sans-serif; font-weight: 900; font-size: 44px; line-height: 52px; color: #141110; }
+.tail .sh { font-family: "Rock Salt", cursive; font-weight: 400; font-size: 15px; line-height: 40px; color: #141110; }
 .tail .cap { font-size: 14px; line-height: 16px; font-weight: 700; color: #141110; }
 .plate { position: absolute; display: flex; align-items: center; gap: 12px; }
 .plate > svg.bg { position: absolute; left: 0; top: 0; z-index: 0; overflow: visible; }
