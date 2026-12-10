@@ -72,6 +72,13 @@ export interface CoverageReport {
   reason: string;
 }
 
+export interface RunHealth {
+  job: string;
+  status: "OK" | "FAILED" | "STALE" | "NEVER";
+  finished_at: string | null;
+  summary: string;
+}
+
 export interface Candidate {
   candidate_id: string;
   detector: string;

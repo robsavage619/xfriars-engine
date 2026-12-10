@@ -12,10 +12,10 @@
 
 ## 3. Jobs
 
-- [ ] 3.1 Add a daily API action
+- [x] 3.1 Add a daily API action
 - [ ] 3.2 Schedule the sync job with in-season and offseason cadences
 - [ ] 3.3 Schedule the daily job
-- [ ] 3.4 Make failed and stale runs exit non-zero and show in the coverage panel
+- [x] 3.4 Make failed and stale runs exit non-zero and show in the coverage panel
 
 ## 4. Access
 

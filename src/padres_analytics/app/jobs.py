@@ -19,7 +19,7 @@ import threading
 import uuid
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
@@ -95,6 +95,11 @@ class JobReporter:
             return False
         self.finish_step(step, ok=True, detail=detail)
         return True
+
+    def last_detail(self) -> str:
+        """Detail of the most recently finished step."""
+        with self._lock:
+            return self._run.steps[-1].detail if self._run.steps else ""
 
     def summarize(self, summary: str) -> None:
         """Record the one-line result the Desk shows for this run."""
@@ -175,6 +180,43 @@ def last_persisted(conn: duckdb.DuckDBPyConnection, job: str) -> dict[str, Any] 
         "summary": row[6],
         "steps": steps,
     }
+
+
+SCHEDULED_JOBS = ("sync", "daily")
+STALE_AFTER = timedelta(hours=36)
+
+
+def run_health(
+    conn: duckdb.DuckDBPyConnection, now: datetime | None = None
+) -> list[dict[str, Any]]:
+    """Status of each scheduled job's latest persisted run.
+
+    ``FAILED`` is a run with a failed step, ``STALE`` is a last finish older than
+    :data:`STALE_AFTER` (a missed night), ``NEVER`` is no run on record. Anything
+    but ``OK`` is a problem the coverage panel and ``/api/runs/check`` surface.
+    """
+    now = now or datetime.now(UTC)
+    out: list[dict[str, Any]] = []
+    for job in SCHEDULED_JOBS:
+        run = last_persisted(conn, job)
+        if run is None or not run["finished_at"]:
+            out.append({"job": job, "status": "NEVER", "finished_at": None, "summary": ""})
+            continue
+        finished = datetime.fromisoformat(str(run["finished_at"]))
+        if finished.tzinfo is None:
+            finished = finished.replace(tzinfo=UTC)
+        if not run["ok"]:
+            status = "FAILED"
+        elif now - finished > STALE_AFTER:
+            status = "STALE"
+        else:
+            status = "OK"
+        failed = [s["name"] for s in run["steps"] if s.get("ok") is False]
+        summary = f"failed: {', '.join(failed)}" if failed else run["summary"]
+        out.append(
+            {"job": job, "status": status, "finished_at": run["finished_at"], "summary": summary}
+        )
+    return out
 
 
 def start(job: str, worker: Worker, *, season: int | None = None) -> JobRun:

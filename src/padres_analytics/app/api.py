@@ -1075,6 +1075,38 @@ def action_sync_status() -> dict[str, Any]:
     return _job_status("sync")
 
 
+@app.post("/api/actions/daily")
+def action_daily(season: int = 0) -> dict[str, Any]:
+    """Start the scheduled daily loop: coverage → briefing → final cards. Queues, never posts."""
+    return _start_job("daily", chains.daily_worker, season)
+
+
+@app.get("/api/actions/daily")
+def action_daily_status() -> dict[str, Any]:
+    """Current/last daily-run status."""
+    return _job_status("daily")
+
+
+@app.get("/api/runs")
+def get_runs() -> list[dict[str, Any]]:
+    """Latest sync and daily run outcomes, for the coverage panel."""
+    conn = _ro()
+    try:
+        return jobs.run_health(conn)
+    finally:
+        conn.close()
+
+
+@app.get("/api/runs/check")
+def check_runs() -> dict[str, Any]:
+    """503 when a scheduled run failed or went stale, so ``curl -f`` exits non-zero."""
+    runs = get_runs()
+    bad = [r for r in runs if r["status"] != "OK"]
+    if bad:
+        raise HTTPException(status_code=503, detail=bad)
+    return {"ok": True, "runs": runs}
+
+
 @app.post("/api/actions/discover")
 def action_discover(season: int = 0) -> dict[str, Any]:
     """Start the discovery chain: coverage → detect → scan → briefing → scout."""

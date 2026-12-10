@@ -166,6 +166,45 @@ def discovery_worker(season: int) -> Worker:
     return worker
 
 
+def daily_worker(season: int) -> Worker:
+    """Build the scheduled daily worker. Mirrors ``pad daily``.
+
+    Coverage preflight → briefing (grade, discover, verify, render, caption, log,
+    queue) → final cards. No detect/scan/scout pass and no model call; nothing
+    posts. A stale season fails the briefing step, so the run is recorded as failed.
+    """
+
+    def worker(reporter: JobReporter) -> None:
+        from padres_analytics.config import CARDS_DIR
+        from padres_analytics.daily import run_briefing
+        from padres_analytics.storage.coverage import require_fresh
+        from padres_analytics.storage.db import attach_trades, connect
+        from padres_analytics.storage.schemas import initialize
+
+        ref_date = _today()
+        with connect() as conn:
+            initialize(conn)
+            try:
+                attach_trades(conn)
+            except Exception as exc:
+                logger.info("trades DB not attached: %s", exc)
+
+            reporter.step("coverage", lambda: _coverage_preflight(conn))
+
+            def _briefing() -> str:
+                require_fresh(conn, season, ref_date)
+                briefing = run_briefing(conn, season, as_of=ref_date, out_dir=CARDS_DIR)
+                if briefing.story is None:
+                    return "No story cleared the significance gates."
+                return f"{briefing.story.title} — {briefing.story.headline}"
+
+            if reporter.step("briefing", _briefing):
+                reporter.summarize(reporter.last_detail())
+            reporter.step("final-cards", lambda: _run_final_cards(conn, ref_date))
+
+    return worker
+
+
 def sync_worker(season: int) -> Worker:
     """Build the data-refresh worker. Mirrors ``pad sync``."""
 

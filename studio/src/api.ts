@@ -8,6 +8,7 @@ import type {
   BoardLead,
   Candidate,
   CoverageReport,
+  RunHealth,
   Draft,
   GateOutcome,
   JobState,
@@ -52,6 +53,8 @@ export const api = {
 
   // ── Desk context ───────────────────────────────────────────────────────────
   stats: (): Promise<Stats> => fetch(`${BASE}/stats`).then((r) => _json<Stats>(r)),
+
+  runs: (): Promise<RunHealth[]> => fetch(`${BASE}/runs`).then((r) => _json<RunHealth[]>(r)),
 
   coverage: (): Promise<CoverageReport[]> =>
     fetch(`${BASE}/coverage`).then((r) => _json<CoverageReport[]>(r)),

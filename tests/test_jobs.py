@@ -204,3 +204,53 @@ def test_discover_endpoint_starts_the_chain(db: Path, monkeypatch: pytest.Monkey
 
     body = client.get("/api/actions/discover").json()
     assert body["steps"][0]["detail"] == "ran for 2026"
+
+
+def _failing(reporter: jobs.JobReporter) -> None:
+    reporter.step("briefing", lambda: (_ for _ in ()).throw(RuntimeError("stale")))
+
+
+def test_daily_endpoint_starts_the_chain(db: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(api.chains, "daily_worker", lambda season: _briefing_for(season))
+    client = TestClient(api.app)
+
+    assert client.post("/api/actions/daily?season=2026").json()["started"] is True
+    _wait_for_idle()
+    assert client.get("/api/actions/daily").json()["steps"][0]["detail"] == "ran for 2026"
+
+
+def test_runs_check_is_503_until_both_jobs_ran_ok(
+    db: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client = TestClient(api.app)
+    assert client.get("/api/runs/check").status_code == 503  # NEVER ran
+
+    monkeypatch.setattr(api.chains, "sync_worker", lambda season: _briefing_for(season))
+    monkeypatch.setattr(api.chains, "daily_worker", lambda season: _failing)
+    client.post("/api/actions/sync")
+    _wait_for_idle()
+    client.post("/api/actions/daily")
+    _wait_for_idle()
+    by_job = {r["job"]: r["status"] for r in client.get("/api/runs").json()}
+    assert by_job == {"sync": "OK", "daily": "FAILED"}
+    assert client.get("/api/runs/check").status_code == 503
+
+    time.sleep(1.1)  # runs are ordered by whole-second start time
+    monkeypatch.setattr(api.chains, "daily_worker", lambda season: _briefing_for(season))
+    client.post("/api/actions/daily")
+    _wait_for_idle()
+    assert client.get("/api/runs/check").status_code == 200
+
+
+def test_run_health_flags_a_missed_night(db: Path) -> None:
+    conn = duckdb.connect(str(db))
+    initialize(conn)
+    old = "2026-01-01T00:00:00+00:00"
+    for job in jobs.SCHEDULED_JOBS:
+        conn.execute(
+            "INSERT INTO studio_jobs (run_id, job, season, started_at, finished_at, ok, summary,"
+            " steps_json) VALUES (?,?,?,?,?,?,?,?)",
+            [f"r-{job}", job, 2026, old, old, True, "", "[]"],
+        )
+    assert {r["status"] for r in jobs.run_health(conn)} == {"STALE"}
+    conn.close()

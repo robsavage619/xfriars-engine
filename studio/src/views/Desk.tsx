@@ -6,7 +6,7 @@ import { PromptPanel, type PromptRequest } from "../components/PromptPanel.tsx";
 import { BoardCardTile } from "../components/BoardCardTile.tsx";
 import { Fetch, Lane } from "../components/common.tsx";
 import { useJob } from "../hooks/useJob.ts";
-import type { Board, CoverageReport, Queue, Stats } from "../types.ts";
+import type { Board, CoverageReport, RunHealth, Queue, Stats } from "../types.ts";
 
 function StatStrip({ stats }: { stats: Stats }) {
   const cells: [string, number][] = [
@@ -55,8 +55,9 @@ function TopLead({ queue, onNavigate }: { queue: Queue; onNavigate: (tab: string
 }
 
 /** Per-domain freshness. A degraded source explains an empty run before it happens. */
-function Freshness({ reports }: { reports: CoverageReport[] }) {
+function Freshness({ reports, runs }: { reports: CoverageReport[]; runs: RunHealth[] }) {
   const [open, setOpen] = useState(false);
+  const badRuns = runs.filter((r) => r.status !== "OK");
   const degraded = reports.filter((r) => r.status !== "OK");
 
   return (
@@ -65,10 +66,22 @@ function Freshness({ reports }: { reports: CoverageReport[] }) {
         {degraded.length === 0
           ? `Data current across ${reports.length} domains`
           : `${degraded.length} of ${reports.length} domains degraded`}
+        {badRuns.length > 0 &&
+          ` · ${badRuns.map((r) => `${r.job} run ${r.status}`).join(", ")}`}
         <span className="chev">{open ? "▾" : "▸"}</span>
       </button>
       {open && (
         <ul className="freshness-list">
+          {runs.map((r) => (
+            <li key={`run-${r.job}`} className={`fresh-${r.status === "OK" ? "ok" : "stale"}`}>
+              <span className="fresh-domain">{r.job} run</span>
+              <span className="fresh-status">{r.status}</span>
+              <span className="fresh-detail">
+                {r.finished_at ? `finished ${r.finished_at}` : "no run on record"}
+                {r.summary ? ` · ${r.summary}` : ""}
+              </span>
+            </li>
+          ))}
           {reports.map((r) => (
             <li key={r.domain} className={`fresh-${r.status.toLowerCase()}`}>
               <span className="fresh-domain">{r.domain}</span>
@@ -87,6 +100,7 @@ function Freshness({ reports }: { reports: CoverageReport[] }) {
 export function Desk({ onNavigate }: { onNavigate: (tab: string) => void }) {
   const stats = useSWR("stats", api.stats, { refreshInterval: 15000 });
   const coverage = useSWR("coverage", api.coverage);
+  const runs = useSWR("runs", api.runs);
   const queue = useSWR("queue", api.queue, { refreshInterval: 15000 });
   const board = useSWR<Board>("board", api.board, { refreshInterval: 6000 });
   const [prompt, setPrompt] = useState<PromptRequest | null>(null);
@@ -97,6 +111,7 @@ export function Desk({ onNavigate }: { onNavigate: (tab: string) => void }) {
     void stats.mutate();
     void board.mutate();
     void coverage.mutate();
+    void runs.mutate();
   };
 
   const discover = useJob("discover", refreshAll);
@@ -156,7 +171,7 @@ export function Desk({ onNavigate }: { onNavigate: (tab: string) => void }) {
         )}
 
         <Fetch data={coverage.data} error={coverage.error}>
-          {(reports) => <Freshness reports={reports} />}
+          {(reports) => <Freshness reports={reports} runs={runs.data ?? []} />}
         </Fetch>
       </Lane>
 
