@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from datetime import date, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -146,3 +147,23 @@ def test_a_caption_number_with_no_stat_behind_it_is_never_queued(
     assert b.story is None and b.caption is None
     assert any("digit audit" in n and "999" in n for n in b.notes)
     assert not list_cards(padres_db)
+
+
+def test_briefing_refreshes_the_cutting_room_and_reports_a_missing_site_dir(
+    padres_db: duckdb.DuckDBPyConnection, tmp_path: Path
+) -> None:
+    """The page data is rewritten when a site dir is given; a bad dir is a visible note."""
+    _league(padres_db)
+    padres_db.execute(
+        "INSERT INTO stat_candidates (candidate_id, detector, subject, as_of, payload_kind,"
+        " facts_json, provenance_json, coverage_window, claim_scope, novelty_score, status)"
+        " VALUES ('c1', 'd', 'T', '2026-06-09', 'dataset', ?, '[]', 'w', 'since_2015', 0.5, 'new')",
+        [json.dumps({"headline": "T did a thing", "facts": {"padre_percentile": 55}})],
+    )
+    run = {"as_of": date(2026, 7, 5), "out_dir": tmp_path, "render_fn": _stub_render}
+    b = run_briefing(padres_db, 2026, site_dir=tmp_path, **run)
+    assert "Cutting room page data refreshed." in b.notes
+    assert (tmp_path / "cutting-room.json").is_file()
+    b = run_briefing(padres_db, 2026, site_dir=tmp_path / "nope", **run)
+    assert any("Cutting room not refreshed" in n for n in b.notes)
+    assert not [n for n in run_briefing(padres_db, 2026, **run).notes if "Cutting room" in n]

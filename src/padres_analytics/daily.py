@@ -161,6 +161,22 @@ def _queue_leads(conn: duckdb.DuckDBPyConnection, season: int, today: date) -> l
     return [f"Queued {n} lead(s) on the Board."] if n else []
 
 
+def _refresh_cutting_room(conn: duckdb.DuckDBPyConnection, site_dir: Path | None) -> list[str]:
+    """Rewrite the site's cutting-room data; a failure is reported, never silent or fatal."""
+    if site_dir is None:
+        return []
+    if not site_dir.is_dir():
+        return [f"Cutting room not refreshed: {site_dir} does not exist"]
+    from padres_analytics.export import ExportError
+    from padres_analytics.export.cutting_room import export_cutting_room
+
+    try:
+        export_cutting_room(conn, site_dir)
+    except ExportError as exc:
+        return [f"Cutting room not refreshed: {exc}"]
+    return ["Cutting room page data refreshed."]
+
+
 def _log_calls(
     conn: duckdb.DuckDBPyConnection, angles: list[StoryAngle], season: int, today: date
 ) -> tuple[int, list[str]]:
@@ -191,6 +207,7 @@ def run_briefing(
     as_of: date | None = None,
     out_dir: Path,
     render_fn: RenderFn = render_angle,
+    site_dir: Path | None = None,
 ) -> Briefing:
     """Run the daily routine and return what's ready for approval.
 
@@ -221,6 +238,7 @@ def run_briefing(
 
     notes.extend(_run_hypothesis_cycle(conn, today))
     notes.extend(_queue_leads(conn, season, today))
+    notes.extend(_refresh_cutting_room(conn, site_dir))
 
     angles, refused = gate_lenses(conn, discover(conn, season, as_of=today), season, today)
     notes.extend(refused)

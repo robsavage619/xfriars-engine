@@ -28,6 +28,12 @@ MLB_STATS_API_BASE = "https://statsapi.mlb.com/api/v1"
 INBOX_DIR = PROJECT_ROOT / "inbox"
 CARDS_DIR = DATA_DIR / "cards"
 
+# Where the public site keeps its data files. ``pad daily`` rewrites the cutting-room
+# page data here; point XFRIARS_SITE_DATA elsewhere if the site repo lives elsewhere.
+SITE_DATA_DIR = Path(
+    os.environ.get("XFRIARS_SITE_DATA", str(PROJECT_ROOT.parent / "xfriars" / "src" / "data"))
+)
+
 # Long-form articles (Medium deep dives). Sources are authored under
 # articles/<slug>/; rendered output lands in docs/articles/<slug>/ which is the
 # GitHub Pages root, so each article gets a public URL for Medium's

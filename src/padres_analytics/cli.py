@@ -12,7 +12,7 @@ from zoneinfo import ZoneInfo
 
 import typer
 
-from padres_analytics.config import CARDS_DIR, DUCKDB_PATH, configure_logging
+from padres_analytics.config import CARDS_DIR, DUCKDB_PATH, SITE_DATA_DIR, configure_logging
 
 app = typer.Typer(
     name="pad",
@@ -1436,7 +1436,7 @@ def daily_cmd(
     with connect() as conn:
         initialize(conn)
         _require_fresh(conn, yr)
-        b = run_briefing(conn, yr, as_of=_la_today(), out_dir=CARDS_DIR)
+        b = run_briefing(conn, yr, as_of=_la_today(), out_dir=CARDS_DIR, site_dir=SITE_DATA_DIR)
         fc = queue_final_cards(conn, _la_today() - timedelta(days=DAILY_LOOKBACK_DAYS))
 
     g = b.graded
