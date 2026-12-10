@@ -100,6 +100,7 @@ _DETECTOR_MODULES = (
     "statcast",
     "struggles",  # cold_streak, weakness
     "trades",  # deadline_history
+    "weak_contact",  # weak_contact_hits
 )
 
 
