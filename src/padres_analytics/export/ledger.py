@@ -59,8 +59,12 @@ class Peers(_Strict):
     weak_hits: int
     peers: int
     peers_with_as_many_hits: int
+    peers_with_more_hits: int
+    peers_with_more_weak_balls: int
+    peer_band_percent: int
     peer_weak_hits: list[int]
     peer_weak_balls: list[int]
+    peer_names: list[str] = []
 
 
 class Ledger(_Strict):
@@ -74,6 +78,10 @@ class Ledger(_Strict):
     sources: list[str]
     coverage_window: str
     unrated: int
+    rated_balls: int
+    rated_hits: int
+    weak_xwoba: float
+    weak_balls: int
     peers: Peers | None
     months: list[Month]
     card: Card | None = None
@@ -81,30 +89,36 @@ class Ledger(_Strict):
 
 _PEER_SQL = """
 WITH p AS (
-    SELECT player_id, COUNT(*) AS bip,
+    SELECT player_id, ANY_VALUE(name) AS name, COUNT(*) AS bip,
            COUNT(*) FILTER (WHERE events IN ('single', 'double', 'triple', 'home_run')
                             AND estimated_woba < ?) AS weak_hits,
            COUNT(*) FILTER (WHERE estimated_woba < ?) AS weak_balls
-    FROM (SELECT DISTINCT player_id, game_date, game_pk, at_bat_number, pitch_number,
+    FROM (SELECT DISTINCT player_id, player_name AS name, game_date, game_pk,
+                          at_bat_number, pitch_number,
                           estimated_woba, events
           FROM statcast_batted_balls
           WHERE season = ? AND game_type = 'R' AND estimated_woba IS NOT NULL)
     GROUP BY player_id
 )
-SELECT p.weak_hits, p.weak_balls FROM p JOIN (SELECT bip FROM p WHERE player_id = ?) f
+SELECT p.weak_hits, p.weak_balls, p.name FROM p JOIN (SELECT bip FROM p WHERE player_id = ?) f
   ON ABS(p.bip - f.bip) <= ? * f.bip
 WHERE p.player_id <> ? ORDER BY p.weak_hits DESC, p.weak_balls DESC, p.player_id
 """
 
 
+def _plain(name: str) -> str:
+    last, _, first = name.partition(", ")
+    return f"{first} {last}".strip()
+
+
 def peer_weak_hits(
     conn: duckdb.DuckDBPyConnection, player_id: int, season: int
-) -> list[tuple[int, int]]:
-    """Each peer's (hits, balls) rated under .250, most hits first, same peers as the detector."""
+) -> list[tuple[int, int, str]]:
+    """Each peer's (hits, balls, name) under .250, most hits first, same peers as the detector."""
     rows = conn.execute(
         _PEER_SQL, [WEAK_XWOBA, WEAK_XWOBA, season, player_id, PEER_BAND, player_id]
     )
-    return [(int(r[0]), int(r[1])) for r in rows.fetchall()]
+    return [(int(r[0]), int(r[1]), _plain(str(r[2]))) for r in rows.fetchall()]
 
 
 def export_ledger(
@@ -138,6 +152,7 @@ def export_ledger(
         )
         for m, b in sorted(buckets.items())
     ]
+    weak_balls = sum(b.xwoba < WEAK_XWOBA for m in months for b in m.balls)
     pc = peer_comparison(conn, player_id, season)
     counts = peer_weak_hits(conn, player_id, season) if pc else []
     if pc and (
@@ -153,14 +168,22 @@ def export_ledger(
         sources=["Baseball Savant, Statcast batted balls"],
         coverage_window="Statcast, 2015 onward",
         unrated=unrated,
+        rated_balls=sum(len(m.balls) for m in months),
+        rated_hits=sum(m.hits for m in months),
+        weak_xwoba=WEAK_XWOBA,
+        weak_balls=weak_balls,
         peers=None
         if pc is None
         else Peers(
             weak_hits=int(pc["weak_hits"]),
             peers=int(pc["peers"]),
             peers_with_as_many_hits=int(pc["peers_with_as_many_hits"]),
+            peers_with_more_hits=sum(c[0] > int(pc["weak_hits"]) for c in counts),
+            peers_with_more_weak_balls=sum(c[1] > weak_balls for c in counts),
+            peer_band_percent=round(PEER_BAND * 100),
             peer_weak_hits=[c[0] for c in counts],
             peer_weak_balls=[c[1] for c in counts],
+            peer_names=[c[2] for c in counts],
         ),
         months=months,
     )

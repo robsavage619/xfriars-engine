@@ -9,11 +9,13 @@ from padres_analytics.export import ExportError
 from padres_analytics.export.seasons import export_seasons
 
 
-def _row(conn: duckdb.DuckDBPyConnection, year: int, ba: float | None) -> None:
+def _row(
+    conn: duckdb.DuckDBPyConnection, year: int, ba: float | None, est_ba: float = 0.25
+) -> None:
     conn.execute(
         "INSERT INTO statcast_batting_expected (player_id, player_name, year, pa, ba, est_ba,"
-        " woba, est_woba) VALUES (7, 'Bat, Al', ?, 500, ?, 0.25, 0.3, 0.31)",
-        [year, ba],
+        " woba, est_woba) VALUES (7, 'Bat, Al', ?, 500, ?, ?, 0.3, 0.31)",
+        [year, ba, est_ba],
     )
 
 
@@ -43,3 +45,29 @@ def test_missing_figure_is_refused(padres_db: duckdb.DuckDBPyConnection, tmp_pat
     _row(padres_db, 2025, None)
     with pytest.raises(ExportError):
         export_seasons(padres_db, 7, tmp_path)
+
+
+_TX = (
+    "CREATE TABLE IF NOT EXISTS mlb_transactions (transaction_id INT, team_id INT,"
+    " transaction_date DATE, type_code VARCHAR, type_desc VARCHAR, description VARCHAR,"
+    " player_ids INT[], player_names VARCHAR[], ingested_at TIMESTAMP)"
+)
+
+
+def test_expected_average_down_each_year_needs_three_straight_falling_seasons(
+    padres_db: duckdb.DuckDBPyConnection, tmp_path: Path
+) -> None:
+    padres_db.execute(_TX)
+    for year, xba in [(2024, 0.267), (2025, 0.248), (2026, 0.237)]:
+        _row(padres_db, year, 0.2, xba)
+    rec = export_seasons(padres_db, 7, tmp_path)
+    assert rec.est_ba_fell_last_three and rec.no_whiff_years == [2024, 2025, 2026]
+
+
+def test_a_flat_year_or_a_gap_year_is_not_down_each_year(
+    padres_db: duckdb.DuckDBPyConnection, tmp_path: Path
+) -> None:
+    padres_db.execute(_TX)
+    for year, xba in [(2024, 0.267), (2025, 0.267), (2026, 0.237)]:
+        _row(padres_db, year, 0.2, xba)
+    assert not export_seasons(padres_db, 7, tmp_path).est_ba_fell_last_three

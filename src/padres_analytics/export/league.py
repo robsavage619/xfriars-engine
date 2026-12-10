@@ -1,7 +1,8 @@
 """Every MLB hitter with 300+ PA on one axis: expected wOBA as Savant stores it.
 
 Each figure is a stored ``statcast_batting_expected`` column; the only operations are the
-PA filter, a sort and a count (the rank). Padres come from the stored 40-man roster, and
+PA filter, a sort and a count (the rank). Padres are the stored 40-man roster minus anyone
+out (injured list, minors), and
 players the caller names as incoming come from a stored trade. Run
 ``python -m padres_analytics.export.league <dir> <season> [incoming_id ...]``.
 """
@@ -16,6 +17,7 @@ from typing import TYPE_CHECKING, Literal
 
 from pydantic import BaseModel, ConfigDict
 
+from padres_analytics.detect.sql import available_roster_ids
 from padres_analytics.export import ExportError
 
 if TYPE_CHECKING:
@@ -75,7 +77,7 @@ def export_league(
             "SELECT player_id FROM team_rosters WHERE team_id = ? AND season = ?",
             [PADRES_TEAM_ID, season],
         ).fetchall()
-    }
+    } & set(available_roster_ids(conn, season))
     hitters: list[Hitter] = []
     rank = 0
     for i, (pid, nm, xw, _) in enumerate(rows, start=1):

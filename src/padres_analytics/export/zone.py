@@ -24,6 +24,7 @@ MISSED = ("swinging_strike", "swinging_strike_blocked", "missed_bunt")
 FOULED = ("foul", "foul_tip", "foul_bunt", "bunt_foul_tip")
 HITS = ("single", "double", "triple", "home_run")
 IN_PLAY = ("hit_into_play",)
+BALLS = ("ball", "blocked_ball", "pitchout")
 Outcome = Literal["missed", "fouled", "in_play"]
 
 
@@ -52,11 +53,16 @@ class ChaseMap(_Strict):
     coverage_window: str
     outside_pitches: int
     taken: int
+    taken_balls: int
+    called_strikes: int
+    hit_by_pitch: int
     missed: int
     fouled: int
     in_play: int
     in_play_hits: int
     foul_tips: int
+    missed_with_tips: int
+    fouled_without_tips: int
     swings: list[Swing]
 
 
@@ -106,6 +112,15 @@ def export_zone(
                 hit=(ev in HITS) if outcome == "in_play" else None,
             )
         )
+    descs = [r[2] for r in rows]
+    taken_balls = sum(d in BALLS for d in descs)
+    called = descs.count("called_strike")
+    hbp = descs.count("hit_by_pitch")
+    if taken_balls + called + hbp != len(rows) - len(swings):
+        raise ExportError(
+            f"{player_id} {season}: a taken pitch is neither ball, called strike nor hit by pitch"
+        )
+    tips = descs.count("foul_tip")
     n = lambda o: sum(s.outcome == o for s in swings)  # noqa: E731
     rec = ChaseMap(
         player_id=player_id,
@@ -116,11 +131,16 @@ def export_zone(
         coverage_window="Statcast, 2015 onward",
         outside_pitches=len(rows),
         taken=len(rows) - len(swings),
+        taken_balls=taken_balls,
+        called_strikes=called,
+        hit_by_pitch=hbp,
         missed=n("missed"),
         fouled=n("fouled"),
         in_play=n("in_play"),
         in_play_hits=sum(bool(s.hit) for s in swings),
-        foul_tips=sum(r[2] == "foul_tip" for r in rows),
+        foul_tips=tips,
+        missed_with_tips=n("missed") + tips,
+        fouled_without_tips=n("fouled") - tips,
         swings=swings,
     )
     out_dir.mkdir(parents=True, exist_ok=True)

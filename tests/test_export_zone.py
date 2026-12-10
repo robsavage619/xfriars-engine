@@ -47,3 +47,33 @@ def test_no_outside_pitches_is_refused(
     _pitch(padres_db, 1, "swinging_strike", 5)
     with pytest.raises(ExportError):
         export_zone(padres_db, 7, 2026, tmp_path)
+
+
+def test_taken_pitches_are_split_and_the_foul_tip_alternative_is_exported(
+    padres_db: duckdb.DuckDBPyConnection, tmp_path: Path
+) -> None:
+    for n, d in enumerate(
+        [
+            "ball",
+            "blocked_ball",
+            "called_strike",
+            "hit_by_pitch",
+            "foul_tip",
+            "foul",
+            "swinging_strike",
+        ],
+        start=1,
+    ):
+        _pitch(padres_db, n, d, 12)
+    rec = export_zone(padres_db, 7, 2026, tmp_path)
+    assert (rec.taken, rec.taken_balls, rec.called_strikes, rec.hit_by_pitch) == (4, 2, 1, 1)
+    assert (rec.missed, rec.fouled, rec.foul_tips) == (1, 2, 1)
+    assert (rec.missed_with_tips, rec.fouled_without_tips) == (2, 1)
+
+
+def test_an_unknown_taken_description_is_refused(
+    padres_db: duckdb.DuckDBPyConnection, tmp_path: Path
+) -> None:
+    _pitch(padres_db, 1, "automatic_ball", 12)
+    with pytest.raises(ExportError, match="neither"):
+        export_zone(padres_db, 7, 2026, tmp_path)

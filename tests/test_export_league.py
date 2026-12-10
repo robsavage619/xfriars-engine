@@ -45,3 +45,26 @@ def test_league_field_filters_sorts_and_tags(
     assert rec.median_est_woba == 0.3
     assert (rec.padres_in_field, rec.padres_above_median) == (1, 0)
     assert (tmp_path / "league-2026.json").exists()
+
+
+def test_a_padre_on_the_injured_list_is_not_tagged_or_counted(
+    padres_db: duckdb.DuckDBPyConnection, tmp_path: Path
+) -> None:
+    """The availability rule: out for the season means no gold dot and not in the count."""
+    for pid, nm, xw in [(1, "Bat, Al", 0.400), (2, "Hurt, Hal", 0.350), (3, "Mid, Moe", 0.300)]:
+        padres_db.execute(
+            "INSERT INTO statcast_batting_expected (player_id, player_name, year, pa, est_woba)"
+            " VALUES (?, ?, 2026, 500, ?)",
+            [pid, nm, xw],
+        )
+    padres_db.execute(
+        "CREATE TABLE IF NOT EXISTS team_rosters (team_id INT, season INT, roster_type VARCHAR,"
+        " player_id INT, player_name VARCHAR, status VARCHAR)"
+    )
+    for pid, status in [(1, "Active"), (2, "Injured 60-Day")]:
+        padres_db.execute(
+            "INSERT INTO team_rosters VALUES (135, 2026, '40Man', ?, 'x', ?)", [pid, status]
+        )
+    rec = export_league(padres_db, 2026, tmp_path)
+    assert [(h.player_id, h.club) for h in rec.hitters] == [(1, "padres"), (2, None), (3, None)]
+    assert rec.padres_in_field == 1

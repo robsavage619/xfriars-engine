@@ -2,7 +2,8 @@
 
 Every figure is a stored column of ``statcast_batting_expected`` (batting average, expected
 batting average, wOBA, expected wOBA, PA) or ``statcast_batter_percentile_ranks`` (whiff
-percentile); nothing is computed. Run
+percentile); nothing is computed beyond a down-each-year check and a list of seasons with
+no whiff figure. Run
 ``python -m padres_analytics.export.seasons <dir> <player_id> [db_path]``.
 """
 
@@ -56,7 +57,16 @@ class SeasonTimeline(_Strict):
     sources: list[str]
     coverage_window: str
     latest_move: Move | None
+    est_ba_fell_last_three: bool
+    no_whiff_years: list[int]
     seasons: list[SeasonLine]
+
+
+def _fell_each_year(last_three: list[SeasonLine]) -> bool:
+    """True when expected batting average is lower every season across three straight years."""
+    ys = [s.year for s in last_three]
+    xs = [s.est_ba for s in last_three]
+    return len(xs) == 3 and ys[2] - ys[0] == 2 and xs[0] > xs[1] > xs[2]
 
 
 def export_seasons(
@@ -108,6 +118,8 @@ def export_seasons(
         sources=["Baseball Savant expected statistics and percentile ranks"],
         coverage_window="Statcast, 2015 onward",
         latest_move=None if mv is None else Move(date=mv[0], text=str(mv[1])),
+        est_ba_fell_last_three=_fell_each_year(seasons[-3:]),
+        no_whiff_years=[s.year for s in seasons if s.whiff_percentile is None],
         seasons=seasons,
     )
     out_dir.mkdir(parents=True, exist_ok=True)
