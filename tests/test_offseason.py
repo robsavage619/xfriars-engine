@@ -127,7 +127,7 @@ def _tx_conn() -> duckdb.DuckDBPyConnection:
     c = _conn()
     c.execute(
         "CREATE TABLE mlb_transactions (transaction_id INT, team_id INT, transaction_date DATE, "
-        "type_code VARCHAR, description VARCHAR)"
+        "type_code VARCHAR, description VARCHAR, player_ids INT[], player_names VARCHAR[])"
     )
     cur = [
         (1, "2026-12-01", "SFA", "San Diego Padres signed free agent RHP Shane Bieber."),
@@ -157,8 +157,16 @@ def _tx_conn() -> duckdb.DuckDBPyConnection:
             "Detroit Tigers traded RHP Casey Mize to San Diego Padres for LHP X.",
         ),
     ]
+    people = {1: (669456, "Shane Bieber"), 2: (673548, "Seiya Suzuki"), 4: (680776, "Jarren Duran")}
     for i, d, t, desc in cur:
-        c.execute("INSERT INTO mlb_transactions VALUES (?,135,?,?,?)", [i, d, t, desc])
+        pid, pname = people.get(i, (900 + i, f"Player {i}"))
+        c.execute(
+            "INSERT INTO mlb_transactions VALUES (?,135,?,?,?,?,?)",
+            [i, d, t, desc, [pid], [pname]],
+        )
+    c.execute("CREATE TABLE hist.bwar_player_seasons (mlb_id INT, year_id INT, war DOUBLE)")
+    # Suzuki 5.1 outranks Bieber 0.6; Duran has no 2026 row, so he is unrated and last.
+    c.execute("INSERT INTO hist.bwar_player_seasons VALUES (673548,2026,5.1),(669456,2026,0.6)")
     c.execute(
         "CREATE TABLE hist.transactions (transaction_id INT, to_team_id INT, date DATE, "
         "type_code VARCHAR, description VARCHAR)"
@@ -186,6 +194,9 @@ def test_acquisitions_count_only_major_league_adds_since_nov_1() -> None:
     assert f["winter_rank"] == 3  # 4 and 5 are more
     assert "Shane Bieber" in cand.facts_json["headline"]
     assert "Jarren Duran" in cand.facts_json["headline"]  # trades are named too
+    head = cand.facts_json["headline"]
+    assert head.index("Seiya Suzuki") < head.index("Shane Bieber") < head.index("Jarren Duran")
+    assert f["names_without_bwar"] == 1
     assert "RHP" not in cand.facts_json["headline"]
 
 

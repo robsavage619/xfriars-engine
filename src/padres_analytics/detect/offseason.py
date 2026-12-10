@@ -14,7 +14,8 @@ from __future__ import annotations
 import logging
 import re
 from datetime import date
-from typing import TYPE_CHECKING
+
+import duckdb
 
 from padres_analytics.detect.base import register
 from padres_analytics.detect.candidates import (
@@ -26,9 +27,6 @@ from padres_analytics.detect.candidates import (
     make_candidate_id,
 )
 from padres_analytics.detect.sql import ordinal
-
-if TYPE_CHECKING:
-    import duckdb
 
 logger = logging.getLogger(__name__)
 
@@ -287,6 +285,43 @@ def _adds_from(rows: list[tuple[int, str, str]]) -> tuple[int, int, list[str]]:
     return signed, len(trades), names
 
 
+def _rank_by_bwar(
+    conn: duckdb.DuckDBPyConnection, tx_ids: list[int], names: list[str], season: int
+) -> tuple[list[str], int]:
+    """Order incoming names by the just-finished season's bWAR; unrated ones go last.
+
+    Returns:
+        (names, how many have no bWAR on file). Nothing is guessed for the unrated:
+        they keep transaction order after every rated name.
+    """
+    ids = {
+        n: i
+        for n, i in conn.execute(
+            """
+            SELECT UNNEST(player_names), UNNEST(player_ids) FROM mlb_transactions
+            WHERE transaction_id IN (SELECT UNNEST(?::INTEGER[]))
+            """,
+            [tx_ids],
+        ).fetchall()
+    }
+    try:
+        war = dict(
+            conn.execute(
+                """
+                SELECT mlb_id, SUM(war) FROM hist.bwar_player_seasons
+                WHERE year_id = ? AND war IS NOT NULL GROUP BY mlb_id
+                """,
+                [season],
+            ).fetchall()
+        )
+    except duckdb.Error as exc:
+        logger.warning("offseason_acquisitions: bWAR unavailable (%s)", exc)
+        war = {}
+    rated = sorted((n for n in names if ids.get(n) in war), key=lambda n: -war[ids[n]])
+    unrated = [n for n in names if ids.get(n) not in war]
+    return [*rated, *unrated], len(unrated)
+
+
 _ADDS_WHERE = """
     type_code IN ('SFA', 'TR')
     AND date BETWEEN ? AND ?
@@ -344,6 +379,7 @@ class OffseasonAcquisitionsDetector:
             return []
 
         signings, trades, names = _adds_from(cur)
+        names, unrated = _rank_by_bwar(conn, [r[0] for r in cur], names, season)
         total = signings + trades
         if total == 0 or sum(1 for n in history.values() if n) < _MIN_PRIOR_OFFSEASONS:
             return []
@@ -354,7 +390,7 @@ class OffseasonAcquisitionsDetector:
         headline = (
             f"The Padres have added {total} players since Nov 1 "
             f"({signings} signed, {trades} by trade)"
-            + (f", among them {named}" if names else "")
+            + (f", led by {named} (ranked by {season} bWAR)" if names else "")
             + f": {'the most' if rank == 1 else ordinal(rank) + '-most'} of the "
             f"{len(history) + 1} winters since {min(history)}"
             f" over the same dates"
@@ -385,6 +421,8 @@ class OffseasonAcquisitionsDetector:
                 "signings": signings,
                 "trades": trades,
                 "winter_rank": rank,
+                "names_ranked_by": f"{season} bWAR (Baseball Reference, {_WINDOWS['bwar']}+)",
+                "names_without_bwar": unrated,
                 "_no_rank": True,
             },
         )
