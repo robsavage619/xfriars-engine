@@ -88,6 +88,7 @@ _DETECTOR_MODULES = (
     "crossjoin",
     "first_since",
     "drought",  # one_run_history
+    "left_field",  # left_field_platoon
     "ghosts",  # age_ghost
     "gems",  # career_chase, milestone_club, hit_streak, career_conjunction, pitcher_career_chase
     "historical",

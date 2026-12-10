@@ -1,0 +1,88 @@
+"""Tests for the left-field platoon detector."""
+
+from __future__ import annotations
+
+import json
+from datetime import date
+
+import duckdb
+import pytest
+
+from padres_analytics.detect import left_field
+from padres_analytics.detect.left_field import LeftFieldPlatoonDetector
+
+AS_OF = date(2026, 12, 10)
+TAYLOR, HARRIS, SHEETS = 1, 2, 3
+
+
+def _conn(*, short_game: bool = False) -> duckdb.DuckDBPyConnection:
+    c = duckdb.connect()
+    c.execute(
+        "CREATE TABLE game_box (game_pk INT, game_date DATE, home_team_id INT, away_team_id INT)"
+    )
+    c.execute(
+        "CREATE TABLE player_game_logs (game_pk INT, player_id INT, team_id INT, game_date DATE, "
+        "group_type VARCHAR, stats_json VARCHAR)"
+    )
+    c.execute(
+        "CREATE TABLE statcast_batter_pitches (game_pk INT, batter_id INT, at_bat_number INT, "
+        "pitch_number INT, p_throws VARCHAR)"
+    )
+    c.execute(
+        "CREATE TABLE player_game_batting (game_pk INT, player_id INT, ab INT, hits INT, "
+        "bb INT, hbp INT)"
+    )
+    c.execute("CREATE TABLE player_season_batting (player_id INT, player_name VARCHAR, season INT)")
+    for pid, name in (
+        (TAYLOR, "Samad Taylor"),
+        (HARRIS, "Dustin Harris"),
+        (SHEETS, "Gavin Sheets"),
+    ):
+        c.execute("INSERT INTO player_season_batting VALUES (?,?,2026)", [pid, name])
+    for g in range(1, 31):
+        c.execute("INSERT INTO game_box VALUES (?, '2026-06-01', 135, 119)", [g])
+        lf = TAYLOR if g <= 12 else HARRIS if g <= 24 else SHEETS
+        hand = "L" if g <= 12 else "R"  # Taylor plays lefties
+        n = 9 - (1 if short_game and g == 30 else 0)
+        for slot in range(n):
+            pid = lf if slot == 0 else 100 + slot
+            pos = "LF" if slot == 0 else "SS"
+            c.execute(
+                "INSERT INTO player_game_logs VALUES (?,?,135,'2026-06-01','lineup',?)",
+                [g, pid, json.dumps({"slot": slot + 1, "position": pos})],
+            )
+        c.execute("INSERT INTO statcast_batter_pitches VALUES (?,?,2,1,?)", [g, lf, hand])
+        c.execute("INSERT INTO player_game_batting VALUES (?,?,4,2,1,0)", [g, lf])
+    return c
+
+
+@pytest.fixture(autouse=True)
+def _covered(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(left_field, "_supported", lambda *_: True)
+    monkeypatch.setattr(left_field, "available_subset", lambda _c, ids, _s: set(ids))
+
+
+def test_starts_split_by_the_opposing_starters_hand() -> None:
+    (cand,) = LeftFieldPlatoonDetector().run(_conn(), AS_OF)
+    f = cand.facts_json["facts"]
+    assert (f["taylor_lf_starts"], f["taylor_lf_starts_vs_lhp"]) == (12, 12)
+    assert (f["harris_lf_starts_vs_rhp"], f["harris_lf_starts_hand_unknown"]) == (12, 0)
+    assert f["taylor_lf_on_base_rate"] == 0.6  # (2 hits + 1 walk) over 5 times up, per game
+    assert (
+        "Samad Taylor started 0 of his 12 there against right-handed"
+        in (cand.facts_json["headline"])
+    )
+
+
+def test_an_incomplete_lineup_table_makes_no_claim() -> None:
+    assert LeftFieldPlatoonDetector().run(_conn(short_game=True), AS_OF) == []
+
+
+def test_a_single_qualifying_player_makes_no_claim(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(left_field, "available_subset", lambda _c, ids, _s: {TAYLOR})
+    assert LeftFieldPlatoonDetector().run(_conn(), AS_OF) == []
+
+
+def test_blocked_by_coverage_returns_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(left_field, "_supported", lambda *_: False)
+    assert LeftFieldPlatoonDetector().run(_conn(), AS_OF) == []
