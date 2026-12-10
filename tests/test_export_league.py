@@ -43,4 +43,5 @@ def test_league_field_filters_sorts_and_tags(
     ]
     assert rec.hitters[0].name == "Tim Top"
     assert rec.median_est_woba == 0.3
+    assert (rec.padres_in_field, rec.padres_above_median) == (1, 0)
     assert (tmp_path / "league-2026.json").exists()

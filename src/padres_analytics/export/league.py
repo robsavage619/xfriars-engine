@@ -46,6 +46,8 @@ class LeagueField(_Strict):
     season: int
     min_pa: int
     median_est_woba: float
+    padres_in_field: int
+    padres_above_median: int
     through: date | None
     sources: list[str]
     coverage_window: str
@@ -93,10 +95,14 @@ def export_league(
             )
         )
     stamps = [r[3] for r in rows if r[3] is not None]
+    mid = float(median(h.est_woba for h in hitters))
+    pads = [h for h in hitters if h.club == "padres"]
     rec = LeagueField(
         season=season,
         min_pa=MIN_PA,
-        median_est_woba=float(median(h.est_woba for h in hitters)),
+        median_est_woba=mid,
+        padres_in_field=len(pads),
+        padres_above_median=sum(h.est_woba > mid for h in pads),
         through=max(stamps).date() if stamps else None,
         sources=["Baseball Savant expected statistics", "MLB Stats API rosters"],
         coverage_window="Statcast, 2015 onward",
