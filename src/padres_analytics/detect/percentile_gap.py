@@ -38,13 +38,17 @@ _MAX_EMITTED = 3
 
 _SQL = """
 WITH q AS (
-    SELECT s.player_id, s.player_name, s.team_id, s.hr, s.pa,
-           CAST(s.hr AS DOUBLE) / s.pa AS hr_rate,
-           p.hard_hit_percent AS process
+    SELECT s.player_id, ANY_VALUE(s.player_name) AS player_name,
+           BOOL_OR(s.team_id = ?) AS with_padres,
+           SUM(s.hr) AS hr, SUM(s.pa) AS pa,
+           CAST(SUM(s.hr) AS DOUBLE) / SUM(s.pa) AS hr_rate,
+           ANY_VALUE(p.hard_hit_percent) AS process
     FROM player_season_batting s
     JOIN statcast_batter_percentile_ranks p
       ON p.player_id = s.player_id AND p.year = s.season
-    WHERE s.season = ? AND s.pa >= ? AND p.hard_hit_percent IS NOT NULL
+    WHERE s.season = ? AND p.hard_hit_percent IS NOT NULL
+    GROUP BY s.player_id
+    HAVING SUM(s.pa) >= ?
 ), r AS (
     SELECT *, 100.0 * (RANK() OVER (ORDER BY hr_rate) - 1) / COUNT(*) OVER () AS outcome
     FROM q
@@ -57,7 +61,7 @@ SELECT g1.player_id, g1.player_name, g1.hr, g1.pa,
        (SELECT COUNT(*) FROM g g2 WHERE ABS(g2.gap) >= ABS(g1.gap)),
        (SELECT COUNT(*) FROM g)
 FROM g g1
-WHERE g1.team_id = ? AND ABS(g1.gap) >= ?
+WHERE g1.with_padres AND ABS(g1.gap) >= ?
 ORDER BY ABS(g1.gap) DESC
 """
 
@@ -109,7 +113,7 @@ class PercentileOutcomeGapDetector:
             ).fetchone()
             if not season or season[0] is None:
                 return []
-            rows = conn.execute(_SQL, [season[0], _MIN_PA, _SD_ID, _MIN_GAP]).fetchall()
+            rows = conn.execute(_SQL, [_SD_ID, season[0], _MIN_PA, _MIN_GAP]).fetchall()
         except duckdb.Error as exc:
             logger.warning("percentile_outcome_gap: data unavailable (%s)", exc)
             return []

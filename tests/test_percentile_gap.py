@@ -74,3 +74,23 @@ def test_only_elite_contact_gets_the_harder_than_almost_everyone_line() -> None:
     (cand,) = PercentileOutcomeGapDetector().run(_conn(padre_hr=3, hard_hit=60), AS_OF)
     head = cand.facts_json["headline"]
     assert "harder than almost everyone" not in head and "ranks in the 60th percentile" in head
+
+
+def test_a_traded_player_is_one_row_with_his_whole_season() -> None:
+    c = _conn(padre_hr=55)  # Tatis agrees with his contact: silent
+    for team, pa in ((200, 200), (135, 250)):  # two stints, neither alone reaches 300 PA
+        c.execute(
+            "INSERT INTO player_season_batting VALUES (1002,'Moved, Mo',2026,?,0,?)", [team, pa]
+        )
+    c.execute("INSERT INTO statcast_batter_percentile_ranks VALUES (1002,2026,98)")
+    (cand,) = PercentileOutcomeGapDetector().run(c, AS_OF)
+    f = cand.facts_json["facts"]
+    assert f["player_id"] == 1002 and f["pa"] == 450 and f["hr"] == 0
+    assert cand.facts_json["n"] == 62  # 60 league hitters + Tatis + Moved, each once
+
+
+def test_a_player_with_no_padres_stint_is_not_a_padre() -> None:
+    c = _conn(padre_hr=55)
+    c.execute("INSERT INTO player_season_batting VALUES (1003,'Away, Al',2026,200,0,600)")
+    c.execute("INSERT INTO statcast_batter_percentile_ranks VALUES (1003,2026,98)")
+    assert PercentileOutcomeGapDetector().run(c, AS_OF) == []
