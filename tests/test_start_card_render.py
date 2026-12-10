@@ -210,7 +210,7 @@ def test_zone_looks_like_zone_over_plate() -> None:
     assert 'class="plate"' in html
     assert html.count('class="zgrid"') == 4
     assert 'class="shadow"' in html and 'class="zbox"' in html
-    assert "strike zone" in _visible_text(html)
+    assert "avg batter" in _visible_text(html)
     text = _visible_text(html)
     assert text.count("vs his 5 earlier starts") == 1
     assert "Source: MLB Stats API · Statcast" in text
@@ -271,7 +271,7 @@ def test_few_swings_line_and_filled_labels() -> None:
     facts = _facts()
     text = _visible_text(start_card_html(facts))
     assert "3 swings, too few to read" in text
-    assert "strike zone · avg batter" in text
+    assert "box = avg batter's zone" in text
     assert "Four-seam" in text
     big = _facts()
     big["swings"] = big["swings"] * 3
@@ -384,7 +384,7 @@ def test_legend_glyph_shares_its_lines_row() -> None:
     rows = re.findall(r'<div class="lg[ a-z]*"><svg[^>]*>.*?</svg><span>([^<]+)</span></div>', html)
     assert rows == [
         "missed, in the zone",
-        "missed, chased (outside his zone)",
+        "missed, chased (outside the batter's own zone)",
         "contact or foul",
     ]
 
@@ -456,7 +456,7 @@ def test_band_map_matches_spatial_spec() -> None:
     assert plots == {("46.0", "0.0", "248.0", "248.0")}
     labels = {
         re.search(
-            r'<text x="([\d.]+)" y="([\d.]+)"[^>]*>strike zone · avg batter', start_card_html(f)
+            r"""<text x="([\d.]+)" y="([\d.]+)"[^>]*>box = avg batter's zone""", start_card_html(f)
         ).groups()  # type: ignore[union-attr]
         for f in _fixtures()
     }
@@ -555,9 +555,9 @@ def test_offchart_note_inside_plot_corner_clear_of_zone_label() -> None:
     assert m
     x, y, txt = float(m.group(1)), float(m.group(2)), m.group(3)
     box = (x, y - 8, x + 5.5 * len(txt), y + 2)
-    z = re.search(r'<text x="([\d.]+)" y="[\d.]+"[^>]*text-anchor="end"[^>]*>strike zone', html)
+    z = re.search(r'<text x="([\d.]+)" y="[\d.]+"[^>]*text-anchor="end"[^>]*>box = avg', html)
     assert z
-    zone_left = float(z.group(1)) - 6.5 * len("strike zone · avg batter")
+    zone_left = float(z.group(1)) - 6.5 * len("box = avg batter's zone")
     assert box[2] <= zone_left - 8
     assert box[0] >= 46 and box[1] >= 0 and box[3] <= 248
     assert html.index('class="offchart"') < html.index('class="hol"')

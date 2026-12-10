@@ -350,11 +350,11 @@ def _hl_texts(html: str) -> list[str]:
     return re.findall(r'<span class="hl[^"]*"[^>]*>(.*?)</span>', html)
 
 
-def test_highlighter_only_on_name_winning_half_and_shutout_label() -> None:
+def test_highlighter_only_on_name_and_winning_half() -> None:
     assert '<div class="hl"' not in game_card_html(_case("win"))
     assert _hl_texts(game_card_html(_case("win"))) == ["Padres 5,", "Padres 5", "Test Starter"]
     assert _hl_texts(game_card_html(_loss())) == ["Padres 3,", "Padres 3", "Test Starter"]
-    assert "a shutout" in _hl_texts(game_card_html(_case("shutout")))
+    assert "a shutout" not in _hl_texts(game_card_html(_case("shutout")))
 
 
 def test_plate_highlight_is_cream_behind_text_others_yellow() -> None:
@@ -373,7 +373,7 @@ def test_each_highlight_has_its_own_marker_seed() -> None:
     html = game_card_html(_case("shutout"))
     styles = re.findall(r'<span class="hl[^"]*" style="([^"]*)"', html)
     mk = [x.split(";--rot")[0] for x in styles]
-    assert len(mk) == 4 and len(set(mk)) == 4
+    assert len(mk) == 3 and len(set(mk)) == 3
     rots = [float(m.group(1)) for x in styles if (m := re.search(r"--rot:(-?[\d.]+)deg", x))]
     assert all(abs(r) <= 0.8 for r in rots)
 

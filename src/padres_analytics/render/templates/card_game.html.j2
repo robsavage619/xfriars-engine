@@ -45,8 +45,8 @@ html, body { width: 540px; height: 675px; overflow: hidden; background: {{ paper
 .brow svg.bs { position: absolute; left: 78px; top: 0; overflow: visible; }
 .tail { display: flex; align-items: center; gap: 16px; height: 52px; white-space: nowrap; }
 .tail .zero { font-family: "Big Shoulders Display", sans-serif; font-weight: 900; font-size: 44px; line-height: 52px; color: #141110; }
-.tail .sh { font-family: "Rock Salt", cursive; font-weight: 400; font-size: 15px; line-height: 40px; color: #141110; }
-.tail .cap { font-size: 14px; line-height: 16px; font-weight: 700; color: #141110; }
+.tail .sh { font-family: "Rock Salt", cursive; font-weight: 400; font-size: 20px; line-height: 40px; color: #7A5206; }
+.tail .cap { margin-left: auto; font-size: 14px; line-height: 16px; font-weight: 700; color: #141110; }
 .plate { position: absolute; display: flex; align-items: center; gap: 12px; }
 .plate > svg.bg { position: absolute; left: 0; top: 0; z-index: 0; overflow: visible; }
 .plate .hatch { position: absolute; inset: 4px; z-index: 0; }
@@ -59,6 +59,7 @@ html, body { width: 540px; height: 675px; overflow: hidden; background: {{ paper
 .ptxt { min-width: 0; flex: 1; }
 .plab { font-size: 11px; line-height: 13px; font-weight: 800; letter-spacing: 0.12em; text-transform: uppercase; color: #3F434A; white-space: nowrap; }
 .plab .pt { letter-spacing: 0.04em; }
+.plate.big .plab { font-size: 12px; line-height: 14px; color: #1C1714; }
 .pname { font-family: "Big Shoulders Display", sans-serif; font-weight: 800; font-size: 32px; line-height: 30px; text-transform: uppercase; white-space: nowrap; margin-top: 2px; }
 .plate.slim .pname { font-size: 26px; line-height: 25px; margin-top: 1px; }
 .plate.slim .plab { line-height: 12px; }
@@ -68,7 +69,7 @@ html, body { width: 540px; height: 675px; overflow: hidden; background: {{ paper
 .owner.sep .nm { font-family: "Big Shoulders Display", sans-serif; font-weight: 800; font-size: 20px; line-height: 20px; text-transform: uppercase; color: #141110; white-space: nowrap; }
 .owner.sep .nd { font-size: 12px; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; color: #141110; }
 .tile { top: 0; width: 73.33px; height: 56px; display: flex; flex-direction: column; align-items: center; justify-content: center; border: 1.4px solid {{ ink }}; background: {{ paper_panel }}; }
-.tile span { font-size: 12px; line-height: 14px; font-weight: 700; color: #141110; white-space: nowrap; }
+.tile span { font-size: 12px; line-height: 14px; font-weight: 700; color: #141110; white-space: nowrap; letter-spacing: -0.02em; }
 .tile b { font-family: "Big Shoulders Display", sans-serif; font-size: 28px; font-weight: 800; line-height: 28px; font-variant-numeric: tabular-nums; }
 .source { position: absolute; left: 30px; top: 5px; font-size: 10px; line-height: 12px; font-weight: 700; color: #3F434A; letter-spacing: 0.08em; text-transform: uppercase; }
 .logo-img { position: absolute; left: 400px; top: 0; width: 110px; height: 20px; object-fit: contain; object-position: right center; }
@@ -108,7 +109,7 @@ html, body { width: 540px; height: 675px; overflow: hidden; background: {{ paper
       <div class="lbox">{% if r.logo %}<img class="tlogo" src="{{ r.logo }}" style="transform:rotate({{ r.logo_rot }}deg)" alt="">{% else %}{{ r.abbr }}{% endif %}</div>
       <svg class="bs" width="432" height="52" viewBox="0 0 432 52">
         {% for b in r.balls %}<use href="#ball-{{ r.kind }}" x="{{ b.x }}" y="{{ b.y }}" width="{{ ball_d }}" height="{{ ball_d }}" transform="rotate({{ b.rot }} {{ b.x + ball_d / 2 }} {{ b.y + ball_d / 2 }})" style="--sw:{{ b.sw }};--sw2:{{ b.sw2 }}"/>{% endfor %}
-        {% if r.tail %}<foreignObject x="{{ r.tail_x }}" y="0" width="{{ 432 - r.tail_x }}" height="52"><div class="tail">{% if r.runs == 0 %}<span class="zero">{{ r.runs }}</span>{% endif %}{% if r.runs == 0 and shutout %}<span class="sh" style="transform: rotate({{ shut_rot }}deg)"><span class="hl" style="{{ hl.shut }}">a shutout</span></span>{% endif %}<span class="cap">one ball = one run</span></div></foreignObject>{% endif %}
+        {% if r.tail %}<foreignObject x="{{ r.tail_x }}" y="0" width="{{ 432 - r.tail_x }}" height="52"><div class="tail">{% if r.runs == 0 %}<span class="zero">{{ r.runs }}</span>{% endif %}{% if r.runs == 0 and shutout %}<span class="sh" style="transform: rotate({{ shut_rot }}deg)">a shutout</span>{% endif %}<span class="cap">one ball = one run</span></div></foreignObject>{% endif %}
       </svg>
     </div>
     {% endfor %}
