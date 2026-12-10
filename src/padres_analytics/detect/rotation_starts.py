@@ -35,6 +35,7 @@ logger = logging.getLogger(__name__)
 
 _SD_ID = 135
 _SHOWN = 5
+_SHORT_OUTS = 6  # a start of two innings or fewer: an opener or an early exit
 
 _STARTS_SQL = """
 SELECT l.game_pk, l.player_id, l.game_date,
@@ -120,21 +121,29 @@ class RotationStartsDetector:
         if not g_before or not g_after:
             return []
 
+        real = starts
+        short = [r for r in starts if int(r[3] or 0) <= _SHORT_OUTS]
+        short_before = sum(1 for r in short if r[2] < CUTOFF)
+        short_after = len(short) - short_before
         by: dict[int, list[tuple[date, int]]] = defaultdict(list)
-        for _pk, pid, day, outs in starts:
+        for _pk, pid, day, outs in real:
             by[int(pid)].append((day, int(outs or 0)))
 
-        def summary(pid: int) -> tuple[int, int, float, float | None]:
+        def summary(pid: int) -> tuple[int, int, float, float | None, float | None]:
             games = by[pid]
             before = sum(1 for d, _ in games if d < CUTOFF)
             ip = sum(o for _, o in games) / 3 / len(games)
-            gaps = [(b[0] - a[0]).days - 1 for a, b in pairwise(games)]
-            rest = sum(gaps) / len(gaps) if gaps else None
+            pairs = [(b[0], (b[0] - a[0]).days - 1) for a, b in pairwise(games)]
+
+            def mean(gaps: list[int]) -> float | None:
+                return round(sum(gaps) / len(gaps), 1) if gaps else None
+
             return (
                 before,
                 len(games) - before,
                 round(ip, 1),
-                None if rest is None else round(rest, 1),
+                mean([g for d, g in pairs if d < CUTOFF]),
+                mean([g for d, g in pairs if d >= CUTOFF]),
             )
 
         ranked = sorted((p for p in by if p in keep and p in names), key=lambda p: -len(by[p]))
@@ -142,8 +151,8 @@ class RotationStartsDetector:
         if len(shown) < 2:
             return []
         shown_set = set(shown)
-        o_before = sum(1 for r in starts if int(r[1]) not in shown_set and r[2] < CUTOFF)
-        o_after = sum(1 for r in starts if int(r[1]) not in shown_set and r[2] >= CUTOFF)
+        o_before = sum(1 for r in real if int(r[1]) not in shown_set and r[2] < CUTOFF)
+        o_after = sum(1 for r in real if int(r[1]) not in shown_set and r[2] >= CUTOFF)
 
         lead_b = max(ranked, key=lambda p: summary(p)[0])
         lead_a = max(ranked, key=lambda p: summary(p)[1])
@@ -159,25 +168,42 @@ class RotationStartsDetector:
             "cutoff": day,
             "others_before": o_before,
             "others_after": o_after,
+            "short_starts_before": short_before,
+            "short_starts_after": short_after,
         }
         table: list[list[str | int | float | None]] = []
         for pid in shown:
-            b, a, ip, rest = summary(pid)
+            b, a, ip, rest_b, rest_a = summary(pid)
             k = _last(names[pid])
             facts[f"{k}_starts_before"] = b
             facts[f"{k}_starts_after"] = a
             facts[f"{k}_ip_per_start"] = ip
-            if rest is not None:
-                facts[f"{k}_days_rest"] = rest
-            table.append([names[pid], b, a, ip, "n/a" if rest is None else rest])
-        table.append(["All others", o_before, o_after, "n/a", "n/a"])
+            if rest_b is not None:
+                facts[f"{k}_rest_before"] = rest_b
+            if rest_a is not None:
+                facts[f"{k}_rest_after"] = rest_a
+            table.append(
+                [
+                    names[pid],
+                    b,
+                    a,
+                    ip,
+                    "n/a" if rest_b is None else rest_b,
+                    "n/a" if rest_a is None else rest_a,
+                ]
+            )
+        table.append(["All other starters", o_before, o_after, "n/a", "n/a", "n/a"])
 
         dataset = ChartDataset(
             title="WHO STARTED",
             subtitle=(
                 f"{season} regular season, games started. Before and after {day}, a date "
-                f"fixed in advance. Days of rest are the full days between a pitcher's "
-                f"starts. Pitchers on the injured list are counted under all others"
+                f"fixed in advance. A start is the pitcher the boxscore lists as starting; "
+                f"{short_before} starts before and {short_after} since lasted {_SHORT_OUTS // 3} "
+                f"innings or fewer (openers and early exits) and are included. Innings per "
+                f"start cover the whole season. Days of rest are the full "
+                f"days between a pitcher's starts, dated by the later start. Pitchers on the "
+                f"injured list are counted under all other starters"
             ),
             as_of=as_of,
             columns=[
@@ -185,7 +211,8 @@ class RotationStartsDetector:
                 Column(key="before", label=f"Starts before {day}", role="measure", format="d"),
                 Column(key="after", label=f"Starts since {day}", role="measure", format="d"),
                 Column(key="ip", label="Innings per start", role="measure", format=".1f"),
-                Column(key="rest", label="Days of rest", role="measure", format=".1f"),
+                Column(key="rest_b", label=f"Rest before {day}", role="measure", format=".1f"),
+                Column(key="rest_a", label=f"Rest since {day}", role="measure", format=".1f"),
             ],
             rows=table,
             highlight=[Mark(row_index=shown.index(lead_a), label=names[lead_a])]
