@@ -55,5 +55,5 @@ Zones and gaps never move; marks never shrink. In order: table rows 20 to 18; na
 
 ## Decisions made on top of the designer's text
 
-- Keep the gold decision plate on the game card (the designer suggested a paper plate with a gold rule to cut weight; that is Rob's call).
+- Keep the gold decision plate on the game card. Rob chose it over a paper plate with a gold rule after seeing both (2026-12-09).
 - Keep the gold-bar swatch in the start card legend (the table highlight alone does not explain it).
