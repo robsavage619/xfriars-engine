@@ -5,6 +5,7 @@ import json
 import duckdb
 import pytest
 
+from padres_analytics.detect import start_card
 from padres_analytics.detect.start_card import build_start_facts
 
 PID = 1
@@ -135,3 +136,50 @@ def test_finding_needs_three_pitches_and_first_start_is_empty() -> None:
     f = build_start_facts(c, 2, PID)["finding"]
     assert f["pitches_compared"] == 1 and f["all_faster"] is False
     assert f["chases"] == 0 and f["whiffs_on_chases"] == 0
+
+
+def _swing_game(c, pk: int, date: str, whiffs_in: int, whiffs_chase: int) -> None:
+    pitches = [("FF", 92.0, 0.0, 2.5, "swinging_strike")] * whiffs_in
+    pitches += [("SL", 85.0, 1.5, 2.5, "swinging_strike")] * whiffs_chase
+    pitches += [("FF", 92.0, 0.0, 2.5, "foul")]
+    _game(c, pk, date, pitches)
+
+
+def test_region_baseline_averages_earlier_starts_and_gives_the_gap(monkeypatch) -> None:
+    monkeypatch.setattr(start_card, "_region_baseline_supported", lambda *_: True)
+    c = _conn()
+    _swing_game(c, 1, "2026-04-01", 2, 1)
+    _swing_game(c, 2, "2026-04-06", 4, 3)
+    _swing_game(c, 3, "2026-04-12", 3, 2)
+    _swing_game(c, 4, "2026-04-18", 5, 0)
+    base = build_start_facts(c, 4, PID)["region_baseline"]
+    assert base["starts"] == 3
+    assert base["in_zone_whiffs_avg"] == 3.0 and base["in_zone_whiffs_delta"] == 2.0
+    assert base["chase_whiffs_avg"] == 2.0 and base["chase_whiffs_delta"] == -2.0
+
+
+def test_region_baseline_counts_match_the_cards_own_zone_semantics(monkeypatch) -> None:
+    monkeypatch.setattr(start_card, "_region_baseline_supported", lambda *_: True)
+    c = _conn()
+    for pk, d in ((1, "2026-04-01"), (2, "2026-04-06"), (3, "2026-04-12")):
+        _swing_game(c, pk, d, pk, 4 - pk)
+    _swing_game(c, 4, "2026-04-18", 1, 1)
+    for pk in (1, 2, 3):
+        assert (
+            start_card._game_region_counts(c, pk, PID)
+            == build_start_facts(c, pk, PID)["region_counts"]
+        )
+
+
+def test_region_baseline_none_with_too_few_starts_other_season_or_blocked(monkeypatch) -> None:
+    monkeypatch.setattr(start_card, "_region_baseline_supported", lambda *_: True)
+    c = _conn()
+    _swing_game(c, 1, "2025-09-01", 2, 1)  # last season: not "earlier that season"
+    _swing_game(c, 2, "2026-04-06", 4, 3)
+    _swing_game(c, 3, "2026-04-12", 3, 2)
+    _swing_game(c, 4, "2026-04-18", 5, 0)
+    assert build_start_facts(c, 4, PID)["region_baseline"] is None  # only two in 2026
+    _swing_game(c, 5, "2026-04-24", 1, 1)
+    assert build_start_facts(c, 5, PID)["region_baseline"]["starts"] == 3
+    monkeypatch.setattr(start_card, "_region_baseline_supported", lambda *_: False)
+    assert build_start_facts(c, 5, PID)["region_baseline"] is None

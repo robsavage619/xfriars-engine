@@ -6,7 +6,9 @@ Every number is computed in SQL; the renderer and caption only read this dict.
 from __future__ import annotations
 
 import json
+import logging
 import math
+from datetime import date
 from typing import TYPE_CHECKING, Any
 
 from padres_analytics.detect.aggregates import _SWING, _WHIFF
@@ -14,6 +16,9 @@ from padres_analytics.detect.aggregates import _SWING, _WHIFF
 if TYPE_CHECKING:
     import duckdb
 
+logger = logging.getLogger(__name__)
+
+MIN_BASELINE_STARTS = 3  # earlier starts needed before a count is called "usual"
 HALF_WIDTH = 0.83
 PLATE_HALF_WIDTH = 0.71
 SHORT_OUTING_PITCHES = 50
@@ -25,6 +30,76 @@ def _decision(line: dict[str, Any]) -> str | None:
         if int(line.get(key) or 0) > 0:
             return code
     return None
+
+
+def _game_region_counts(
+    conn: duckdb.DuckDBPyConnection, game_pk: int, pitcher_id: int
+) -> dict[str, int] | None:
+    """In-zone / chase swing and whiff counts for one outing, same zone as the card.
+
+    The zone is the outing's mean strike-zone height by :data:`HALF_WIDTH`, exactly
+    as :func:`build_start_facts` classifies its own swings. None when the outing has
+    no zone heights.
+    """
+    sz_top, sz_bot = conn.execute(
+        "SELECT avg(sz_top), avg(sz_bot) FROM statcast_pitches "
+        "WHERE game_pk = ? AND pitcher_id = ?",
+        [game_pk, pitcher_id],
+    ).fetchone()  # type: ignore[misc]
+    if sz_top is None or sz_bot is None:
+        return None
+    counts = {"in_zone_whiffs": 0, "chase_whiffs": 0, "in_zone_swings": 0, "chase_swings": 0}
+    for x, z, w in conn.execute(
+        f"SELECT plate_x, plate_z, ({_WHIFF}) FROM statcast_pitches "
+        f"WHERE game_pk = ? AND pitcher_id = ? AND ({_SWING}) "
+        "AND plate_x IS NOT NULL AND plate_z IS NOT NULL",
+        [game_pk, pitcher_id],
+    ).fetchall():
+        inz = abs(round(x, 2)) <= HALF_WIDTH and round(sz_bot, 2) <= round(z, 2) <= round(sz_top, 2)
+        counts["in_zone_swings" if inz else "chase_swings"] += 1
+        if w:
+            counts["in_zone_whiffs" if inz else "chase_whiffs"] += 1
+    return counts
+
+
+def _region_baseline_supported(conn: duckdb.DuckDBPyConnection, as_of: date) -> bool:
+    """Coverage gate: pitcher pitch-level data must be present and current for the date."""
+    from padres_analytics.storage.coverage import PITCHER_ZONE_BASELINE, audit, can_support
+
+    try:
+        ok, reason = can_support(audit(conn, as_of), PITCHER_ZONE_BASELINE)
+    except Exception as exc:  # coverage machinery absent (fixtures) — don't block
+        logger.debug("start card: coverage check unavailable: %s", exc)
+        return True
+    if not ok:
+        logger.info("start card: zone benchmark blocked by coverage: %s", reason)
+    return ok
+
+
+def _region_baseline(
+    conn: duckdb.DuckDBPyConnection,
+    pitcher_id: int,
+    game_date: date,
+    season_pks: list[int],
+    counts: dict[str, int],
+) -> dict[str, Any] | None:
+    """Average earlier-start in-zone and chase whiffs, and this start's gap from them.
+
+    None when the coverage gate refuses or fewer than :data:`MIN_BASELINE_STARTS`
+    earlier starts of the season have swings on record.
+    """
+    if not _region_baseline_supported(conn, game_date):
+        return None
+    past = [c for pk in season_pks if (c := _game_region_counts(conn, pk, pitcher_id))]
+    n = len(past)
+    if n < MIN_BASELINE_STARTS:
+        return None
+    out: dict[str, Any] = {"starts": n}
+    for key in ("in_zone_whiffs", "chase_whiffs", "in_zone_swings", "chase_swings"):
+        avg = round(sum(c[key] for c in past) / n, 1)
+        out[f"{key}_avg"] = avg
+        out[f"{key}_delta"] = round(counts[key] - avg, 1)
+    return out
 
 
 def build_start_facts(
@@ -84,6 +159,17 @@ def build_start_facts(
         [pitcher_id, game_date],
     ).fetchall()
     earlier_pks = [r[0] for r in earlier]
+    season_pks = [
+        r[0]
+        for r in conn.execute(
+            "SELECT g.game_pk FROM player_game_logs g JOIN game_box b ON b.game_pk = g.game_pk "
+            "WHERE g.player_id = ? AND g.group_type = 'pitching' AND g.game_date < ? "
+            "AND year(g.game_date) = year(CAST(? AS DATE)) "
+            "AND CAST(json_extract(g.stats_json, '$.gamesStarted') AS INTEGER) = 1 "
+            "ORDER BY g.game_date",
+            [pitcher_id, game_date, game_date],
+        ).fetchall()
+    ]
 
     base: dict[str, tuple[float, int]] = {}
     if earlier_pks:
@@ -213,5 +299,6 @@ def build_start_facts(
         "swings": swings,
         "zone": zone,
         "region_counts": counts,
+        "region_baseline": _region_baseline(conn, pitcher_id, game_date, season_pks, counts),
         "axis": axis,
     }

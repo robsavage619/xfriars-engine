@@ -65,6 +65,7 @@ APPROACH_TREND = "approach-trend"  # pitch-level chase/whiff trend (decision cha
 SWING_PATH_CHANGE = "swing-path-change"  # bat-tracking delta vs a prior baseline
 PARK_NEUTRAL = "park-neutral"  # rate comparison adjusted for ballpark run environment
 TEAM_RESULTS = "team-results"  # record and run ledger from stored games
+PITCHER_ZONE_BASELINE = "pitcher-zone-baseline"  # a start's in-zone/chase swings vs his season
 PITCHING_LUCK = "pitching-luck"  # ERA vs FIP, season aggregate
 
 # What each story lens (detect.angles) must have before its claim can be made.
@@ -164,7 +165,7 @@ CONTRACT: tuple[DomainSpec, ...] = (
         needs_current=True,
         needs_baseline=False,
         min_players=10,
-        supports=(),
+        supports=(PITCHER_ZONE_BASELINE,),
     ),
     DomainSpec(
         "Game batting",
