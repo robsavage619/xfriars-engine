@@ -91,6 +91,9 @@ def _facts(baseline: bool = True, finding: bool = True) -> dict:
             "all_faster": False,
             "fastest_gain_pitch": "FF",
             "fastest_gain_mph": 0.4,
+            "all_slower": False,
+            "biggest_change_pitch": "FF",
+            "biggest_change_mph": 0.4,
             "whiffs_on_chases": 1,
             "chases": 9,
         }
@@ -134,7 +137,7 @@ def test_every_digit_comes_from_facts(baseline: bool, finding: bool) -> None:
     assert not missing, missing
     assert "Short outing" in text and "Postseason" in text
     assert "Loss" in text and "Four-seam" in text
-    assert "3/14" in text and "Misses / swings" in text
+    assert "3/14" in text and "Missed / swings" in text
     assert "whiffs on" not in text
     assert "IN THE ZONE" not in text
     assert ("earned runs in 4.1 IP" in text) == finding
@@ -163,7 +166,7 @@ def test_seven_types_all_rows_present() -> None:
     text = _visible_text(start_card_html(facts))
     for name in ["Four-seam", "Slider", "Changeup", "Cutter", "Curveball", "Splitter", "Sinker"]:
         assert name in text
-    assert "1 · 1.5%" in text
+    assert "1 (1.5%)" in text
     assert "1 pitches" not in text
 
 
@@ -200,7 +203,7 @@ def test_zero_swings_and_header_once() -> None:
 def test_no_baseline_swing_readout_and_no_bars() -> None:
     facts = _facts(baseline=False)
     text = _visible_text(start_card_html(facts))
-    assert "Misses / swings" in text
+    assert "Missed / swings" in text
     assert "3/14" in text and "Share of swings missed" in text
     assert " mph vs" not in text and "Change vs" not in text
 
@@ -354,12 +357,13 @@ def test_frame_is_identical_across_cards() -> None:
 def test_gold_swatch_legend_line_exists_exactly_when_gold_row_exists() -> None:
     html = start_card_html(_facts())
     assert html.count("his biggest jump") == 1 and "gold bar =" not in html
-    assert 'width="18" height="8"' in html
+    assert 'fill="#C99A2E"' in html.split('class="col legend"')[1]
     for f in (_facts(baseline=False), _facts(finding=False)):
         if f.get("finding") is None or not any(p.get("delta_mph") for p in f["pitches"]):
             assert "his biggest jump" not in start_card_html(f)
     nofast = _facts()
     nofast["finding"]["fastest_gain_pitch"] = None
+    nofast["finding"]["biggest_change_pitch"] = None
     assert "his biggest jump" not in start_card_html(nofast)
 
 
@@ -384,8 +388,9 @@ def test_legend_glyph_shares_its_lines_row() -> None:
     rows = re.findall(r'<div class="lg[ a-z]*"><svg[^>]*>.*?</svg><span>([^<]+)</span></div>', html)
     assert rows == [
         "missed, in the zone",
-        "missed, chased (outside the batter's own zone)",
+        "missed, chased (outside own zone)",
         "contact or foul",
+        "his biggest jump",
     ]
 
 
@@ -415,7 +420,7 @@ def test_gold_label_starts_clear_of_bar() -> None:
 def _band_boxes(html: str) -> dict[str, tuple[int, int]]:
     out: dict[str, tuple[int, int]] = {}
     for cls, top, h in re.findall(
-        r'<div class="band (header|strip|hero|table|footer)[^"]*" '
+        r'<div class="band (header|hero|table|footer)[^"]*" '
         r'style="top: (\d+)px; height: (\d+)px"',
         html,
     ):
@@ -443,9 +448,8 @@ def _fixtures() -> list[dict]:
 def test_band_map_matches_spatial_spec() -> None:
     spec = {
         "header": (24, 96),
-        "strip": (136, 40),
-        "hero": (192, 248),
-        "table": (456, 144),
+        "hero": (136, 248),
+        "table": (400, 200),
         "footer": (632, 20),
     }
     plots = set()
@@ -463,7 +467,7 @@ def test_band_map_matches_spatial_spec() -> None:
     assert len(labels) == 1
     ends = [t + h for t, h in list(spec.values())[:-1]]
     gaps = [spec[k][0] - e for k, e in zip(list(spec)[1:], ends, strict=True)]
-    assert gaps == [16, 16, 16, 32]
+    assert gaps == [16, 16, 32]
 
 
 def test_table_rows_and_failures_are_loud() -> None:
@@ -471,7 +475,7 @@ def test_table_rows_and_failures_are_loud() -> None:
 
     f = _facts()
     f["pitches"] += [_extra(c, i) for i, c in enumerate(["CH", "FC", "CU", "FS", "SI"])]
-    assert "height: 18px" in start_card_html(f)
+    assert "height: 25px" in start_card_html(f)
     f["pitches"] += [_extra("KN", 9)]
     with pytest.raises(RenderError):
         start_card_html(f)
@@ -563,14 +567,30 @@ def test_offchart_note_inside_plot_corner_clear_of_zone_label() -> None:
     assert html.index('class="offchart"') < html.index('class="hol"')
 
 
-def test_gold_needs_a_positive_delta() -> None:
-    facts = _facts()
+def test_gold_follows_the_biggest_move_either_way() -> None:
+    facts = _dense(20)
     for p in facts["pitches"]:
         if p["delta_mph"] is not None:
             p["delta_mph"] = -abs(p["delta_mph"])
-    facts["finding"]["fastest_gain_pitch"] = "FF"
+    facts["finding"]["biggest_change_pitch"] = "FF"
     html = start_card_html(facts)
-    assert "his biggest jump" not in html and "hl ib" not in html and "outline: 1px" not in html
+    assert "his biggest drop" in html and "his biggest jump" not in html
+    assert "Four-seam lost the most speed" in html
+    facts["finding"]["biggest_change_pitch"] = None
+    facts["finding"]["fastest_gain_pitch"] = None
+    html = start_card_html(facts)
+    assert "his biggest" not in html and "hl ib" not in html and "outline: 1px" not in html
+
+
+def test_all_slower_headline_and_readable_negative_bars() -> None:
+    from padres_analytics.render.start_card import _bars
+
+    facts = _facts()
+    facts["finding"]["all_slower"] = True
+    text = _visible_text(start_card_html(facts))
+    assert "with every pitch slower than his earlier starts" in text
+    bars = _bars([{"delta_mph": -0.4}, {"delta_mph": -1.3}])
+    assert bars["k"] * 0.4 >= 30 and bars["zero"] > bars["k"] * 1.3
 
 
 def _outline_segments(html: str) -> list[tuple[tuple[float, ...], tuple[float, ...]]]:

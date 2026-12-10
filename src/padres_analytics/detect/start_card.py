@@ -167,10 +167,14 @@ def build_start_facts(
     faster = sum(1 for r in deltas if r["delta_mph"] > 0)
     gains = [r for r in deltas if r["delta_mph"] > 0]
     top = max(gains, key=lambda r: r["delta_mph"], default=None)
+    big = max(deltas, key=lambda r: abs(r["delta_mph"]), default=None)
     finding = {
         "pitches_compared": len(deltas),
         "faster_than_baseline": faster,
         "all_faster": len(deltas) >= 3 and faster == len(deltas),
+        "all_slower": len(deltas) >= 3 and all(r["delta_mph"] < 0 for r in deltas),
+        "biggest_change_pitch": big["pitch_type"] if big and big["delta_mph"] else None,
+        "biggest_change_mph": big["delta_mph"] if big and big["delta_mph"] else None,
         "fastest_gain_pitch": top["pitch_type"] if top else None,
         "fastest_gain_mph": top["delta_mph"] if top else None,
         "whiffs_on_chases": counts["chase_whiffs"],

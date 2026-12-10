@@ -31,9 +31,8 @@ _FX0, _FX1, _FZ0, _FZ1 = -2.0, 2.0, 0.5, 4.5
 # Spec: docs/CARD_SPATIAL_SPEC.md. Every y and height is CSS px on the 540 x 675 canvas.
 LAYOUT = {
     "header": (24, 96),
-    "strip": (136, 40),
-    "hero": (192, 248),
-    "table": (456, 144),
+    "hero": (136, 248),
+    "table": (400, 200),
     "footer": (632, 20),
     "plot_x": 46,
     "plot": 248,
@@ -41,13 +40,13 @@ LAYOUT = {
     "col_w": 200,
     "face": (438, 72, 96),
     "text_w": 368,
-    "row_h": (20, 18),
+    "row_h_max": 34,
     "table_head": 14,
-    "rows_top": 18,
-    "bar_zero": 16,
-    "bar_w": 160,
-    "bar_label_w": 44,
-    "neg_room": 14,
+    "rows_top": 22,
+    "bar_w": 154,
+    "bar_pad": 4,
+    "bar_label_w": 46,
+    "bar_px_per_mph": 100,
 }  # fmt: skip
 _GOLD_BAR = "#C99A2E"
 _MARK_INSET = 8.0
@@ -280,17 +279,19 @@ def _plate(cx: float, band_bottom: float, phw: float, scale: float, floor: float
 
 
 def _bars(pitches: list[dict[str, Any]]) -> dict[str, Any]:
-    """Fixed zero line and px-per-mph for the change bars (layout geometry only)."""
+    """Zero line and px-per-mph for the change bars (layout geometry only).
+
+    The scale is fixed at ``bar_px_per_mph`` so a 0.3 mph move never looks like a 1.3
+    mph one across cards, and shrinks only when the largest moves would not fit.
+    """
     deltas = [p["delta_mph"] for p in pitches if p.get("delta_mph") is not None]
     neg = max([-d for d in deltas if d < 0], default=0.0)
     pos = max([d for d in deltas if d > 0], default=0.0)
-    zero = float(LAYOUT["bar_zero"])
-    ks = []
-    if pos:
-        ks.append((LAYOUT["bar_w"] - zero - LAYOUT["bar_label_w"]) / pos)
-    if neg:
-        ks.append(LAYOUT["neg_room"] / neg)
-    return {"k": min(ks) if ks else 0.0, "zero": zero}
+    pad = float(LAYOUT["bar_pad"])
+    k = float(LAYOUT["bar_px_per_mph"])
+    if neg + pos:
+        k = min(k, (LAYOUT["bar_w"] - 2 * pad - LAYOUT["bar_label_w"]) / (neg + pos))
+    return {"k": k, "zero": round(pad + neg * k, 1)}
 
 
 def _of(miss: int, swings: int) -> tuple[str, str]:
@@ -306,6 +307,8 @@ def _headline(facts: dict[str, Any]) -> tuple[str, str, str]:
         return "", "", ""
     if fin.get("all_faster"):
         return f"{runs}, ", "with every pitch faster than his earlier starts", "."
+    if fin.get("all_slower"):
+        return f"{runs}, ", "with every pitch slower than his earlier starts", "."
     return f"{runs}.", "", ""
 
 
@@ -319,6 +322,22 @@ def _fit_headline(facts: dict[str, Any]) -> tuple[tuple[str, str, str], int]:
     raise RenderError(f"headline over two lines at 15px: {text!r}")
 
 
+def _note_top(row_h: int, n_rows: int) -> int:
+    """Table-relative top of the pen note: just under the last row."""
+    return int(LAYOUT["rows_top"] + row_h * n_rows + 4)
+
+
+def _gold_note(facts: dict[str, Any]) -> str:
+    """Pen note for the gold bar: who moved most, in words. Empty without a gold row."""
+    fin = facts.get("finding") or {}
+    code = fin.get("biggest_change_pitch") or fin.get("fastest_gain_pitch")
+    row = next((p for p in facts["pitches"] if p["pitch_type"] == code), None)
+    if not code or not row or row.get("delta_mph") is None or len(facts["swings"]) < 8:
+        return ""
+    verb = "gained" if row["delta_mph"] > 0 else "lost"
+    return f"{_PITCH_NAMES.get(code, code)} {verb} the most speed"
+
+
 def _view(facts: dict[str, Any]) -> dict[str, Any]:
     n_rows = len(facts["pitches"])
     if n_rows > 7:
@@ -327,7 +346,8 @@ def _view(facts: dict[str, Any]) -> dict[str, Any]:
     any_delta = any(p.get("delta_mph") is not None for p in facts["pitches"])
     few = len(facts["swings"]) < 8
     _hl, head_size = _fit_headline(facts)
-    row_h = LAYOUT["row_h"][0] if n_rows <= 6 else LAYOUT["row_h"][1]
+    note_h = 30 if _gold_note(facts) else 0
+    row_h = min(LAYOUT["row_h_max"], (LAYOUT["table"][1] - LAYOUT["rows_top"] - note_h) // n_rows)
     ox, oy, plot = float(LAYOUT["plot_x"]), 0.0, float(LAYOUT["plot"])
     scale = plot / (_FX1 - _FX0)
     ph = pw = plot
@@ -395,20 +415,21 @@ def _view(facts: dict[str, Any]) -> dict[str, Any]:
     ]
     rows = []
     bars = _bars(facts["pitches"])
-    fast = (facts.get("finding") or {}).get("fastest_gain_pitch")
+    fin = facts.get("finding") or {}
+    big = fin.get("biggest_change_pitch") or fin.get("fastest_gain_pitch")
     for p in facts["pitches"]:
         d = p.get("delta_mph")
         bar = None
         if d is not None and p.get("baseline_mph") is not None:
             length = round(abs(d) * bars["k"], 1)
             neg = d < 0
-            gold = p["pitch_type"] == fast and d > 0
+            gold = p["pitch_type"] == big
             bar = {
                 "x": round(bars["zero"] - length if neg else bars["zero"], 1),
                 "w": max(length, 1.0),
                 "label": f"{_signed(d)} mph",
                 "label_left": round(bars["zero"] + (5 if neg else length + (8 if gold else 5)), 1),
-                "color": _GOLD_BAR if gold else ("#2C6E7F" if neg else "#1C1714"),
+                "color": _GOLD_BAR if gold else "#1C1714",
                 "gold": gold,
             }
         swings = p["swings"]
@@ -437,6 +458,18 @@ def _view(facts: dict[str, Any]) -> dict[str, Any]:
     else:
         bar_head = "Share of swings missed"
     status = "" if (has_gold or (any_delta and n_earlier)) else note
+    gold_row = next((r for r in rows if r["bar"] and r["bar"]["gold"]), None)
+    gold_d = next(
+        (
+            p["delta_mph"]
+            for p in facts["pitches"]
+            if gold_row and p["pitch_type"] == gold_row["code"]
+        ),
+        0,
+    )
+    gold_word = "biggest jump" if gold_d > 0 else "biggest drop"
+    pen = f"{len(facts['swings'])} swings, too few to read" if few else ""
+    gold_note = _gold_note(facts) if gold_row else ""
     off_chart = sum(1 for x in marks if x["clamped"])
     return {
         "L": LAYOUT,
@@ -476,6 +509,10 @@ def _view(facts: dict[str, Any]) -> dict[str, Any]:
         "off_x": ox + 4,
         "rings": rings,
         "has_gold": has_gold,
+        "gold_word": gold_word,
+        "pen": pen,
+        "gold_note": gold_note,
+        "note_top": _note_top(row_h, n_rows),
         "gold_color": _GOLD_BAR,
         "codes": _code_labels(marks, zlabel, outlines, (ox, oy, ox + pw, oy + ph)),
         "z_ticks": [(pz(float(z)), str(z)) for z in (1, 2, 3, 4)],
@@ -517,15 +554,6 @@ def start_card_html(facts: dict[str, Any], photo: str | None = None) -> str:
         marker=lambda k: marker_bg(seed * 977 + k),
         f=facts,
         line=line,
-        stats=[
-            ("Innings", line["ip"]),
-            ("Hits", line["h"]),
-            ("Runs", line["r"]),
-            ("Earned runs", line["er"]),
-            ("Walks", line["bb"]),
-            ("Strikeouts", line["k"]),
-            ("Pitches", line["pitches"]),
-        ],
         headline=_fit_headline(facts)[0],
         pad_logo=pad_logo,
         opp_logo=opp_logo,

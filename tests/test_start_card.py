@@ -122,6 +122,8 @@ def test_no_fastest_gain_when_every_pitch_is_slower() -> None:
     f = build_start_facts(c, 2, PID)["finding"]
     assert f["faster_than_baseline"] == 0
     assert f["fastest_gain_pitch"] is None and f["fastest_gain_mph"] is None
+    assert f["all_slower"] is True and f["all_faster"] is False
+    assert f["biggest_change_pitch"] == "FF" and f["biggest_change_mph"] == -1.0
 
 
 def test_finding_needs_three_pitches_and_first_start_is_empty() -> None:

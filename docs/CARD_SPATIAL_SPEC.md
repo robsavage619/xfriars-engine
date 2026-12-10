@@ -16,17 +16,18 @@ Source: designer spatial review, 2026-12-09. Canvas 540 x 675 CSS px, rendered a
 | Band | y | Height |
 |---|---|---|
 | Header | 24-120 | 96 |
-| Line strip | 136-176 | 40 |
-| Hero | 192-440 | 248 |
-| Table | 456-600 | 144 |
+| Hero | 136-384 | 248 |
+| Table | 400-600 | 200 |
 | Footer | 632-652 | 20 |
 
-- Header: kicker 24-36 (date and decision tag only), name row 40-72 (display 32, logos 28 tall), headline 80-120 (2 lines at 16/20, top-anchored).
-- Hero plot block x 30-294: y-tick gutter 30-46, data square 46-294 by 192-440 (248 px, a 4 ft by 4 ft window, x -2..2, y 0.5..4.5, ticks at integers; zone about 88 px wide, plate below the zone). The plot is the same size on every card.
-- Right column x 310-510, top and bottom aligned to the plot: pen note 192-212; IN THE ZONE 220-281 (label 12, numeral 28, "swings missed" 13); CHASED 297-358; status/gold line 366-382 (reserved even when empty); legend 390-438 (bottom-aligned to the plot).
-- Table: single-line header 456-470; rows from 474 at 20 px (6 rows or fewer) or 18 px (7 rows). Columns: dot x 30, name 46, thrown 150, mph 230, bar zero 278 (bar to 422), misses/swings right-aligned at 510.
+2026-12-09 revision (designer REVIEW): the seven-stat line strip is gone (it repeated the headline's runs and innings and was the flat box-score form), the headline carries the finding, and the freed height goes to the table.
+
+- Header: kicker 24-36 (date and decision tag only), name row 40-72 (display 32, logos 28 tall), headline 80-120 (2 lines at 16/20, top-anchored). The highlighted clause is "with every pitch faster|slower than his earlier starts" when all compared pitches moved one way (3 or more compared); otherwise there is no clause.
+- Hero plot block x 30-294: y-tick gutter 30-46, data square 46-294 by 136-384 (248 px, a 4 ft by 4 ft window, x -2..2, y 0.5..4.5, ticks at integers; zone about 88 px wide, plate below the zone). The plot is the same size on every card. Zone label "box = avg batter's zone".
+- Right column x 310-510, top and bottom aligned to the plot (hero-relative y): pen note 0-40 (Rock Salt 15, dark gold, up to 2 lines: "{Pitch} gained|lost the most speed" for the gold row, or "N swings, too few to read"); IN THE ZONE 44-104; CHASED 112-172 ("own zone" means that batter's zone, not the drawn box); legend 170-248 at 13 px lines: missed in zone, missed chased, contact or foul, gold swatch ("his biggest jump|drop") or the baseline note, "dots: every swing, catcher's view", "own zone = that batter's, not the box".
+- Table: single-line header 400-414; rows from 422, row height min(34, floor(178 / rows)). Columns: dot x 30, name 46, thrown 144, mph 220, bar zero line at 4 + (largest drop x scale), ratio right-aligned at 510. Bar scale is fixed at 100 px per mph (shrinks only when the largest moves would not fit), so a 0.4 mph drop is 40 px and a 1.3 mph drop is 130 px; gold marks the biggest move in either direction.
 - Off-chart note: inside the plot's top-left corner, short form ("N off chart"), never in the gap between bands.
-- Cuts: the text subline that repeats the logos; "feet across the plate and up from the ground" (units go on the ticks: 4 ft, -2 ft, 2 ft); "zone height = this game's average batter" becomes the zone label "strike zone · avg batter"; "Baseline: N earlier starts" and "0 = his earlier average" fold into the column header "vs his N earlier starts"; two-line table headers become one line.
+- Cuts: the stat strip; the text subline that repeats the logos; "feet across the plate and up from the ground" (units go on the ticks: 4 ft, -2 ft, 2 ft); "Baseline: N earlier starts" and "0 = his earlier average" fold into the column header "vs his N earlier starts"; two-line table headers become one line.
 
 ## Game card
 

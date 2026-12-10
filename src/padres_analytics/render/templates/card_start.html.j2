@@ -36,37 +36,33 @@ html, body { width: 540px; height: 675px; overflow: hidden; background: {{ paper
 .face { position: absolute; left: {{ L.face[0] }}px; top: 0; width: {{ L.face[1] }}px; height: {{ L.face[2] }}px; background: #FFFFFF; padding: 3px; box-shadow: 0 0 0.8px rgba(28,23,20,0.8), 0 2px 3px rgba(28,23,20,0.16); }
 .face-in { width: 100%; height: 100%; background: #E6DECB; overflow: hidden; }
 .face img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 0%; filter: grayscale(1) contrast(1.15) brightness(1.06); mix-blend-mode: multiply; display: block; }
-.strip { left: 30px; width: 480px; display: flex; padding: 3px 0; }
-.stat { flex: 1; text-align: center; }
-.stat span { display: block; font-size: 11px; font-weight: 600; color: {{ ink }}; white-space: nowrap; line-height: 12px; }
-.stat b { display: block; font-family: "Big Shoulders Display", sans-serif; font-size: 19px; font-weight: 800; line-height: 20px; font-variant-numeric: tabular-nums; }
 .hero svg { position: absolute; left: 0; top: 0; overflow: visible; }
 .col { position: absolute; left: {{ L.col_x }}px; width: {{ L.col_w }}px; white-space: nowrap; }
-.pen { top: 0; height: 20px; font-family: "Rock Salt", cursive; font-weight: 400; font-size: 11.5px; line-height: 20px; color: #7A5206; white-space: nowrap; }
+.pen.note { position: absolute; left: 0; width: 480px; height: 24px; line-height: 24px; white-space: nowrap; }
+.pen { top: 0; height: 40px; font-family: "Rock Salt", cursive; font-weight: 400; font-size: 15px; line-height: 20px; color: #7A5206; white-space: normal; }
 .region b { display: block; height: 12px; font-size: 11px; line-height: 12px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: {{ ink }}; }
-.region em { display: block; height: 32px; font-style: normal; font-family: "Big Shoulders Display", sans-serif; font-weight: 800; font-size: 28px; line-height: 32px; color: {{ ink }}; }
+.region em { display: block; height: 30px; font-style: normal; font-family: "Big Shoulders Display", sans-serif; font-weight: 800; font-size: 28px; line-height: 30px; color: {{ ink }}; }
 .region span { display: block; height: 16px; font-size: 13px; line-height: 16px; font-weight: 600; color: {{ ink }}; }
-.status { top: 174px; height: 16px; font-size: 10px; line-height: 16px; font-weight: 700; color: #7A5206; display: flex; align-items: center; gap: 8px; }
-.legend { top: 198px; height: 48px; font-size: 10.5px; font-weight: 600; color: {{ sec }}; line-height: 16px; }
+.legend { top: 183px; height: 65px; font-size: 10.5px; font-weight: 600; color: {{ sec }}; line-height: 13px; }
 .region em.mute { color: #6B6560; }
-.legend .lg { display: flex; align-items: center; gap: 6px; height: 16px; }
+.legend .lg { display: flex; align-items: center; gap: 6px; height: 13px; }
 .legend svg { position: static; flex: none; display: block; }
 .table { left: 30px; width: 480px; }
-.cols { display: grid; grid-template-columns: 16px 104px 80px 32px {{ L.bar_w }}px 1fr; align-items: center; position: relative; }
-.rows-h { height: {{ L.table_head }}px; font-size: 10px; font-weight: 700; letter-spacing: 0.04em; color: {{ ink }}; line-height: 14px; white-space: nowrap; }
+.cols { display: grid; grid-template-columns: 16px 98px 82px 40px {{ L.bar_w }}px 1fr; align-items: center; position: relative; }
+.rows-h { height: {{ L.table_head }}px; font-size: 10.5px; font-weight: 700; letter-spacing: 0.04em; color: {{ ink }}; line-height: 14px; white-space: nowrap; }
 .rows-h span:last-child, .row > span:last-child { text-align: right; }
-.row { height: {{ row_h }}px; font-size: 12px; color: {{ ink }}; }
+.row { height: {{ row_h }}px; font-size: 13.5px; color: {{ ink }}; }
 .row.faint { color: #6B6560; }
 .row.faint .nm i { color: #6B6560; }
 .row.faint .dot { opacity: 0.6; }
 .dot { width: 10px; height: 10px; border-radius: 50%; }
-.nm { font-weight: 700; font-size: 12.5px; white-space: nowrap; }
+.nm { font-weight: 700; font-size: 14px; white-space: nowrap; }
 .nm i { font-style: normal; font-weight: 600; font-size: 10px; margin-left: 3px; color: {{ sec }}; }
 .num { font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.barbox { position: relative; width: {{ L.bar_w }}px; height: 16px; }
-.barbox .z { position: absolute; top: 0; width: 1px; height: 16px; background: {{ ink }}; }
-.barbox .b { position: absolute; top: 3px; height: 10px; }
-.barbox .l { position: absolute; top: 0; font-weight: 700; font-size: 12px; line-height: 16px; white-space: nowrap; }
+.barbox { position: relative; width: {{ L.bar_w }}px; height: 22px; }
+.barbox .z { position: absolute; top: 0; width: 1px; height: 22px; background: {{ ink }}; }
+.barbox .b { position: absolute; top: 4px; height: 14px; }
+.barbox .l { position: absolute; top: 0; font-weight: 700; font-size: 13px; line-height: 22px; white-space: nowrap; }
 .track { width: 120px; height: 8px; background: {{ paper_panel }}; border: 1px solid {{ sec }}; }
 .track div { height: 100%; background: {{ ink }}; }
 .none { font-style: italic; font-weight: 600; color: {{ sec }}; }
@@ -87,11 +83,6 @@ html, body { width: 540px; height: 675px; overflow: hidden; background: {{ paper
     <div class="namerow ink"><div class="title">{{ f.pitcher_name }}</div>{% if pad_logo or opp_logo %}<div class="logos">{% if pad_logo %}<img src="{{ pad_logo }}" alt="">{% endif %}{% if pad_logo and opp_logo %}<span>{{ site }}</span>{% endif %}{% if opp_logo %}<img src="{{ opp_logo }}" alt="">{% endif %}</div>{% else %}<div class="logos"><span>{{ site }} {{ f.opponent }}</span></div>{% endif %}</div>
     {% if headline[0] %}<div class="headline ink">{{ headline[0] }}{% if headline[1] %}<span class="hl" style="background-image: {{ marker(2) }}; background-size: 100% 100%; background-repeat: no-repeat">{{ headline[1] }}</span>{{ headline[2] }}{% endif %}</div>{% endif %}
     {% if photo %}<div class="face"><div class="face-in"><img src="file://{{ photo }}" alt=""></div></div>{% endif %}
-  </div>
-
-  <div class="band strip ink" style="top: {{ L.strip[0] }}px; height: {{ L.strip[1] }}px">
-    {{ rule(10, hairline, false) }}{{ rule(13, hairline) }}
-    {% for label, val in stats %}<div class="stat"><span>{{ label }}</span><b style="transform: translateY({{ wob(20 + loop.index, 1.2) }}px) rotate({{ wob(30 + loop.index, 0.8) }}deg)">{{ val }}</b></div>{% endfor %}
   </div>
 
   <div class="band hero ink" style="top: {{ L.hero[0] }}px; height: {{ L.hero[1] }}px">
@@ -117,25 +108,27 @@ html, body { width: 540px; height: 675px; overflow: hidden; background: {{ paper
       {% for rx, ry in rings %}<circle class="chase" cx="{{ rx }}" cy="{{ ry }}" r="6.7" fill="none" stroke="{{ ink }}" stroke-width="1.6"/>{% endfor %}
       {% for y, label in z_ticks %}<text x="{{ plot_x - 2 }}" y="{{ y }}" font-size="12" font-weight="600" fill="{{ sec }}" text-anchor="end" dominant-baseline="middle">{{ label }}</text>{% endfor %}
     </svg>
-    <div class="col pen">{% if few %}{{ n_swings }} swings, too few to read{% else %}every swing, catcher's view{% endif %}</div>
-    <div class="col region" style="top: 28px"><b>In the zone</b><em{% if few %} class="mute"{% endif %}>{{ in_zone[0] }}</em><span>{{ in_zone[1] }}</span></div>
-    <div class="col region" style="top: 105px"><b>Chased · outside the zone</b><em{% if few %} class="mute"{% endif %}>{{ chased[0] }}</em><span>{{ chased[1] }}</span></div>
-    <div class="col status">{% if has_gold %}<svg width="18" height="8" viewBox="0 0 18 8" style="position: static"><rect x="0.5" y="0.5" width="17" height="7" fill="{{ gold_color }}" stroke="{{ ink }}" stroke-width="1"/></svg><span style="font-size: 13px; font-weight: 600; color: {{ sec }}">his biggest jump</span>{% elif status %}{{ status }}{% endif %}</div>
+    <div class="col pen">{{ pen }}</div>
+    <div class="col region" style="top: {{ 44 if pen else 12 }}px"><b>In the zone</b><em{% if few %} class="mute"{% endif %}>{{ in_zone[0] }}</em><span>{{ in_zone[1] }}</span></div>
+    <div class="col region" style="top: {{ 112 if pen else 80 }}px"><b>Chased · outside own zone</b><em{% if few %} class="mute"{% endif %}>{{ chased[0] }}</em><span>{{ chased[1] }}</span></div>
     <div class="col legend">
       <div class="lg"><svg width="10" height="10" viewBox="0 0 10 10"><circle cx="5" cy="5" r="3.8" fill="{{ ink }}"/></svg><span>missed, in the zone</span></div>
-      <div class="lg"><svg width="10" height="10" viewBox="0 0 10 10"><circle cx="5" cy="5" r="2.2" fill="{{ ink }}"/><circle cx="5" cy="5" r="4.2" fill="none" stroke="{{ ink }}" stroke-width="1.25"/></svg><span>missed, chased (outside the batter's own zone)</span></div>
+      <div class="lg"><svg width="10" height="10" viewBox="0 0 10 10"><circle cx="5" cy="5" r="2.2" fill="{{ ink }}"/><circle cx="5" cy="5" r="4.2" fill="none" stroke="{{ ink }}" stroke-width="1.25"/></svg><span>missed, chased (outside own zone)</span></div>
       <div class="lg"><svg width="10" height="10" viewBox="0 0 10 10"><circle cx="5" cy="5" r="3.5" fill="none" stroke="{{ ink }}" stroke-width="1.2"/></svg><span>contact or foul</span></div>
+      {% if has_gold %}<div class="lg"><svg width="10" height="10" viewBox="0 0 10 10"><rect x="0.5" y="2.5" width="9" height="5" fill="{{ gold_color }}" stroke="{{ ink }}" stroke-width="1"/></svg><span>his {{ gold_word }}</span></div>{% elif status %}<div class="lg"><span style="font-weight: 700; color: #7A5206">{{ status }}</span></div>{% endif %}
+      <div class="lg"><span>dots: every swing, catcher's view</span></div>
     </div>
   </div>
 
   <div class="band table ink" style="top: {{ L.table[0] }}px; height: {{ L.table[1] }}px">
-    <div class="cols rows-h">{{ rule(40, ink) }}<span></span><span>Pitch</span><span>Thrown</span><span>mph</span><span>{{ bar_head }}</span><span>Misses / swings</span></div>
+    <div class="cols rows-h">{{ rule(40, ink) }}<span></span><span>Pitch</span><span>Thrown</span><span>mph</span><span>{{ bar_head }}</span><span>Missed / swings</span></div>
     <div style="height: {{ L.rows_top - L.table_head }}px"></div>
+    {% if gold_note %}<div class="pen note" style="top: {{ note_top }}px">{{ gold_note }}</div>{% endif %}
     {% for r in rows %}
     <div class="cols row{% if r.faint %} faint{% endif %}">{{ rule(80 + loop.index * 3, hairline) }}
       <span class="dot" style="background: {{ r.color }}; transform: translate({{ wob(60 + loop.index * 2, 0.8) }}px, {{ wob(61 + loop.index * 2, 0.8) }}px)"></span>
       <span class="nm">{{ r.name }}<i>{{ r.code }}</i></span>
-      <span class="num">{{ r.count }} · {{ r.share }}</span>
+      <span class="num">{{ r.count }} ({{ r.share }})</span>
       <span class="num">{{ r.mph }}</span>
       {% if any_delta %}
       <div class="barbox">

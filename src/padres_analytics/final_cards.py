@@ -225,7 +225,7 @@ def game_caption(facts: dict[str, Any]) -> str:
 
 
 def start_caption(facts: dict[str, Any]) -> str:
-    """The post for a start card: the line, plus the finding only when every pitch was faster.
+    """The post for a start card: the line, plus the finding when all pitches moved one way.
 
     Every number is copied from ``facts``; nothing is computed.
     """
@@ -239,8 +239,11 @@ def start_caption(facts: dict[str, Any]) -> str:
         f"{_plural(line['k'], 'strikeout', 'strikeouts')} on {line['pitches']} pitches"
     )
     # Same rule and words as the card's highlighted clause (render/start_card.py).
-    if (facts.get("finding") or {}).get("all_faster"):
+    fin = facts.get("finding") or {}
+    if fin.get("all_faster"):
         text += ", with every pitch faster than his earlier starts"
+    elif fin.get("all_slower"):
+        text += ", with every pitch slower than his earlier starts"
     text += "."
     decision = {"W": " He got the win.", "L": " He took the loss."}.get(line["decision"] or "")
     return text + (decision or "")
