@@ -88,6 +88,7 @@ _DETECTOR_MODULES = (
     "crossjoin",
     "first_since",
     "batting_order",  # batting_order_second
+    "rotation_starts",  # rotation_starts
     "drought",  # one_run_history
     "left_field",  # left_field_platoon
     "ghosts",  # age_ghost
