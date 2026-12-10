@@ -8,6 +8,8 @@ Engine behind @xFriars. Deterministic SQL-first stat detection, rendered as narr
 
 **And the Studio never calls a model.** Zero API tokens: the app assembles prompts (`app/prompts.py`) for a human to run in Claude, and takes the JSON back through `app/results.py`, which classifies it by shape and routes it into those same gates. Pasted output is data, never instructions. See ADR-014.
 
+**American English, mandatory.** Every comment, docstring, log and error message, doc, template, caption, article and site string uses American spelling: color, behavior, analyze, labeled, program, honor, center, normalize, gray, favor, license. Never British forms. Applies to the `xfriars` site repo too; only third-party names and quoted sources keep their original spelling.
+
 ## Coverage windows (bound every superlative)
 
 | Source | Window |
