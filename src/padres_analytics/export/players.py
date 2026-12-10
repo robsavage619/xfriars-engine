@@ -94,6 +94,7 @@ class Results(_Strict):
     est_ba: float | None
     woba: float | None
     est_woba: float | None
+    padres_pa: int
 
 
 class PlayerBars(_Strict):
@@ -163,7 +164,19 @@ def _results(conn: duckdb.DuckDBPyConnection, pid: int, year: int) -> Results | 
     ).fetchone()
     if row is None or row[0] is None:
         return None
-    return Results(pa=int(row[0]), ba=row[1], est_ba=row[2], woba=row[3], est_woba=row[4])
+    with_club = conn.execute(
+        "SELECT COALESCE(SUM(pa), 0) FROM player_season_batting"
+        " WHERE player_id = ? AND season = ? AND team_id = ?",
+        [pid, year, PADRES_TEAM_ID],
+    ).fetchone()
+    return Results(
+        pa=int(row[0]),
+        ba=row[1],
+        est_ba=row[2],
+        woba=row[3],
+        est_woba=row[4],
+        padres_pa=int(with_club[0]) if with_club else 0,
+    )
 
 
 def _bars(conn: duckdb.DuckDBPyConnection, latest: int) -> dict[int, PlayerBars]:

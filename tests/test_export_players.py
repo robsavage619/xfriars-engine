@@ -8,6 +8,7 @@ from pathlib import Path
 import duckdb
 import pytest
 
+from padres_analytics.config import PADRES_TEAM_ID
 from padres_analytics.export import ExportError
 from padres_analytics.export.players import check_players_dir, export_players
 
@@ -74,6 +75,14 @@ def test_finding_skips_neutral_marks_and_uses_roster_name(
         "INSERT INTO statcast_batting_expected (player_id, player_name, year, pa, ba, est_ba,"
         " woba, est_woba) VALUES (1, 'Bat, Al', 2026, 600, 0.217, 0.243, 0.31, 0.328)"
     )
+    padres_db.execute(
+        "CREATE TABLE IF NOT EXISTS player_season_batting"
+        " (player_id INTEGER, season INTEGER, team_id INTEGER, pa INTEGER)"
+    )
+    padres_db.execute(
+        "INSERT INTO player_season_batting VALUES (1, 2026, ?, 450), (1, 2026, 999, 150)",
+        [PADRES_TEAM_ID],
+    )
     export_players(padres_db, tmp_path)
     rec = json.loads((tmp_path / "1.json").read_text())
     assert rec["name"] == "Al Bat"
@@ -86,6 +95,7 @@ def test_finding_skips_neutral_marks_and_uses_roster_name(
         "est_ba": 0.243,
         "woba": 0.31,
         "est_woba": 0.328,
+        "padres_pa": 450,
     }
     by_key = {m["key"]: m for m in rec["marks"]}
     assert by_key["swing_length"]["neutral"] and by_key["xwoba"]["gloss"]
