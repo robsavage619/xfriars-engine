@@ -87,6 +87,7 @@ def _require_fresh(conn: duckdb.DuckDBPyConnection, season: int) -> None:
 _DETECTOR_MODULES = (
     "crossjoin",
     "first_since",
+    "batting_order",  # batting_order_second
     "drought",  # one_run_history
     "left_field",  # left_field_platoon
     "ghosts",  # age_ghost
@@ -653,6 +654,33 @@ def ingest_pitching_lines_cmd(
     typer.echo(f"Done. {n} pitching lines written to player_game_logs.")
     if missed:
         typer.echo(f"No lines for {len(missed)} games: {missed}", err=True)
+        raise typer.Exit(ERR)
+
+
+@ingest_app.command("win-probability")
+def ingest_win_probability_cmd(
+    season: int = typer.Option(
+        0, "--season", help="Season year. Defaults to the latest season started."
+    ),
+) -> None:
+    """Fetch win probability for each stored Padres postseason game (needs statcast_pitches)."""
+    configure_logging()
+    from padres_analytics.ingest.win_probability import ingest_win_probability
+    from padres_analytics.storage.db import connect
+    from padres_analytics.storage.schemas import initialize
+
+    ref_season = season or _default_season()
+    with connect() as conn:
+        initialize(conn)
+        try:
+            n, missed = ingest_win_probability(conn, ref_season)
+        except Exception as exc:
+            typer.echo(f"Error: {exc}", err=True)
+            raise typer.Exit(ERR) from exc
+
+    typer.echo(f"Done. {n} plate appearances written to game_win_probability.")
+    if missed:
+        typer.echo(f"No win probability for {len(missed)} games: {missed}", err=True)
         raise typer.Exit(ERR)
 
 

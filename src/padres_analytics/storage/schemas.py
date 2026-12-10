@@ -12,7 +12,7 @@ import duckdb
 
 logger = logging.getLogger(__name__)
 
-SCHEMA_VERSION = 21
+SCHEMA_VERSION = 22
 
 DDL_STATEMENTS: tuple[str, ...] = (
     """
@@ -603,6 +603,27 @@ DDL_STATEMENTS: tuple[str, ...] = (
         ok          BOOLEAN,
         summary     VARCHAR,
         steps_json  JSON NOT NULL
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS game_win_probability (
+        game_pk        INTEGER NOT NULL,
+        at_bat_index   INTEGER NOT NULL,
+        game_date      DATE,
+        game_type      VARCHAR,
+        inning         INTEGER,
+        half_inning    VARCHAR,
+        event          VARCHAR,
+        description    VARCHAR,
+        away_score     INTEGER,
+        home_score     INTEGER,
+        away_wp        DOUBLE,
+        home_wp        DOUBLE,
+        home_wpa       DOUBLE,
+        leverage_index DOUBLE,
+        padres_side    VARCHAR NOT NULL,
+        ingested_at    TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        PRIMARY KEY (game_pk, at_bat_index)
     )
     """,
 )

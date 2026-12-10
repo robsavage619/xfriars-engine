@@ -9,7 +9,7 @@ from __future__ import annotations
 import logging
 import time
 from datetime import date, timedelta
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 import httpx
 
@@ -449,6 +449,13 @@ class MlbStatsClient:
     def boxscore(self, game_pk: int) -> dict[str, Any]:
         """Fetch a game's boxscore (per-player batting and pitching lines)."""
         return self._get(f"game/{game_pk}/boxscore")
+
+    def win_probability(self, game_pk: int) -> list[dict[str, Any]]:
+        """Fetch a finished game's per-plate-appearance win probability.
+
+        The endpoint answers with a JSON list, one entry per plate appearance, not a dict.
+        """
+        return cast("list[dict[str, Any]]", self._get(f"game/{game_pk}/winProbability"))
 
     def live_feed(self, game_pk: int) -> dict[str, Any]:
         """Fetch the GUMBO live feed for a game (v1.1) — per-pitch, near-real-time.
