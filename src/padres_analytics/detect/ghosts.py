@@ -63,6 +63,24 @@ ORDER BY focal, rk, name
 """
 
 
+_SERIES_SQL = """
+WITH seasons AS (
+    SELECT mlb_id, year_id, SUM(war) AS war
+    FROM hist.bwar_player_seasons
+    WHERE team_id = 'SDP' AND war IS NOT NULL AND year_id >= ?
+    GROUP BY mlb_id, year_id
+), aged AS (
+    SELECT s.mlb_id, s.war, s.year_id - YEAR(p.birth_date) AS age
+    FROM seasons s JOIN hist.mlb_people p ON p.mlb_player_id = s.mlb_id
+    WHERE p.birth_date IS NOT NULL
+)
+SELECT mlb_id, age, ROUND(SUM(war) OVER (PARTITION BY mlb_id ORDER BY age), 1)
+FROM aged WHERE mlb_id IN (SELECT UNNEST(?::INTEGER[]))
+QUALIFY age <= ?
+ORDER BY mlb_id, age
+"""
+
+
 def _supported(conn: duckdb.DuckDBPyConnection, as_of: date) -> bool:
     """Franchise bWAR must be present and current."""
     from padres_analytics.storage.coverage import FRANCHISE_WAR_BY_AGE, audit, can_support
@@ -169,6 +187,15 @@ class AgeGhostDetector:
             )
             subject = f"SDP|age_ghost|{focal}|{season}"
             facts = dataset.model_dump(mode="json")
+            running: dict[int, list[list[float]]] = {}
+            for pid, a, cum in conn.execute(
+                _SERIES_SQL, [_FRANCHISE_FOUNDED, [int(r[2]) for r in board], age]
+            ).fetchall():
+                running.setdefault(int(pid), []).append([int(a), float(cum)])
+            facts["series"] = [
+                {"player": r[3], "player_id": int(r[2]), "points": running.get(int(r[2]), [])}
+                for r in board
+            ]
             out.append(
                 StatCandidate(
                     candidate_id=make_candidate_id(self.name, subject, facts),

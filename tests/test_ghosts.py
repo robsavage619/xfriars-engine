@@ -79,3 +79,12 @@ def test_second_place_names_who_is_ahead() -> None:
 def test_blocked_by_coverage_returns_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(ghosts, "_supported", lambda *_: False)
     assert AgeGhostDetector().run(_conn(), AS_OF) == []
+
+
+def test_series_is_a_running_total_in_sql_ending_on_the_ranked_total() -> None:
+    (cand,) = AgeGhostDetector().run(_conn(), AS_OF)
+    series = {s["player"]: s["points"] for s in cand.facts_json["series"]}
+    star = series["Young Star"]
+    assert star[0] == [23, 6.0] and star[-1] == [27, 32.0]
+    assert [p[1] for p in star] == sorted(p[1] for p in star)
+    assert series["Tony Gwynn"][-1][1] == 18.5  # through his age-26 season, all he had
