@@ -546,3 +546,14 @@ def test_marks_match_numerals_including_edge_swings() -> None:
     assert got["hollow"] + got["in_zone"] + got["chased"] == len(facts["swings"])
     text = _visible_text(html)
     assert f"{rc['chase_whiffs']} of {rc['chase_swings']}" in text
+
+
+def test_offchart_note_sits_in_gap_below_plot() -> None:
+    html = start_card_html(_dense(10))
+    m = re.search(r'<text class="offchart" x="([\d.]+)" y="([\d.]+)"[^>]*>([^<]+)<', html)
+    assert m
+    x, y, txt = float(m.group(1)), float(m.group(2)), m.group(3)
+    box = (x, y - 8, x + 5.5 * len(txt), y + 2)
+    plot_bottom, table_top = 248.0, 456.0 - 192.0
+    assert box[1] >= plot_bottom and box[3] <= table_top
+    assert box[0] >= 46 and box[2] <= 294

@@ -416,7 +416,7 @@ def _view(facts: dict[str, Any]) -> dict[str, Any]:
         ],
         "tick_y": ph - 5,
         "off_chart": off_chart,
-        "off_x": ox + 4,
+        "off_x": ox + pw / 2,
         "rings": rings,
         "has_gold": has_gold,
         "gold_color": _GOLD_BAR,

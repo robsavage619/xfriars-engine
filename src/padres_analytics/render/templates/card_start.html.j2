@@ -104,7 +104,7 @@ html, body { width: 540px; height: 675px; overflow: hidden; background: {{ paper
       <path class="zbox" d="M {{ zone_x + wob(140, 0.8) }} {{ zone_y + wob(141, 0.8) }} L {{ zone_x + zone_w + wob(142, 0.8) }} {{ zone_y + wob(143, 0.8) }} L {{ zone_x + zone_w + wob(144, 0.8) }} {{ zone_y + zone_h + wob(145, 0.8) }} L {{ zone_x + wob(146, 0.8) }} {{ zone_y + zone_h + wob(147, 0.8) }} Z" fill="none" stroke="{{ ink }}" stroke-width="2.5" stroke-linejoin="round"/>
       <text x="{{ zlabel[0] }}" y="{{ zlabel[1] }}" font-size="11" font-weight="700" text-anchor="{{ zlabel[2] }}" fill="{{ sec }}" stroke="#F8F4EA" stroke-width="3" paint-order="stroke">strike zone · avg batter</text>
       {% for x, label, anc in x_ticks %}<text x="{{ x }}" y="{{ tick_y }}" font-size="11" font-weight="600" fill="{{ sec }}" stroke="{{ paper }}" stroke-width="3" paint-order="stroke" text-anchor="{{ anc }}">{{ label }}</text>{% endfor %}
-      {% if off_chart %}<text x="{{ off_x }}" y="14" font-size="11" font-weight="700" fill="#7A5206" stroke="{{ paper }}" stroke-width="3" paint-order="stroke" text-anchor="start">{{ off_chart }} {{ "swing" if off_chart == 1 else "swings" }} off the chart</text>{% endif %}
+      {% if off_chart %}<text class="offchart" x="{{ plot_x }}" y="{{ plot_h + 11 }}" font-size="10" font-weight="600" fill="#6B6560" text-anchor="start">{{ off_chart }} {{ "swing" if off_chart == 1 else "swings" }} off the chart</text>{% endif %}
       {% for c in codes %}
       <text x="{{ c.x }}" y="{{ c.y }}" text-anchor="{{ c.anchor }}" font-size="11" font-weight="700" fill="{{ ink }}" stroke="{{ paper }}" stroke-width="4" stroke-linejoin="round" paint-order="stroke">{{ c.code }}</text>
       {% endfor %}
