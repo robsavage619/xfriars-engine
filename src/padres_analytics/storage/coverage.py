@@ -67,6 +67,7 @@ PARK_NEUTRAL = "park-neutral"  # rate comparison adjusted for ballpark run envir
 TEAM_RESULTS = "team-results"  # record and run ledger from stored games
 PITCHER_ZONE_BASELINE = "pitcher-zone-baseline"  # a start's in-zone/chase swings vs his season
 STANDINGS_RACE = "standings-race"  # division gap and wild-card position from team standings
+FRANCHISE_WAR_BY_AGE = "franchise-war-by-age"  # Padres-only bWAR through an age, club history
 PITCHING_LUCK = "pitching-luck"  # ERA vs FIP, season aggregate
 
 # What each story lens (detect.angles) must have before its claim can be made.
@@ -149,6 +150,15 @@ CONTRACT: tuple[DomainSpec, ...] = (
         needs_baseline=False,
         min_players=0,
         supports=(TEAM_RESULTS,),
+    ),
+    DomainSpec(
+        "Franchise bWAR",
+        "hist.bwar_player_seasons",
+        "season-agg",
+        needs_current=False,
+        needs_baseline=False,
+        min_players=0,
+        supports=(FRANCHISE_WAR_BY_AGE,),
     ),
     DomainSpec(
         "Standings",
