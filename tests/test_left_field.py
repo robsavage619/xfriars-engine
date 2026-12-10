@@ -86,3 +86,13 @@ def test_a_single_qualifying_player_makes_no_claim(monkeypatch: pytest.MonkeyPat
 def test_blocked_by_coverage_returns_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(left_field, "_supported", lambda *_: False)
     assert LeftFieldPlatoonDetector().run(_conn(), AS_OF) == []
+
+
+def test_duplicate_season_rows_do_not_inflate_starts() -> None:
+    c = _conn()
+    c.execute(
+        "INSERT INTO player_season_batting VALUES (2, 'Dustin Harris', 2026)"
+    )  # a second stint
+    c.execute("INSERT INTO player_season_batting VALUES (2, 'Dustin Harris', 2026)")
+    (cand,) = LeftFieldPlatoonDetector().run(c, AS_OF)
+    assert cand.facts_json["facts"]["harris_lf_starts"] == 12

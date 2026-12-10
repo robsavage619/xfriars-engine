@@ -59,7 +59,9 @@ SELECT lf.player_id, ANY_VALUE(b.player_name),
 FROM lf
 LEFT JOIN hand h ON h.game_pk = lf.game_pk
 LEFT JOIN player_game_batting p ON p.game_pk = lf.game_pk AND p.player_id = lf.player_id
-LEFT JOIN player_season_batting b ON b.player_id = lf.player_id AND b.season = ?
+LEFT JOIN (SELECT player_id, ANY_VALUE(player_name) AS player_name
+           FROM player_season_batting WHERE season = ? GROUP BY player_id) b
+       ON b.player_id = lf.player_id
 GROUP BY lf.player_id
 HAVING COUNT(*) >= ?
 ORDER BY starts DESC
@@ -98,7 +100,8 @@ def _supported(conn: duckdb.DuckDBPyConnection, as_of: date) -> bool:
 
 
 def _last(name: str) -> str:
-    return name.split()[-1]
+    parts = [w for w in name.split() if w.rstrip(".").lower() not in ("jr", "sr", "ii", "iii")]
+    return parts[-1]
 
 
 class LeftFieldPlatoonDetector:
