@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<script src="file://{{ roughjs }}"></script>
+<style>
+@font-face { font-family: "Big Shoulders Display"; src: url("file://{{ big_shoulders_ttf }}") format("truetype"); font-weight: 400 900; }
+@font-face { font-family: "Space Grotesk"; src: url("file://{{ space_grotesk_ttf }}") format("truetype"); font-weight: 100 900; }
+@font-face { font-family: "Caveat"; src: url("file://{{ caveat_ttf }}") format("truetype"); font-weight: 400 700; }
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { width: 540px; height: 675px; overflow: hidden; background: {{ paper }}; }
+.card { position: relative; isolation: isolate; width: 540px; height: 675px; display: flex; flex-direction: column; background: {{ paper }}; box-shadow: inset 0 0 70px rgba(28,23,20,0.06); font-family: "Space Grotesk", sans-serif; color: #141110; }
+.paper, .paper2, .paper3, .ov { position: absolute; pointer-events: none; }
+.paper, .paper2, .paper3 { z-index: -1; mix-blend-mode: overlay; }
+.paper { inset: 0; filter: contrast(3); opacity: 1; background: url("file://{{ paper_grain }}") 0 0/512px 512px; }
+.paper2 { inset: 0; filter: contrast(3); opacity: 0.6; background: url("file://{{ paper_grain }}") 0 0/700px 700px; transform: scaleX(-1); }
+.paper3 { left: -67.5px; top: 67.5px; width: 675px; height: 540px; filter: contrast(3); opacity: 0.3; background: url("file://{{ paper_grain }}") 0 0/256px 256px; transform: rotate(90deg); }
+.ov { inset: 0; z-index: 20; }
+.ov-ink { mix-blend-mode: multiply; filter: brightness(1.6) contrast(3); opacity: 0.25; background: url("file://{{ paper_grain }}") 0 0/512px 512px; }
+.ov-fleck { mix-blend-mode: screen; filter: contrast(8) brightness(0.55); opacity: 0.04; background: url("file://{{ paper_grain }}") 0 0/400px 400px; }
+.b-header, .b-score, .b-balls, .b-label, .b-tiles, .ptxt, .plate > svg.bg { filter: url(#ink); }
+.hl { position: relative; display: inline-block; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+.hl::before { content: ""; position: absolute; left: max(-0.15em, -6px); right: max(-0.15em, -6px); top: 19%; bottom: -17%; background: var(--mk) no-repeat; background-size: 100% 100%; mix-blend-mode: multiply; transform: rotate(var(--rot)); pointer-events: none; z-index: 1; }
+.hl.cream { isolation: isolate; }
+.hl.cream::before { mix-blend-mode: normal; z-index: -1; }
+.sh { font-family: "Caveat", cursive; font-weight: 700; font-size: 30px; line-height: 46px; color: #141110; white-space: nowrap; }
+.top-rule { position: absolute; left: 0; top: 0; width: 540px; height: 4px; background: {{ brown }}; }
+.band { position: absolute; left: 0; width: 540px; }
+.band > * { position: absolute; }
+.kicker { left: 30px; top: 0; font-weight: 700; font-size: 11px; line-height: 12px; color: #3F434A; letter-spacing: 0.22em; text-transform: uppercase; white-space: nowrap; }
+.sub { left: 30px; top: 16px; font-size: 13px; line-height: 16px; color: #3F434A; font-weight: 600; white-space: nowrap; }
+.rlab { left: 30px; top: 48px; font-size: 11px; line-height: 12px; font-weight: 800; letter-spacing: 0.14em; text-transform: uppercase; color: #3F434A; }
+.rec { left: 30px; top: 64px; width: 368px; font-size: 18px; line-height: 20px; font-weight: 700; color: #141110; white-space: nowrap; }
+.stamp { position: absolute; left: 414px; top: 24px; width: 96px; height: 96px; display: flex; align-items: center; justify-content: center; font-family: "Big Shoulders Display", sans-serif; font-weight: 900; font-size: 88px; line-height: 1; border: 4px solid {{ brown }}; }
+.stamp.W { background: {{ gold }}; color: #141110; }
+.stamp.L { background: transparent; color: #141110; }
+.b-score { display: block; }
+.score { position: absolute; left: 30px; top: 0; height: 72px; display: flex; align-items: center; font-family: "Big Shoulders Display", sans-serif; font-weight: 800; font-size: 72px; line-height: 0.95; text-transform: uppercase; white-space: nowrap; max-width: 478px; text-shadow: {{ reg }}px 0.5px 0 rgba(20,17,16,0.15); }
+.score .two { display: none; }
+.score.stack .one { display: none; }
+.score.stack .two { display: block; font-size: 34px; line-height: 0.92; }
+.brow { left: 0; width: 540px; height: 56px; }
+.brow .lbox { position: absolute; left: 30px; top: 12px; width: 32px; height: 32px; display: flex; align-items: center; justify-content: center; font-size: 14px; font-weight: 800; letter-spacing: 0.04em; color: #141110; }
+.brow .lbox img { max-width: 32px; max-height: 32px; width: auto; height: auto; display: block; }
+.brow svg.bs { position: absolute; left: 78px; top: 0; overflow: visible; }
+.tail { display: flex; align-items: center; gap: 16px; height: 56px; white-space: nowrap; }
+.tail .zero { font-family: "Caveat", cursive; font-weight: 700; font-size: 56px; line-height: 56px; color: #141110; }
+.tail .sh { font-family: "Caveat", cursive; font-weight: 700; font-size: 28px; line-height: 40px; color: #141110; }
+.tail .cap { font-size: 14px; line-height: 16px; font-weight: 700; color: #141110; }
+.plate { position: absolute; display: flex; align-items: center; gap: 12px; }
+.plate > svg.bg { position: absolute; left: 0; top: 0; z-index: 0; overflow: visible; }
+.plate .hatch { position: absolute; inset: 4px; z-index: 0; }
+.plate > *:not(svg.bg):not(.hatch) { position: relative; z-index: 1; }
+.plate.big { left: 30px; top: 0; width: 480px; height: 64px; padding: 8px 14px; }
+.plate.slim { top: 0; height: 48px; padding: 4px 10px; }
+.face { height: 100%; aspect-ratio: 4 / 5; flex: none; background: #FFFFFF; padding: 3px; box-shadow: 0 0 0.8px rgba(28,23,20,0.8); }
+.face-in { width: 100%; height: 100%; background: #E6DECB; overflow: hidden; }
+.face img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 0%; filter: grayscale(1) contrast(1.15) brightness(1.06); mix-blend-mode: multiply; display: block; }
+.ptxt { min-width: 0; flex: 1; }
+.plab { font-size: 11px; line-height: 13px; font-weight: 800; letter-spacing: 0.12em; text-transform: uppercase; color: #3F434A; white-space: nowrap; }
+.plab .pt { letter-spacing: 0.04em; }
+.pname { font-family: "Big Shoulders Display", sans-serif; font-weight: 800; font-size: 32px; line-height: 30px; text-transform: uppercase; white-space: nowrap; margin-top: 2px; }
+.plate.slim .pname { font-size: 26px; line-height: 25px; margin-top: 1px; }
+.plate.slim .plab { line-height: 12px; }
+.owner { left: 30px; top: 0; width: 480px; font-size: 12px; line-height: 12px; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; color: #141110; white-space: nowrap; }
+.tile { top: 0; width: 73.33px; height: 56px; display: flex; flex-direction: column; align-items: center; justify-content: center; border: 1.4px solid {{ ink }}; background: {{ paper_panel }}; }
+.tile span { font-size: 12px; line-height: 14px; font-weight: 700; color: #141110; white-space: nowrap; }
+.tile b { font-family: "Big Shoulders Display", sans-serif; font-size: 28px; font-weight: 800; line-height: 28px; font-variant-numeric: tabular-nums; }
+.source { position: absolute; left: 30px; top: 5px; font-size: 10px; line-height: 12px; font-weight: 700; color: #3F434A; letter-spacing: 0.08em; text-transform: uppercase; }
+.logo-img { position: absolute; left: 400px; top: 0; width: 110px; height: 20px; object-fit: contain; object-position: right center; }
+</style>
+</head>
+<body>
+<div class="card">
+  <div class="paper"></div><div class="paper2"></div><div class="paper3"></div>
+  {{ creases|safe }}
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true"><filter id="ink" x="0" y="0" width="100%" height="100%"><feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="2" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="0.6" xChannelSelector="R" yChannelSelector="G"/></filter></svg>
+  <div class="top-rule"></div>
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <defs>
+      <symbol id="ball-pad" viewBox="0 0 100 100"><circle cx="50" cy="50" r="46" fill="{{ gold }}" stroke="{{ ink }}" style="stroke-width:var(--sw,7)"/><path d="M 30 10 Q 48 50 30 90 M 70 10 Q 52 50 70 90" fill="none" stroke="{{ ink }}" style="stroke-width:var(--sw2,5)" stroke-dasharray="9 7"/></symbol>
+      <symbol id="ball-opp" viewBox="0 0 100 100"><circle cx="50" cy="50" r="46" fill="{{ ink }}" stroke="{{ ink }}" style="stroke-width:var(--sw,7)"/><path d="M 30 10 Q 48 50 30 90 M 70 10 Q 52 50 70 90" fill="none" stroke="{{ paper }}" style="stroke-width:var(--sw2,5)" stroke-dasharray="9 7"/></symbol>
+    </defs>
+  </svg>
+
+  <div class="band b-header" data-band="header" style="top:{{ B.header[0] }}px;height:{{ B.header[1] }}px">
+    <div class="kicker">{{ kicker }}</div>
+    <div class="sub">{% if f.venue %}{{ f.venue }} · {% endif %}{{ f.game_date }}</div>
+    {% if record %}<div class="rlab">2026 record</div><div class="rec">{{ record }}</div>{% endif %}
+  </div>
+  <div class="stamp {{ f.result }}" data-band="stamp" style="transform: rotate({{ stamp_rot }}deg)">{{ f.result }}</div>
+
+  <div class="band b-score" data-band="score" style="top:{{ B.score[0] }}px;height:{{ B.score[1] }}px">
+    <div class="score{% if stack %} stack{% endif %}" id="score" data-box="478">
+      <span class="one">{% if f.result == "W" %}<span class="hl" style="{{ hl.score }}">Padres {{ f.padres_runs }},</span> {{ opp_name }} {{ f.opponent_runs }}{% else %}Padres {{ f.padres_runs }}, <span class="hl" style="{{ hl.score }}">{{ opp_name }} {{ f.opponent_runs }}</span>{% endif %}</span>
+      <span class="two"><div>{% if f.result == "W" %}<span class="hl" style="{{ hl.score2 }}">Padres {{ f.padres_runs }}</span>{% else %}Padres {{ f.padres_runs }}{% endif %}</div><div>{% if f.result == "W" %}{{ opp_name }} {{ f.opponent_runs }}{% else %}<span class="hl" style="{{ hl.score2 }}">{{ opp_name }} {{ f.opponent_runs }}</span>{% endif %}</div></span>
+    </div>
+  </div>
+
+  <div class="band b-balls" data-band="balls" style="top:{{ B.balls[0] }}px;height:{{ B.balls[1] }}px">
+    {% for r in rows %}
+    <div class="brow" data-row="{{ r.kind }}" style="top:{{ r.y }}px">
+      <div class="lbox">{% if r.logo %}<img class="tlogo" src="{{ r.logo }}" style="transform:rotate({{ r.logo_rot }}deg)" alt="">{% else %}{{ r.abbr }}{% endif %}</div>
+      <svg class="bs" width="432" height="56" viewBox="0 0 432 56">
+        {% for b in r.balls %}<use href="#ball-{{ r.kind }}" x="{{ b.x }}" y="{{ b.y }}" width="{{ ball_d }}" height="{{ ball_d }}" transform="rotate({{ b.rot }} {{ b.x + ball_d / 2 }} {{ b.y + ball_d / 2 }})" style="--sw:{{ b.sw }};--sw2:{{ b.sw2 }}"/>{% endfor %}
+        {% if r.tail %}<foreignObject x="{{ r.tail_x }}" y="0" width="{{ 432 - r.tail_x }}" height="56"><div class="tail">{% if r.runs == 0 %}<span class="zero">{{ r.runs }}</span>{% endif %}{% if r.runs == 0 and shutout %}<span class="sh" style="transform: rotate({{ shut_rot }}deg)"><span class="hl" style="{{ hl.shut }}">a shutout</span></span>{% endif %}<span class="cap">one ball = one run</span></div></foreignObject>{% endif %}
+      </svg>
+    </div>
+    {% endfor %}
+  </div>
+
+  <div class="band b-plate" data-band="plate" style="top:{{ B.plate[0] }}px;height:{{ B.plate[1] }}px">
+    {% if big %}
+    <div class="plate big" data-fill="{{ gold }}">
+      {% if hatch %}<div class="hatch" style="background-image: {{ hatch_bg }}; background-size: cover"></div>{% endif %}
+      {% if big.starter and photo %}<div class="face"><div class="face-in"><img src="file://{{ photo }}" alt=""></div></div>{% endif %}
+      <div class="ptxt">
+        <div class="plab">{{ big.label }} <span class="pt">· {{ big.team }}</span></div>
+        {% if big.name %}<div class="pname"><span class="hl cream" style="{{ hl.name }}">{{ big.name }}</span></div>{% endif %}
+      </div>
+    </div>
+    {% endif %}
+  </div>
+
+  <div class="band b-label" data-band="label" style="top:{{ B.label[0] }}px;height:{{ B.label[1] }}px">
+    {% if tiles %}<div class="owner">{{ line_label }}</div>{% endif %}
+  </div>
+
+  <div class="band b-tiles" data-band="tiles" style="top:{{ B.tiles[0] }}px;height:{{ B.tiles[1] }}px">
+    {% for label, v, st, left in tiles %}<div class="tile" style="left:{{ left }}px;{{ st }}"><span>{{ label }}</span><b>{{ v }}</b></div>{% endfor %}
+  </div>
+
+  <div class="band b-other" data-band="other" style="top:{{ B.other[0] }}px;height:{{ B.other[1] }}px">
+    {% for p in slims %}
+    <div class="plate slim" data-fill="{{ paper_panel }}" style="left:{{ 30 if loop.first else 278 }}px;width:{{ 480 if slims|length == 1 else 232 }}px">
+      <div class="ptxt">
+        <div class="plab">{{ p.label }} <span class="pt">· {{ p.team }}</span></div>
+        {% if p.name %}<div class="pname">{{ p.name }}</div>{% endif %}
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+
+  <div class="band b-footer" data-band="footer" style="top:{{ B.footer[0] }}px;height:{{ B.footer[1] }}px">
+    <span class="source">Source: MLB Stats API</span>
+    <img class="logo-img" src="file://{{ xfriars_logo }}" alt="xFriars">
+  </div>
+  <div class="ov ov-ink"></div><div class="ov ov-fleck"></div>
+</div>
+<div id="chart-ready" style="display:none"></div>
+<script>
+(function () {
+  const NS = "http://www.w3.org/2000/svg", INK = "{{ ink }}";
+  function fit(el, box, start, floor) {
+    let s = start;
+    el.style.fontSize = s + "px";
+    while (el.scrollWidth > box && s > floor) el.style.fontSize = --s + "px";
+    return el.scrollWidth <= box;
+  }
+  function draw() {
+    const sc = document.getElementById("score");
+    if (!sc.classList.contains("stack")) {
+      if (!fit(sc, +sc.dataset.box, 72, {{ score_floor }})) sc.classList.add("stack");
+    }
+    if (sc.classList.contains("stack")) sc.querySelectorAll(".two div").forEach(d => fit(d, +sc.dataset.box, 34, 24));
+    document.querySelectorAll(".pname").forEach(n => fit(n, n.parentElement.clientWidth, parseFloat(getComputedStyle(n).fontSize), 22));
+    document.querySelectorAll(".plate").forEach((el, i) => {
+      const w = el.offsetWidth, h = el.offsetHeight;
+      const svg = document.createElementNS(NS, "svg");
+      svg.setAttribute("class", "bg"); svg.setAttribute("width", w); svg.setAttribute("height", h);
+      svg.appendChild(rough.svg(svg).rectangle(2, 2, w - 4, h - 4, { roughness: 0.7, bowing: 0.6,
+        preserveVertices: true, seed: {{ rseed }} + i * 31, stroke: INK, strokeWidth: 1.4,
+        fill: el.dataset.fill, fillStyle: "solid" }));
+      el.insertBefore(svg, el.firstChild);
+    });
+    document.getElementById("chart-ready").style.display = "block";
+  }
+  document.fonts.ready.then(draw);
+})();
+</script>
+</body>
+</html>
