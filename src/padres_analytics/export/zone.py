@@ -21,7 +21,8 @@ if TYPE_CHECKING:
     import duckdb
 
 MISSED = ("swinging_strike", "swinging_strike_blocked", "missed_bunt")
-FOULED = ("foul", "foul_tip")
+FOULED = ("foul", "foul_tip", "foul_bunt", "bunt_foul_tip")
+HITS = ("single", "double", "triple", "home_run")
 IN_PLAY = ("hit_into_play",)
 Outcome = Literal["missed", "fouled", "in_play"]
 
@@ -36,6 +37,7 @@ class Swing(_Strict):
     x: float
     z: float
     outcome: Outcome
+    hit: bool | None = None
 
 
 class ChaseMap(_Strict):
@@ -53,6 +55,8 @@ class ChaseMap(_Strict):
     missed: int
     fouled: int
     in_play: int
+    in_play_hits: int
+    foul_tips: int
     swings: list[Swing]
 
 
@@ -65,16 +69,20 @@ def export_zone(
         ExportError: If the hitter saw no regular-season pitches outside the zone.
     """
     rows = conn.execute(
-        "SELECT batter_name, game_date, description, plate_x, plate_z, sz_top, sz_bot"
-        " FROM statcast_batter_pitches WHERE batter_id = ? AND season = ?"
-        " AND game_type = 'R' AND zone >= 11 ORDER BY game_date, at_bat_number, pitch_number",
+        "SELECT p.batter_name, p.game_date, p.description, p.plate_x, p.plate_z, p.sz_top,"
+        " p.sz_bot, b.events FROM statcast_batter_pitches p"
+        " LEFT JOIN statcast_batted_balls b ON b.player_id = p.batter_id"
+        " AND b.game_pk = p.game_pk AND b.at_bat_number = p.at_bat_number"
+        " AND b.pitch_number = p.pitch_number"
+        " WHERE p.batter_id = ? AND p.season = ? AND p.game_type = 'R' AND p.zone >= 11"
+        " ORDER BY p.game_date, p.at_bat_number, p.pitch_number",
         [player_id, season],
     ).fetchall()
     if not rows:
         raise ExportError(f"no regular-season pitches outside the zone for {player_id} in {season}")
     last, _, first = str(rows[0][0]).partition(", ")
     swings: list[Swing] = []
-    for _, _, desc, px, pz, top, bot in rows:
+    for _, _, desc, px, pz, top, bot, ev in rows:
         outcome: Outcome | None = (
             "missed"
             if desc in MISSED
@@ -88,9 +96,14 @@ def export_zone(
             continue
         if None in (px, pz, top, bot) or top <= bot:
             raise ExportError(f"{player_id} {season}: swing with no usable location")
+        if outcome == "in_play" and ev is None:
+            raise ExportError(f"{player_id} {season}: ball in play with no batted-ball event")
         swings.append(
             Swing(
-                x=round(float(px), 3), z=round((float(pz) - bot) / (top - bot), 3), outcome=outcome
+                x=round(float(px), 3),
+                z=round((float(pz) - bot) / (top - bot), 3),
+                outcome=outcome,
+                hit=(ev in HITS) if outcome == "in_play" else None,
             )
         )
     n = lambda o: sum(s.outcome == o for s in swings)  # noqa: E731
@@ -106,6 +119,8 @@ def export_zone(
         missed=n("missed"),
         fouled=n("fouled"),
         in_play=n("in_play"),
+        in_play_hits=sum(bool(s.hit) for s in swings),
+        foul_tips=sum(r[2] == "foul_tip" for r in rows),
         swings=swings,
     )
     out_dir.mkdir(parents=True, exist_ok=True)

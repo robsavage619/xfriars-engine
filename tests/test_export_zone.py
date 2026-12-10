@@ -28,12 +28,16 @@ def test_counts_rules_and_zone_relative_height(
     _pitch(padres_db, 1, "swinging_strike", 12)
     _pitch(padres_db, 2, "foul_tip", 11)
     _pitch(padres_db, 3, "hit_into_play", 13, z=2.5)
+    padres_db.execute(
+        "INSERT INTO statcast_batted_balls (player_id, season, game_pk, at_bat_number,"
+        " pitch_number, events) VALUES (7, 2026, 1, 3, 1, 'single')"
+    )
     _pitch(padres_db, 4, "ball", 14)
     _pitch(padres_db, 5, "swinging_strike", 5)
     _pitch(padres_db, 6, "swinging_strike", 12, gt="S")
     rec = export_zone(padres_db, 7, 2026, tmp_path)
     assert (rec.outside_pitches, rec.taken, rec.missed, rec.fouled, rec.in_play) == (4, 1, 1, 1, 1)
-    assert rec.name == "Al Bat"
+    assert rec.name == "Al Bat" and rec.in_play_hits == 1 and rec.foul_tips == 1
     assert [s.z for s in rec.swings if s.outcome == "in_play"] == [0.5]
 
 
