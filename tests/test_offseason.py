@@ -47,12 +47,18 @@ def _conn(*, final: tuple[int, int] = (91, 71)) -> duckdb.DuckDBPyConnection:
         c.execute("INSERT INTO hist.standings VALUES (135,'SDP',?,?,?)", [y, w, 162 - w])
     c.execute("INSERT INTO hist.standings VALUES (135,'SDP',2020,37,23)")
     c.execute(
-        "CREATE TABLE standings (team_id INT, season INT, wins INT, losses INT, win_pct DOUBLE)"
+        "CREATE TABLE standings (team_id INT, season INT, wins INT, losses INT, "
+        "win_pct DOUBLE, division_id INT)"
     )
-    c.execute("INSERT INTO standings VALUES (135, 2026, ?, ?, ?)", [*final, final[0] / sum(final)])
+    c.execute(
+        "INSERT INTO standings VALUES (135, 2026, ?, ?, ?, 203)", [*final, final[0] / sum(final)]
+    )
     for i in range(29):  # 29 other clubs, three better than the Padres
         w = 100 - i * 2
-        c.execute("INSERT INTO standings VALUES (?, 2026, ?, ?, ?)", [200 + i, w, 162 - w, w / 162])
+        c.execute(
+            "INSERT INTO standings VALUES (?, 2026, ?, ?, ?, ?)",
+            [200 + i, w, 162 - w, w / 162, 203 if i == 0 else 999],
+        )
     c.execute(
         "CREATE TABLE player_season_batting (player_name VARCHAR, season INT, team_id INT, "
         "hr INT, pa INT)"
@@ -69,6 +75,7 @@ def test_season_review_ranks_and_names_best_since(monkeypatch: pytest.MonkeyPatc
     assert f["facts"]["mlb_rank"] == 6  # 100, 98, 96, 94 and 92 wins are ahead
     assert f["facts"]["best_since"] == 2024
     assert "91-71" in f["headline"] and "Manny Machado led them with 30 HR" in f["headline"]
+    assert "9 games behind the division winner" in f["headline"]  # 100-62 vs 91-71
     assert cand.claim_scope == "since_2010"
     assert cand.rarity_evidence is not None and cand.rarity_evidence.kind == "rank"
 
@@ -103,6 +110,7 @@ def test_franchise_history_rank_and_window() -> None:
     assert f["franchise_rank"] == 2  # only 2024's 93 is higher
     assert f["window_start"] == 1990 and cand.claim_scope == "since_1990"
     assert "since 1990" in cand.facts_json["headline"]
+    assert "the club high is 98 in 1998" not in cand.facts_json["headline"]  # fixture has no 1998
     assert "in franchise history" not in cand.facts_json["headline"]
     assert "2020" not in {r[0] for r in cand.facts_json["rows"]}
 
@@ -177,6 +185,7 @@ def test_acquisitions_count_only_major_league_adds_since_nov_1() -> None:
     )  # minors, outgoing, Aug excluded
     assert f["winter_rank"] == 3  # 4 and 5 are more
     assert "Shane Bieber" in cand.facts_json["headline"]
+    assert "Jarren Duran" in cand.facts_json["headline"]  # trades are named too
     assert "RHP" not in cand.facts_json["headline"]
 
 

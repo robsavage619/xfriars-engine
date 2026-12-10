@@ -160,6 +160,16 @@ class SeasonReviewDetector:
         scope = scope_for("mlb_api", _WINDOWS["mlb_api"])
         try:
             prior = _prior_full_seasons(conn, season, _WINDOWS["mlb_api"])
+            gap = conn.execute(
+                """
+                SELECT ((l.wins - p.wins) + (p.losses - l.losses)) / 2.0
+                FROM standings p JOIN standings l
+                  ON l.season = p.season AND l.division_id = p.division_id
+                WHERE p.team_id = ? AND p.season = ?
+                ORDER BY l.win_pct DESC LIMIT 1
+                """,
+                [_SD_ID, season],
+            ).fetchone()
             ahead, total = conn.execute(
                 """
                 SELECT COUNT(*) FILTER (WHERE win_pct > (
@@ -195,6 +205,13 @@ class SeasonReviewDetector:
             f"The Padres went {wins}-{losses} in {season}, {ordinal(rank)} of {total} "
             f"clubs by winning percentage and {since}"
         )
+        games_back = float(gap[0]) if gap and gap[0] is not None else None
+        if games_back is not None:
+            headline += (
+                f", {games_back:g} games behind the division winner"
+                if games_back > 0
+                else ", and won the division"
+            )
         if leader and leader[1]:
             headline += f"; {leader[0]} led them with {leader[1]} HR"
 
@@ -210,6 +227,8 @@ class SeasonReviewDetector:
             "clubs": int(total),
             "_no_rank": True,
         }
+        if games_back is not None:
+            facts["games_back"] = games_back
         if better:
             facts["best_since"] = max(better)
         if leader and leader[1]:
@@ -249,19 +268,23 @@ class SeasonReviewDetector:
 
 
 def _adds_from(rows: list[tuple[int, str, str]]) -> tuple[int, int, list[str]]:
-    """(signings, trades, signing names) from (transaction_id, type_code, description)."""
-    signed: list[str] = []
+    """(signings, trades, incoming names) from (transaction_id, type_code, description)."""
+    signed = 0
     trades = set()
+    names: list[str] = []
     for tid, code, desc in rows:
         if code == "TR":
+            if tid in trades:
+                continue
             trades.add(tid)
+            text = re.search(r"traded (.+?) to San Diego Padres", desc)
+            raw = text.group(1) if text else ""
+            incoming = [raw] if " and " not in raw else re.split(r",\s*|\s+and\s+", raw)
         else:
-            signed.append(
-                _POSITION_PREFIX.sub("", desc.split("signed free agent ", 1)[-1])
-                .removesuffix(".")
-                .strip()
-            )
-    return len(signed), len(trades), signed
+            signed += 1
+            incoming = [desc.split("signed free agent ", 1)[-1].removesuffix(".")]
+        names += [_POSITION_PREFIX.sub("", n).strip() for n in incoming if n.strip()]
+    return signed, len(trades), names
 
 
 _ADDS_WHERE = """
@@ -327,7 +350,7 @@ class OffseasonAcquisitionsDetector:
 
         rank = 1 + sum(1 for n in history.values() if n > total)
         window = f"Nov 1 to {as_of:%b} {as_of.day}"
-        named = ", ".join(names[:3]) + ("…" if len(names) > 3 else "")
+        named = ", ".join(names[:5]) + ("…" if len(names) > 5 else "")
         headline = (
             f"The Padres have added {total} players since Nov 1 "
             f"({signings} signed, {trades} by trade)"
@@ -416,9 +439,11 @@ class FranchiseHistoryDetector:
             if earlier
             else f"; no Padres team since {first} has won more"
         )
+        best_year, best_wins, _ = every[0]
+        record = f"; the club high is {best_wins} in {best_year}" if rank > 1 else ""
         headline = (
             f"The {season} Padres' {wins} wins are the {ordinal(rank)}-most in a full season "
-            f"since {first} ({len(every)} seasons){tail}"
+            f"since {first} ({len(every)} seasons){tail}{record}"
         )
         top = every[:6]
         if all(y != season for y, _, _ in top):
