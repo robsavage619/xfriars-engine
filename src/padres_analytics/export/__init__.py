@@ -40,7 +40,7 @@ class _Strict(BaseModel):
 class Card(_Strict):
     """The rendered share card: a PNG beside the record, with alt text built from facts."""
 
-    file: str = Field(pattern=r"^[A-Za-z0-9_.-]+\.png$")
+    file: str = Field(pattern=r"^(og/)?[A-Za-z0-9_.-]+\.png$")
     alt: str = Field(min_length=1)
 
 

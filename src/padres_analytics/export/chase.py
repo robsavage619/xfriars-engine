@@ -15,6 +15,7 @@ seeing the numbers.
 from __future__ import annotations
 
 import math
+from collections.abc import Callable
 from datetime import date, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
@@ -497,6 +498,14 @@ def _verdict_line(tot: Totals, label: str, verdict: str) -> str:
     return f"Padres hitters swung at {now}% of pitches outside the zone after {label}, {tail}."
 
 
+def _gate_alt(story: ChaseStory, alt: str) -> None:
+    facts = story.model_dump(mode="json")
+    if bad := digit_audit(alt, facts):
+        raise ExportError(f"digit audit failed on {bad} in {alt!r}")
+    if violations := check_scope_upgrade(f"this season {story.season}", alt):
+        raise ExportError("; ".join(violations))
+
+
 def _gate(story: ChaseStory) -> None:
     facts = story.model_dump(mode="json")
     framing = f"this season {story.season}"
@@ -521,10 +530,34 @@ def _gate(story: ChaseStory) -> None:
             raise ExportError("; ".join(violations))
 
 
-def export_chase(conn: duckdb.DuckDBPyConnection, season: int, out_dir: Path) -> Path:
-    """Write ``<out_dir>/chase-<season>.json`` after the filter proof and gates pass."""
+def export_chase(
+    conn: duckdb.DuckDBPyConnection,
+    season: int,
+    out_dir: Path,
+    *,
+    render_fn: Callable[[ChaseStory, Path], Path] | None = None,
+) -> Path:
+    """Write ``chase-<season>.json`` and its share card ``og/chase-<season>.png``.
+
+    The card alt text passes the digit audit and scope guard first, and the render
+    audits its numbers and layout before it writes a PNG. Only then does the record
+    carry ``card.file`` and ``card.alt``.
+
+    Raises:
+        ExportError: The filter proof or any gate failed, or the card did not render.
+    """
+    from padres_analytics.render.chase_card import alt_text, render_chase_card
+
     story = build_story(conn, season)
+    alt = alt_text(story)
+    _gate_alt(story, alt)
+    rel = f"og/chase-{season}.png"
     out_dir.mkdir(parents=True, exist_ok=True)
+    try:
+        (render_fn or render_chase_card)(story, out_dir / rel)
+    except (ValueError, RuntimeError) as exc:
+        raise ExportError(f"chase card refused: {exc}") from exc
+    story = story.model_copy(update={"card": Card(file=rel, alt=alt)})
     path = out_dir / f"chase-{season}.json"
     path.write_text(story.model_dump_json(indent=1, exclude_none=True), encoding="utf-8")
     return path

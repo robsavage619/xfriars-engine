@@ -66,3 +66,26 @@ def test_verdict_line_follows_the_noise_verdict_and_uses_only_the_totals() -> No
     )
     assert _verdict_line(tot, "June 24", "less").endswith("down from 32.0% before.")
     assert _verdict_line(tot, "June 24", "more").endswith("up from 32.0% before.")
+
+
+class _FakeStory:
+    season = 2026
+
+    def model_dump(self, mode: str = "json") -> dict[str, object]:
+        return {"totals": {"before": {"rate": 32.0}, "after": {"rate": 30.7}}}
+
+
+def test_card_file_may_sit_under_og() -> None:
+    from padres_analytics.export import Card
+
+    assert Card(file="og/chase-2026.png", alt="x").file == "og/chase-2026.png"
+    with pytest.raises(ValueError):
+        Card(file="../chase-2026.png", alt="x")
+
+
+def test_card_alt_goes_through_the_digit_audit() -> None:
+    from padres_analytics.export.chase import _gate_alt
+
+    _gate_alt(_FakeStory(), "Chase rate 32.0% before, 30.7% after.")  # type: ignore[arg-type]
+    with pytest.raises(ExportError, match="digit audit"):
+        _gate_alt(_FakeStory(), "Chase rate fell to 28.1% after.")  # type: ignore[arg-type]
