@@ -126,6 +126,50 @@ class BounceCase(_Strict):
     card: Card | None = None
 
 
+class Bin(_Strict):
+    """Hitters whose next-season wOBA change fell in ``[lo, lo + BIN)``."""
+
+    lo: float
+    n: int
+
+
+class BaLine(_Strict):
+    """One season's stored batting average and expected batting average."""
+
+    year: int
+    ba: float
+    est_ba: float
+
+
+class OverCohort(_Strict):
+    """Hitters whose wOBA sat as far over expected, and what the next season did."""
+
+    hitters: int
+    mean_change: float
+    mean_xwoba_change: float
+    fell: int
+    fell_by_gap: int
+    repeated: int
+    bigger_gap: int
+    bins: list[Bin]
+
+
+class RealCase(_Strict):
+    """The allow-list for the was-it-real case record, for a hitter who beat his expected wOBA."""
+
+    kind: Literal["real_case"] = "real_case"
+    player_id: int
+    name: str
+    season: int
+    through: date
+    sources: list[str]
+    coverage_window: str
+    seasons: list[Season]
+    contact: list[BaLine]
+    whiff: Change
+    over: OverCohort
+
+
 def _change(
     conn: duckdb.DuckDBPyConnection, player_id: int, season: int, where: str, having: str
 ) -> Change:
@@ -183,18 +227,19 @@ def export_case(
         " j AS (SELECT a.x AS x0, p.x AS xm2, b.x AS x1 FROM e a"
         " JOIN e p ON p.player_id = a.player_id AND p.year = a.year - 2"
         " JOIN e b ON b.player_id = a.player_id AND b.year = a.year + 1"
-        " WHERE 2020 NOT IN (a.year - 2, a.year - 1, a.year, a.year + 1) AND xm2 - a.x >= ?)"
+        " WHERE 2020 NOT IN (a.year - 2, a.year - 1, a.year, a.year + 1)"
+        " AND ROUND(xm2 - a.x, 3) >= ?)"
         " SELECT COUNT(*), SUM((x1 > x0)::INT), SUM((x1 <= x0)::INT),"
-        " SUM((x1 >= xm2 - ?)::INT), SUM((x1 > x0 AND x1 < xm2 - ?)::INT),"
+        " SUM((ROUND(x1 - xm2, 3) >= ?)::INT), SUM((x1 > x0 AND ROUND(x1 - xm2, 3) < ?)::INT),"
         " ROUND(AVG(x1 - x0), 4) FROM j",
-        [MIN_PA, FALL, BACK_WITHIN, BACK_WITHIN],
+        [MIN_PA, FALL, -BACK_WITHIN, -BACK_WITHIN],
     ).fetchone()
     g = conn.execute(
         "WITH e AS (SELECT player_id, year, woba, est_woba FROM statcast_batting_expected"
         " WHERE pa >= ?)"
         " SELECT COUNT(*), ROUND(AVG(b.woba - a.woba), 4) FROM e a JOIN e b"
         " ON a.player_id = b.player_id AND b.year = a.year + 1"
-        " WHERE a.year NOT IN (2019, 2020) AND a.est_woba - a.woba >= ?",
+        " WHERE a.year NOT IN (2019, 2020) AND ROUND(a.est_woba - a.woba, 3) >= ?",
         [MIN_PA, GAP],
     ).fetchone()
     if not month_rows or f is None or g is None or not f[0] or not g[0]:
@@ -236,6 +281,82 @@ def export_case(
         raise ExportError(f"{player_id}: faller counts do not add up")
     out_dir.mkdir(parents=True, exist_ok=True)
     (out_dir / f"case-{player_id}.json").write_text(rec.model_dump_json(indent=1), encoding="utf-8")
+    return rec
+
+
+def export_real_case(
+    conn: duckdb.DuckDBPyConnection, player_id: int, season: int, out_dir: Path
+) -> RealCase:
+    """Write ``real-<player_id>.json`` for a hitter whose ``season`` wOBA beat his expected wOBA.
+
+    Raises:
+        ExportError: If he did not run at least ``GAP`` over expected, or lacks pitch data.
+    """
+    lines = conn.execute(
+        "SELECT player_name, year, pa, woba, est_woba, ROUND(est_woba - woba, 3), ba, est_ba"
+        " FROM statcast_batting_expected WHERE player_id = ? AND year <= ? ORDER BY year",
+        [player_id, season],
+    ).fetchall()
+    if not lines or lines[-1][1] != season:
+        raise ExportError(f"no expected-stats row for {player_id} in {season}")
+    gap = round(-lines[-1][5], 3)
+    if gap < GAP:
+        raise ExportError(f"{player_id}: {season} wOBA is not {GAP} over expected")
+    j = (
+        "WITH e AS (SELECT player_id, year, woba, est_woba FROM statcast_batting_expected"
+        " WHERE pa >= ?),"
+        " j AS (SELECT a.woba - a.est_woba AS g0, b.woba - a.woba AS dw,"
+        " b.est_woba - a.est_woba AS dx, b.woba - b.est_woba AS g1 FROM e a JOIN e b"
+        " ON a.player_id = b.player_id AND b.year = a.year + 1"
+        " WHERE a.year NOT IN (2019, 2020) AND ROUND(a.woba - a.est_woba, 3) >= ?)"
+    )
+    c = conn.execute(
+        j + " SELECT COUNT(*), ROUND(AVG(dw), 4), ROUND(AVG(dx), 4), SUM((ROUND(dw, 3) < 0)::INT),"
+        " SUM((ROUND(dw, 3) <= -?)::INT), SUM((ROUND(g1, 3) >= ?)::INT),"
+        " SUM((ROUND(g0, 3) > ?)::INT) FROM j",
+        [MIN_PA, GAP, GAP, GAP, gap],
+    ).fetchone()
+    bins = conn.execute(
+        j + " SELECT CAST(FLOOR(ROUND(dw * 1000, 0) / 20) AS INT) AS k, COUNT(*) FROM j"
+        " GROUP BY 1 ORDER BY 1",
+        [MIN_PA, GAP],
+    ).fetchall()
+    if c is None or not c[0]:
+        raise ExportError(f"{player_id}: the over-expected cohort is empty")
+    month_end = conn.execute(
+        f"SELECT MAX(game_date) FROM {_PIT} WHERE batter_id = ? AND season = ?",
+        [player_id, season],
+    ).fetchone()
+    if month_end is None or month_end[0] is None:
+        raise ExportError(f"{player_id}: no pitch data in {season}")
+    last, _, first = str(lines[0][0]).partition(", ")
+    rec = RealCase(
+        player_id=player_id,
+        name=f"{first} {last}".strip(),
+        season=season,
+        through=month_end[0],
+        sources=["Baseball Savant expected statistics", "Statcast pitch-level data"],
+        coverage_window=f"Statcast, 2015 onward; pitch-level data {season - 1} and {season}",
+        seasons=[
+            Season(year=y, pa=pa, woba=w, est_woba=x, under=u) for _, y, pa, w, x, u, *_ in lines
+        ],
+        contact=[BaLine(year=r[1], ba=r[6], est_ba=r[7]) for r in lines],
+        whiff=_change(conn, player_id, season, "TRUE", f"SUM(sw::INT) >= {MIN_SWINGS}"),
+        over=OverCohort(
+            hitters=c[0],
+            mean_change=c[1],
+            mean_xwoba_change=c[2],
+            fell=c[3],
+            fell_by_gap=c[4],
+            repeated=c[5],
+            bigger_gap=c[6],
+            bins=[Bin(lo=round(k * 0.02, 2), n=n) for k, n in bins],
+        ),
+    )
+    if sum(b.n for b in rec.over.bins) != rec.over.hitters:
+        raise ExportError(f"{player_id}: histogram counts do not add up")
+    out_dir.mkdir(parents=True, exist_ok=True)
+    (out_dir / f"real-{player_id}.json").write_text(rec.model_dump_json(indent=1), encoding="utf-8")
     return rec
 
 

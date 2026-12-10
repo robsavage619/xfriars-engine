@@ -6,7 +6,7 @@ import duckdb
 import pytest
 
 from padres_analytics.export import ExportError
-from padres_analytics.export.case import export_case
+from padres_analytics.export.case import export_case, export_real_case
 
 
 def _pitches(
@@ -60,3 +60,85 @@ def test_hitter_outside_the_cohort_is_refused(
     _line(padres_db, 7, 2026, 0.33)
     with pytest.raises(ExportError):
         export_case(padres_db, 7, 2026, tmp_path)
+
+
+def _bat(conn: duckdb.DuckDBPyConnection, pid: int, year: int, woba: float, xwoba: float) -> None:
+    conn.execute(
+        "INSERT INTO statcast_batting_expected (player_id, player_name, year, pa, woba, est_woba,"
+        " ba, est_ba) VALUES (?, 'Bat, Al', ?, 500, ?, ?, 0.25, 0.24)",
+        [pid, year, woba, xwoba],
+    )
+
+
+def test_real_case_counts_the_over_expected_cohort(
+    padres_db: duckdb.DuckDBPyConnection, tmp_path: Path
+) -> None:
+    _pitches(padres_db, 7, 2025, 30)
+    _pitches(padres_db, 7, 2026, 60)
+    _bat(padres_db, 7, 2025, 0.30, 0.30)
+    _bat(padres_db, 7, 2026, 0.37, 0.32)
+    for pid, a, b in [(1, (0.36, 0.32), (0.305, 0.32)), (2, (0.34, 0.31), (0.35, 0.31))]:
+        _bat(padres_db, pid, 2022, *a)
+        _bat(padres_db, pid, 2023, *b)
+    _bat(padres_db, 3, 2022, 0.33, 0.32)
+    _bat(padres_db, 3, 2023, 0.20, 0.32)
+    rec = export_real_case(padres_db, 7, 2026, tmp_path)
+    o = rec.over
+    assert (o.hitters, o.fell, o.fell_by_gap, o.repeated, o.bigger_gap) == (2, 1, 1, 1, 0)
+    assert o.mean_change == -0.0225
+    assert [(b.lo, b.n) for b in o.bins] == [(-0.06, 1), (0.0, 1)]
+    assert rec.seasons[-1].under == -0.05 and rec.contact[-1].est_ba == 0.24
+
+
+def test_real_case_refuses_a_hitter_who_did_not_beat_expected(
+    padres_db: duckdb.DuckDBPyConnection, tmp_path: Path
+) -> None:
+    _pitches(padres_db, 7, 2025, 30)
+    _pitches(padres_db, 7, 2026, 60)
+    _bat(padres_db, 7, 2026, 0.31, 0.32)
+    with pytest.raises(ExportError):
+        export_real_case(padres_db, 7, 2026, tmp_path)
+
+
+def _row(conn: duckdb.DuckDBPyConnection, pid: int, year: int, woba: float, xwoba: float) -> None:
+    conn.execute(
+        "INSERT INTO statcast_batting_expected (player_id, player_name, year, pa, woba, est_woba,"
+        " ba, est_ba) VALUES (?, 'Bat, Al', ?, 500, ?, ?, 0.25, 0.24)",
+        [pid, year, woba, xwoba],
+    )
+
+
+def test_a_hitter_exactly_on_a_threshold_counts_at_display_precision(
+    padres_db: duckdb.DuckDBPyConnection, tmp_path: Path
+) -> None:
+    """.282 minus .262 is .02 on the page but 0.019999999999999962 as a double."""
+    for z in (3.2, 2.5, 1.5):
+        _pitches(padres_db, 7, 2025, 30, z)
+        _pitches(padres_db, 7, 2026, 60, z)
+    for year, x in [(2022, 0.36), (2024, 0.32), (2025, 0.33), (2026, 0.33)]:
+        _line(padres_db, 7, year, x)
+    _row(padres_db, 20, 2022, 0.262, 0.282)
+    _row(padres_db, 20, 2023, 0.30, 0.30)
+    for year, x in [(2022, 0.282), (2024, 0.252), (2025, 0.26)]:
+        _row(padres_db, 21, year, 0.30, x)
+    rec = export_case(padres_db, 7, 2026, tmp_path)
+    assert rec.gap_cohort.hitters == 3
+    assert (rec.fallers.hitters, rec.fallers.rose) == (2, 2)
+
+
+def test_real_case_counts_hitters_exactly_on_each_cutoff(
+    padres_db: duckdb.DuckDBPyConnection, tmp_path: Path
+) -> None:
+    _pitches(padres_db, 7, 2025, 30)
+    _pitches(padres_db, 7, 2026, 60)
+    _bat(padres_db, 7, 2025, 0.30, 0.30)
+    _bat(padres_db, 7, 2026, 0.37, 0.32)
+    for pid, a, b in [
+        (31, (0.282, 0.262), (0.262, 0.282)),
+        (32, (0.34, 0.31), (0.282, 0.262)),
+        (33, (0.37, 0.32), (0.35, 0.32)),
+    ]:
+        _bat(padres_db, pid, 2022, *a)
+        _bat(padres_db, pid, 2023, *b)
+    o = export_real_case(padres_db, 7, 2026, tmp_path).over
+    assert (o.hitters, o.fell, o.fell_by_gap, o.repeated, o.bigger_gap) == (3, 3, 3, 2, 0)
