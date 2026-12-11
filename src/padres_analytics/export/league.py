@@ -13,7 +13,6 @@ from __future__ import annotations
 import sys
 from datetime import date
 from pathlib import Path
-from statistics import median
 from typing import TYPE_CHECKING, Literal
 
 from pydantic import BaseModel, ConfigDict
@@ -48,16 +47,27 @@ class LeagueField(_Strict):
     kind: Literal["league_field"] = "league_field"
     season: int
     min_pa: int
-    median_est_woba: float
     league_est_woba_pa_weighted: float
     league_est_woba_min_pa: int
     league_est_woba_hitters: int
     padres_in_field: int
-    padres_above_median: int
+    padres_above_league: int
     through: date | None
     sources: list[str]
     coverage_window: str
     hitters: list[Hitter]
+
+
+def league_est_woba(conn: duckdb.DuckDBPyConnection, season: int) -> tuple[float, int] | None:
+    """PA-weighted expected wOBA over the season's hitters with ``MIN_PA``+ PA, and their count."""
+    row = conn.execute(
+        "SELECT SUM(est_woba * pa) / SUM(pa), COUNT(*) FROM statcast_batting_expected"
+        " WHERE year = ? AND pa >= ? AND est_woba IS NOT NULL",
+        [season, MIN_PA],
+    ).fetchone()
+    if row is None or not row[1]:
+        return None
+    return round(float(row[0]), 3), int(row[1])
 
 
 def export_league(
@@ -69,7 +79,7 @@ def export_league(
         ExportError: If no hitter clears the PA floor, or a stored figure is missing.
     """
     rows = conn.execute(
-        "SELECT player_id, player_name, est_woba, ingested_at, pa FROM statcast_batting_expected"
+        "SELECT player_id, player_name, est_woba, ingested_at FROM statcast_batting_expected"
         " WHERE year = ? AND pa >= ? ORDER BY est_woba DESC, player_id",
         [season, MIN_PA],
     ).fetchall()
@@ -84,7 +94,7 @@ def export_league(
     } & set(available_roster_ids(conn, season))
     hitters: list[Hitter] = []
     rank = 0
-    for i, (pid, nm, xw, _, _) in enumerate(rows, start=1):
+    for i, (pid, nm, xw, _) in enumerate(rows, start=1):
         if xw is None:
             raise ExportError(f"{pid} {season}: expected wOBA is missing")
         if i == 1 or float(xw) != hitters[-1].est_woba:
@@ -101,18 +111,18 @@ def export_league(
             )
         )
     stamps = [r[3] for r in rows if r[3] is not None]
-    mid = float(median(h.est_woba for h in hitters))
-    weighted = round(sum(float(r[2]) * int(r[4]) for r in rows) / sum(int(r[4]) for r in rows), 3)
+    if (lw := league_est_woba(conn, season)) is None:
+        raise ExportError(f"no league expected wOBA for {season}")
+    weighted, cohort = lw
     pads = [h for h in hitters if h.club == "padres"]
     rec = LeagueField(
         season=season,
         min_pa=MIN_PA,
-        median_est_woba=mid,
         league_est_woba_pa_weighted=weighted,
         league_est_woba_min_pa=MIN_PA,
-        league_est_woba_hitters=len(rows),
+        league_est_woba_hitters=cohort,
         padres_in_field=len(pads),
-        padres_above_median=sum(h.est_woba > mid for h in pads),
+        padres_above_league=sum(h.est_woba > weighted for h in pads),
         through=max(stamps).date() if stamps else None,
         sources=["Baseball Savant expected statistics", "MLB Stats API rosters"],
         coverage_window="Statcast, 2015 onward",

@@ -42,8 +42,7 @@ def test_league_field_filters_sorts_and_tags(
         (4, 3, "incoming"),
     ]
     assert rec.hitters[0].name == "Tim Top"
-    assert rec.median_est_woba == 0.3
-    assert (rec.padres_in_field, rec.padres_above_median) == (1, 0)
+    assert (rec.padres_in_field, rec.padres_above_league) == (1, 0)
     assert (tmp_path / "league-2026.json").exists()
 
 
@@ -86,5 +85,4 @@ def test_league_expected_woba_is_pa_weighted_over_the_300_pa_cohort(
     )
     rec = export_league(padres_db, 2026, tmp_path)
     assert rec.league_est_woba_pa_weighted == 0.35
-    assert rec.median_est_woba == 0.325
     assert (rec.league_est_woba_min_pa, rec.league_est_woba_hitters) == (300, 2)
