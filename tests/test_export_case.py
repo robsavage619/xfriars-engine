@@ -345,5 +345,6 @@ def test_over_cohort_reports_survivors_base_rate_and_eras(
     assert o.hitters == 3
     assert (o.lenient_hitters, o.lenient_mean_change) == (4, -0.05)
     assert (o.base_hitters, o.base_fell) == (5, 3)
+    assert (o.gap_before, o.gap_after) == (0.037, -0.002)
     assert (o.early.hitters, o.early.fell, o.early.mean_change) == (1, 1, -0.07)
     assert (o.recent.hitters, o.recent.fell, o.recent.mean_change) == (2, 1, -0.0225)

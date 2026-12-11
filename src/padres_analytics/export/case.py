@@ -289,6 +289,8 @@ class OverCohort(_Strict):
     lenient_mean_change: float
     base_hitters: int
     base_fell: int
+    gap_before: float
+    gap_after: float
     early: Era
     recent: Era
 
@@ -677,6 +679,16 @@ def _over_extras(conn: duckdb.DuckDBPyConnection) -> dict[str, Any]:
     ).fetchone()
     if base is None or not base[0]:
         raise ExportError("no base-rate pairs")
+    gaps = conn.execute(
+        "WITH e AS (SELECT player_id, year, woba, est_woba FROM statcast_batting_expected"
+        " WHERE pa >= ?) SELECT ROUND(AVG(a.woba - a.est_woba), 3),"
+        " ROUND(AVG(b.woba - b.est_woba), 3) FROM e a JOIN e b"
+        " ON a.player_id = b.player_id AND b.year = a.year + 1"
+        " WHERE a.year NOT IN (2019, 2020) AND ROUND(a.woba - a.est_woba, 3) >= ?",
+        [MIN_PA, GAP],
+    ).fetchone()
+    if gaps is None or gaps[0] is None:
+        raise ExportError("no over-expected pairs for the gap means")
     eras = []
     for cond in ("a.year <= 2018", "a.year >= 2021"):
         r = conn.execute(
@@ -697,6 +709,8 @@ def _over_extras(conn: duckdb.DuckDBPyConnection) -> dict[str, Any]:
         "lenient_mean_change": mean,
         "base_hitters": base[0],
         "base_fell": base[1],
+        "gap_before": gaps[0],
+        "gap_after": gaps[1],
         "early": eras[0],
         "recent": eras[1],
     }
