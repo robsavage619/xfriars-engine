@@ -126,13 +126,17 @@ def _slug(label: str) -> str:
 
 
 def build_depths(
-    facts_json: dict[str, Any], provenance: list[dict[str, Any]], headline: str
+    facts_json: dict[str, Any],
+    provenance: list[dict[str, Any]],
+    headline: str,
+    league: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     """Verdict, gloss and proof for one candidate, lifted from its stored facts.
 
     Nothing is computed: the verdict restates the hero or framing, the gloss is the
-    glossary's definition plus its league reference, and the proof copies the sample
-    size, population, source and first provenance query.
+    glossary's definition plus its league reference (for a term whose league value comes
+    from the data, the engine's value in ``league`` keyed by slug, else none), and the
+    proof copies the sample size, population, source and first provenance query.
     """
     hero = facts_json.get("hero") or {}
     if all(hero.get(k) for k in ("label", "value", "context")):
@@ -153,7 +157,7 @@ def build_depths(
                 "league_average": (
                     f"about {_fmt(GLOSSARY[slug].average, GLOSSARY[slug].scale)}"
                     if GLOSSARY[slug].show_average
-                    else None
+                    else (league or {}).get(slug)
                 ),
             }
             break
@@ -232,11 +236,20 @@ def export_story(
 
     flat = facts_json.get("facts", facts_json) if facts_json.get("kind") == "dataset" else {}
     headline = facts_json.get("headline") or facts_json.get("title") or ""
+    from padres_analytics.export.league import MIN_PA, league_est_woba
+
+    season = as_of.year if isinstance(as_of, date) else int(str(as_of)[:4])
+    lw = league_est_woba(conn, season)
+    league = (
+        {"xwoba": f"{_fmt(lw[0], 'rate3')} ({season}, PA-weighted, hitters with {MIN_PA}+ PA)"}
+        if lw
+        else {}
+    )
     record = validate_record(
         {
             "record_id": candidate_id,
             "headline": headline,
-            **build_depths(facts_json, provenance, headline),
+            **build_depths(facts_json, provenance, headline, league),
             "subject": subject,
             "caption": caption,
             "framing": facts_json.get("framing") or "",

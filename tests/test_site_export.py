@@ -150,3 +150,22 @@ def test_gate_audits_the_verdict_and_gloss(
     rec["verdict"] = "Barrel Rate 19.9%, 4th in MLB"
     with pytest.raises(ExportError, match="digit audit"):
         gate(validate_record(rec), _FACTS)
+
+
+def test_xwoba_gloss_prints_the_engine_league_value_never_the_typed_anchor(
+    padres_db: duckdb.DuckDBPyConnection, tmp_path: Path
+) -> None:
+    """The league reference is the PA-weighted 300+ PA value for the as-of season, or none."""
+    _seed(padres_db, tmp_path, "Tatis barrels 18.2%, 4th in MLB in the Statcast era.")
+    facts = {**_FACTS, "hero": {"value": ".400", "label": "xwOBA", "context": "4th in MLB"}}
+    padres_db.execute("UPDATE stat_candidates SET facts_json = ?", [json.dumps(facts)])
+    rec = json.loads(export_story(padres_db, "c1", tmp_path / "a").read_text())
+    assert rec["gloss"]["text"].startswith("xwOBA is") and rec["gloss"]["league_average"] is None
+    for pid, pa, xw in [(1, 600, 0.400), (2, 300, 0.250), (3, 299, 0.900)]:
+        padres_db.execute(
+            "INSERT INTO statcast_batting_expected (player_id, player_name, year, pa, est_woba)"
+            " VALUES (?, 'P, Q', 2026, ?, ?)",
+            [pid, pa, xw],
+        )
+    rec = json.loads(export_story(padres_db, "c1", tmp_path / "b").read_text())
+    assert rec["gloss"]["league_average"] == ".350 (2026, PA-weighted, hitters with 300+ PA)"
