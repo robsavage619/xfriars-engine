@@ -43,6 +43,9 @@ def _case() -> BounceCase:
             "fallers": {"hitters": 5, "rose": 3, "did_not_rise": 2, "back": 1,
                         "rose_but_short": 2, "mean_change": 0.01},
             "gap_cohort": {"hitters": 4, "mean_woba_change": 0.01, "mean_xwoba_change": -0.005},
+            "rules": {"gap": 0.02, "fall": 0.03, "back_within": 0.015, "min_pa": 400,
+                      "min_swings": 250, "min_four_seamers": 150, "first_year": 2015,
+                      "short_year": 2020},
             "peak_year": 2024,
             "line": {"pa": 600, "hr": 20, "avg": 0.207, "obp": 0.266, "slg": 0.361, "ops": 0.627},
             "contact": [{"year": 2026, "ba": 0.207, "est_ba": 0.237}],
@@ -58,6 +61,7 @@ def _case() -> BounceCase:
             "park": {"old_factor": 1.034, "new_factor": 0.912, "home_xwoba": 0.387,
                      "road_xwoba": 0.377},
             "zone_top": {"before": 3.47, "after": 3.21},
+            "bat_speed": {"before": 73.0, "after": 72.7},
             "tracked_before": 129,
         }
     )  # fmt: skip

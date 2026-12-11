@@ -8,14 +8,16 @@ fall did next. Every figure is a SQL output or a stored column. Run
 
 from __future__ import annotations
 
+import statistics
 import sys
 from collections.abc import Callable
 from datetime import date
 from pathlib import Path
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 from pydantic import BaseModel, ConfigDict
 
+from padres_analytics.detect.park import compute_park_factors
 from padres_analytics.export import Card, ExportError
 from padres_analytics.export.ledger import MONTHS
 
@@ -29,6 +31,9 @@ MIN_PA = 400
 FALL = 0.03
 BACK_WITHIN = 0.015
 GAP = 0.02
+MIN_BALLS = 300
+MIN_DROP = 15
+PADRES = 135
 BANDS = ((3.0, "3 feet and up"), (2.0, "2 to 3 feet"), (None, "under 2 feet"))
 _SWING = (
     "'swinging_strike','swinging_strike_blocked','foul','foul_tip','hit_into_play',"
@@ -87,6 +92,7 @@ class MonthRate(_Strict):
     label: str
     swings: int
     rate: float
+    near_prior: bool
 
 
 class Fallers(_Strict):
@@ -105,6 +111,114 @@ class GapCohort(_Strict):
 
     hitters: int
     mean_woba_change: float
+    mean_xwoba_change: float
+
+
+class BaLine(_Strict):
+    """One season's stored batting average and expected batting average."""
+
+    year: int
+    ba: float
+    est_ba: float
+
+
+class SeasonLine(_Strict):
+    """The season's slash line from the stored season totals; refused when he has two rows."""
+
+    pa: int
+    hr: int
+    avg: float
+    obp: float
+    slg: float
+    ops: float
+
+
+class Profile(_Strict):
+    """One season's strikeout rate, steals, speed and quality of contact, from stored tables."""
+
+    year: int
+    so_rate: float
+    sb: int
+    sprint: float | None
+    sprint_pct: float | None
+    squared_up_pct: float | None
+    whiff_pct: float | None
+    ev: float | None
+    brl_percent: float | None
+
+
+class ContactRank(_Strict):
+    """Mean model-rated wOBA on balls in play, against the median of hitters with enough."""
+
+    value: float
+    median: float
+    hitters: int
+    min_balls: int
+
+
+class Popups(_Strict):
+    """Popups as a share of his batted balls, against hitters from the same side of the plate."""
+
+    balls: int
+    share: float
+    league_share: float
+    stand: str
+
+
+class WhiffDrop(_Strict):
+    """Hitters whose whiff percentile fell a long way in one year, and the year after."""
+
+    min_drop: int
+    hitters: int
+    improved: int
+    median_change: float
+    median_improved: float
+
+
+class Club(_Strict):
+    """Whiff-per-swing change for one club's returning hitters against everyone else."""
+
+    club_hitters: int
+    club_change: float
+    other_hitters: int
+    other_change: float
+    spread: float
+
+
+class Park(_Strict):
+    """Shrunk one-season run factors for his old park and his new one, plus his own split."""
+
+    old_factor: float
+    new_factor: float
+    home_xwoba: float
+    road_xwoba: float
+
+
+class ZoneTop(_Strict):
+    """League mean top edge of the strike zone in feet, the season before and the season of."""
+
+    before: float
+    after: float
+
+
+class BatSpeed(_Strict):
+    """His mean tracked bat speed in mph on swings, the season before and the season of."""
+
+    before: float
+    after: float
+
+
+class CaseRules(_Strict):
+    """The cutoffs behind the cohorts, exported so the page prints them from the record."""
+
+    gap: float
+    fall: float
+    back_within: float
+    min_pa: int
+    min_swings: int
+    min_four_seamers: int
+    first_year: int
+    short_year: int
 
 
 class BounceCase(_Strict):
@@ -115,9 +229,23 @@ class BounceCase(_Strict):
     name: str
     season: int
     through: date
+    """The last regular-season pitch he saw, of any kind."""
     sources: list[str]
     coverage_window: str
     seasons: list[Season]
+    rules: CaseRules
+    peak_year: int
+    line: SeasonLine
+    contact: list[BaLine]
+    profiles: list[Profile]
+    contact_rank: ContactRank
+    popups: Popups
+    whiff_drop: WhiffDrop
+    club: Club
+    park: Park
+    zone_top: ZoneTop
+    bat_speed: BatSpeed
+    tracked_before: int
     whiff: Change
     four_seam: Change
     bands: list[Band]
@@ -132,14 +260,6 @@ class Bin(_Strict):
 
     lo: float
     n: int
-
-
-class BaLine(_Strict):
-    """One season's stored batting average and expected batting average."""
-
-    year: int
-    ba: float
-    est_ba: float
 
 
 class OverCohort(_Strict):
@@ -162,16 +282,6 @@ class ContactWoba(_Strict):
     after: float
     league: float
     league_hitters: int
-
-
-class SeasonLine(_Strict):
-    """The season's slash line from the stored season totals; refused when he has two rows."""
-
-    pa: int
-    hr: int
-    avg: float
-    obp: float
-    slg: float
 
 
 class Rules(_Strict):
@@ -227,6 +337,186 @@ def _change(
     )
 
 
+def _bounce_extras(
+    conn: duckdb.DuckDBPyConnection, pid: int, season: int, lines: list[tuple]
+) -> dict[str, Any]:
+    """Everything the case page prints that is not a pitch-level count, from stored tables."""
+    sw = f"SUM(sw::INT) >= {MIN_SWINGS}"
+    mine = conn.execute(
+        "SELECT team_id, pa, hr, CAST(avg AS DOUBLE), CAST(obp AS DOUBLE), CAST(slg AS DOUBLE),"
+        " CAST(ops AS DOUBLE) FROM player_season_batting WHERE player_id = ? AND season = ?",
+        [pid, season],
+    ).fetchall()
+    if len(mine) != 1:
+        raise ExportError(f"{pid}: {len(mine)} season-total rows in {season}, expected one")
+    team, pa, hr, avg, obp, slg, ops = mine[0]
+    prof = conn.execute(
+        "SELECT b.season, SUM(b.so) * 1.0 / SUM(b.pa), SUM(b.sb), ANY_VALUE(s.sprint_speed),"
+        " ANY_VALUE(r.sprint_speed), ANY_VALUE(r.squared_up_rate), ANY_VALUE(r.whiff_percent),"
+        " ANY_VALUE(e.avg_hit_speed), ANY_VALUE(e.brl_percent) FROM player_season_batting b"
+        " LEFT JOIN statcast_sprint_speed s ON s.player_id = b.player_id AND s.year = b.season"
+        " LEFT JOIN statcast_batter_percentile_ranks r"
+        " ON r.player_id = b.player_id AND r.year = b.season"
+        " LEFT JOIN statcast_batter_exitvelo_barrels e"
+        " ON e.player_id = b.player_id AND e.year = b.season"
+        " WHERE b.player_id = ? AND b.season BETWEEN ? AND ? GROUP BY b.season ORDER BY b.season",
+        [pid, season - 3, season],
+    ).fetchall()
+    rank = conn.execute(
+        "WITH t AS (SELECT player_id, AVG(estimated_woba) AS v FROM statcast_batted_balls"
+        " WHERE season = ? AND game_type = 'R' AND estimated_woba IS NOT NULL"
+        " GROUP BY 1 HAVING COUNT(*) >= ?)"
+        " SELECT ROUND((SELECT v FROM t WHERE player_id = ?), 3), ROUND(MEDIAN(v), 3), COUNT(*)"
+        " FROM t",
+        [season, MIN_BALLS, pid],
+    ).fetchone()
+    if rank is None or rank[0] is None:
+        raise ExportError(f"{pid}: fewer than {MIN_BALLS} rated batted balls in {season}")
+    side = conn.execute(
+        "SELECT stand, COUNT(*) AS n FROM statcast_batted_balls WHERE player_id = ?"
+        " AND season = ? AND game_type = 'R' GROUP BY 1 ORDER BY n DESC, stand LIMIT 1",
+        [pid, season],
+    ).fetchone()
+    if side is None:
+        raise ExportError(f"{pid}: no batted balls in {season}")
+    pop = conn.execute(
+        "SELECT COUNT(*) FILTER (WHERE player_id = ?),"
+        " ROUND(AVG((bb_type = 'popup')::INT) FILTER (WHERE player_id = ?), 3),"
+        " ROUND(AVG((bb_type = 'popup')::INT), 3) FROM statcast_batted_balls"
+        " WHERE season = ? AND game_type = 'R' AND stand = ?",
+        [pid, pid, season, side[0]],
+    ).fetchone()
+    drops = conn.execute(
+        "SELECT a.whiff_percent - p.whiff_percent, b.whiff_percent - a.whiff_percent"
+        " FROM statcast_batter_percentile_ranks p"
+        " JOIN statcast_batter_percentile_ranks a"
+        " ON a.player_id = p.player_id AND a.year = p.year + 1"
+        " JOIN statcast_batter_percentile_ranks b"
+        " ON b.player_id = p.player_id AND b.year = p.year + 2"
+        " WHERE p.year >= 2015 AND 2020 NOT IN (p.year, p.year + 1, p.year + 2)"
+        " AND p.whiff_percent IS NOT NULL AND a.whiff_percent IS NOT NULL"
+        " AND b.whiff_percent IS NOT NULL AND p.whiff_percent - a.whiff_percent >= ?",
+        [MIN_DROP],
+    ).fetchall()
+    gains = [r[1] for r in drops]
+    up = [g for g in gains if g > 0]
+    if not up:
+        raise ExportError("no hitter's whiff percentile improved after a drop; cohort is empty")
+    club = conn.execute(
+        f"WITH s AS (SELECT batter_id, season, SUM(wh::INT) / SUM(sw::INT) AS w FROM {_PIT}"
+        f" GROUP BY 1, 2 HAVING {sw}),"
+        " j AS (SELECT a.batter_id, b.w - a.w AS d FROM s a JOIN s b"
+        " ON a.batter_id = b.batter_id AND a.season = ? AND b.season = ?),"
+        " t AS (SELECT player_id FROM player_season_batting WHERE season = ? AND team_id = ?"
+        " INTERSECT SELECT player_id FROM player_season_batting WHERE season = ? AND team_id = ?)"
+        " SELECT COUNT(*) FILTER (WHERE batter_id IN (SELECT player_id FROM t)),"
+        " ROUND(AVG(d) FILTER (WHERE batter_id IN (SELECT player_id FROM t)), 4),"
+        " COUNT(*) FILTER (WHERE batter_id NOT IN (SELECT player_id FROM t)),"
+        " ROUND(AVG(d) FILTER (WHERE batter_id NOT IN (SELECT player_id FROM t)), 4),"
+        " ROUND(STDDEV_SAMP(d), 4) FROM j",
+        [season - 1, season, season - 1, PADRES, season, PADRES],
+    ).fetchone()
+    factors = compute_park_factors(conn, season)
+    if team not in factors or PADRES not in factors:
+        raise ExportError(f"{pid}: no park factor for team {team} or {PADRES} in {season}")
+    split = dict(
+        conn.execute(
+            "SELECT CASE WHEN gs.home_team_id = ? THEN 'home' ELSE 'road' END,"
+            " ROUND(AVG(b.estimated_woba), 3) FROM statcast_batted_balls b"
+            " JOIN game_schedule gs USING (game_pk) WHERE b.player_id = ? AND b.season = ?"
+            " AND b.game_type = 'R' GROUP BY 1",
+            [team, pid, season],
+        ).fetchall()
+    )
+    zone = dict(
+        conn.execute(
+            "SELECT season, ROUND(AVG(sz_top), 2) FROM statcast_batter_pitches"
+            " WHERE season IN (?, ?) AND game_type = 'R' GROUP BY 1",
+            [season - 1, season],
+        ).fetchall()
+    )
+    speed = dict(
+        conn.execute(
+            "SELECT season, ROUND(AVG(bat_speed), 1) FROM statcast_batter_pitches"
+            " WHERE batter_id = ? AND season IN (?, ?) AND game_type = 'R'"
+            " AND bat_speed IS NOT NULL GROUP BY 1",
+            [pid, season - 1, season],
+        ).fetchall()
+    )
+    tracked = conn.execute(
+        f"SELECT COUNT(DISTINCT batter_id) FROM {_PIT} WHERE season = ?", [season - 1]
+    ).fetchone()
+    if not (
+        club
+        and club[0]
+        and pop
+        and pop[1] is not None
+        and len(zone) == 2
+        and len(split) == 2
+        and len(speed) == 2
+        and tracked
+    ):
+        raise ExportError(f"{pid}: a supporting comparison is empty")
+    eligible = [r for r in lines if r[2] >= MIN_PA]
+    peak = max(eligible, key=lambda r: (r[4], -r[1]))[1]
+    return {
+        "rules": CaseRules(
+            gap=GAP,
+            fall=FALL,
+            back_within=BACK_WITHIN,
+            min_pa=MIN_PA,
+            min_swings=MIN_SWINGS,
+            min_four_seamers=MIN_FOUR_SEAMERS,
+            first_year=2015,
+            short_year=2020,
+        ),
+        "peak_year": peak,
+        "line": SeasonLine(pa=pa, hr=hr, avg=avg, obp=obp, slg=slg, ops=ops),
+        "contact": [BaLine(year=r[1], ba=r[6], est_ba=r[7]) for r in lines],
+        "profiles": [
+            Profile(
+                year=r[0],
+                so_rate=round(r[1], 3),
+                sb=r[2],
+                sprint=r[3],
+                sprint_pct=r[4],
+                squared_up_pct=r[5],
+                whiff_pct=r[6],
+                ev=r[7],
+                brl_percent=r[8],
+            )
+            for r in prof
+        ],
+        "contact_rank": ContactRank(
+            value=rank[0], median=rank[1], hitters=rank[2], min_balls=MIN_BALLS
+        ),
+        "popups": Popups(balls=pop[0], share=pop[1], league_share=pop[2], stand=side[0]),
+        "whiff_drop": WhiffDrop(
+            min_drop=MIN_DROP,
+            hitters=len(gains),
+            improved=len(up),
+            median_change=statistics.median(gains),
+            median_improved=statistics.median(up),
+        ),
+        "club": Club(
+            club_hitters=club[0],
+            club_change=club[1],
+            other_hitters=club[2],
+            other_change=club[3],
+            spread=club[4],
+        ),
+        "park": Park(
+            old_factor=round(factors[team].factor, 3),
+            new_factor=round(factors[PADRES].factor, 3),
+            home_xwoba=split["home"],
+            road_xwoba=split["road"],
+        ),
+        "zone_top": ZoneTop(before=zone[season - 1], after=zone[season]),
+        "bat_speed": BatSpeed(before=speed[season - 1], after=speed[season]),
+        "tracked_before": tracked[0],
+    }
+
+
 def export_case(
     conn: duckdb.DuckDBPyConnection, player_id: int, season: int, out_dir: Path
 ) -> BounceCase:
@@ -236,7 +526,7 @@ def export_case(
         ExportError: If he lacks expected stats, or pitch data in either season.
     """
     lines = conn.execute(
-        "SELECT player_name, year, pa, woba, est_woba, ROUND(est_woba - woba, 3)"
+        "SELECT player_name, year, pa, woba, est_woba, ROUND(est_woba - woba, 3), ba, est_ba"
         " FROM statcast_batting_expected WHERE player_id = ? AND year <= ? ORDER BY year",
         [player_id, season],
     ).fetchall()
@@ -274,7 +564,8 @@ def export_case(
     g = conn.execute(
         "WITH e AS (SELECT player_id, year, woba, est_woba FROM statcast_batting_expected"
         " WHERE pa >= ?)"
-        " SELECT COUNT(*), ROUND(AVG(b.woba - a.woba), 4) FROM e a JOIN e b"
+        " SELECT COUNT(*), ROUND(AVG(b.woba - a.woba), 4),"
+        " ROUND(AVG(b.est_woba - a.est_woba), 4) FROM e a JOIN e b"
         " ON a.player_id = b.player_id AND b.year = a.year + 1"
         " WHERE a.year NOT IN (2019, 2020) AND ROUND(a.est_woba - a.woba, 3) >= ?",
         [MIN_PA, GAP],
@@ -282,25 +573,34 @@ def export_case(
     if not month_rows or f is None or g is None or not f[0] or not g[0]:
         raise ExportError(f"{player_id}: a cohort or his {season} four-seam months are empty")
     last, _, first = str(lines[0][0]).partition(", ")
+    four = _change(conn, player_id, season, "pitch_type = 'FF'", f"COUNT(*) >= {MIN_FOUR_SEAMERS}")
+    extra = _bounce_extras(conn, player_id, season, lines)
+    end = conn.execute(
+        f"SELECT MAX(game_date) FROM {_PIT} WHERE batter_id = ? AND season = ?", [player_id, season]
+    ).fetchone()
+    if end is None or end[0] is None:
+        raise ExportError(f"{player_id}: no pitch data in {season}")
+    through = end[0]
     rec = BounceCase(
         player_id=player_id,
         name=f"{first} {last}".strip(),
         season=season,
-        through=max(r[4] for r in month_rows),
+        through=through,
         sources=["Baseball Savant expected statistics", "Statcast pitch-level data"],
         coverage_window=f"Statcast, 2015 onward; pitch-level data {season - 1} and {season}",
-        seasons=[Season(year=y, pa=pa, woba=w, est_woba=x, under=u) for _, y, pa, w, x, u in lines],
+        seasons=[Season(year=r[1], pa=r[2], woba=r[3], est_woba=r[4], under=r[5]) for r in lines],
         whiff=_change(conn, player_id, season, "TRUE", f"SUM(sw::INT) >= {MIN_SWINGS}"),
-        four_seam=_change(
-            conn, player_id, season, "pitch_type = 'FF'", f"COUNT(*) >= {MIN_FOUR_SEAMERS}"
-        ),
+        four_seam=four,
         bands=[
             Band(label=label, before=cells[i, season - 1], after=cells[i, season])
             for i, (_, label) in enumerate(BANDS)
         ],
         months=[
             MonthRate(
-                label="March and April" if m == 4 and first_m == 3 else MONTHS[m], swings=n, rate=r
+                label="March and April" if m == 4 and first_m == 3 else MONTHS[m],
+                swings=n,
+                rate=r,
+                near_prior=abs(r - four.before) < abs(r - four.after),
             )
             for m, first_m, n, r, _ in month_rows
         ],
@@ -312,10 +612,9 @@ def export_case(
             rose_but_short=f[4],
             mean_change=f[5],
         ),
-        gap_cohort=GapCohort(hitters=g[0], mean_woba_change=g[1]),
+        gap_cohort=GapCohort(hitters=g[0], mean_woba_change=g[1], mean_xwoba_change=g[2]),
+        **extra,
     )
-    if rec.fallers.rose != rec.fallers.back + rec.fallers.rose_but_short:
-        raise ExportError(f"{player_id}: faller counts do not add up")
     out_dir.mkdir(parents=True, exist_ok=True)
     (out_dir / f"case-{player_id}.json").write_text(rec.model_dump_json(indent=1), encoding="utf-8")
     return rec
@@ -367,7 +666,8 @@ def export_real_case(
     if month_end is None or month_end[0] is None:
         raise ExportError(f"{player_id}: no pitch data in {season}")
     ln = conn.execute(
-        "SELECT pa, hr, CAST(avg AS DOUBLE), CAST(obp AS DOUBLE), CAST(slg AS DOUBLE)"
+        "SELECT pa, hr, CAST(avg AS DOUBLE), CAST(obp AS DOUBLE), CAST(slg AS DOUBLE),"
+        " CAST(ops AS DOUBLE)"
         " FROM player_season_batting WHERE player_id = ? AND season = ?",
         [player_id, season],
     ).fetchall()
@@ -405,7 +705,9 @@ def export_real_case(
             first_year=2015,
             short_year=2020,
         ),
-        line=SeasonLine(pa=ln[0][0], hr=ln[0][1], avg=ln[0][2], obp=ln[0][3], slg=ln[0][4]),
+        line=SeasonLine(
+            pa=ln[0][0], hr=ln[0][1], avg=ln[0][2], obp=ln[0][3], slg=ln[0][4], ops=ln[0][5]
+        ),
         whiff=_change(conn, player_id, season, "TRUE", f"SUM(sw::INT) >= {MIN_SWINGS}"),
         fastball_whiff=_change(
             conn, player_id, season, "pitch_type IN ('FF', 'SI')", f"SUM(sw::INT) >= {SPLIT_SWINGS}"

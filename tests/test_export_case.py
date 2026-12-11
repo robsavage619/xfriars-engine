@@ -1,41 +1,66 @@
 from __future__ import annotations
 
+from datetime import date
 from pathlib import Path
 
 import duckdb
 import pytest
 
+from padres_analytics.detect.park import ParkFactor
 from padres_analytics.export import ExportError
+from padres_analytics.export import case as case_module
 from padres_analytics.export.case import export_case, export_real_case
 
 
 def _pitches(
-    conn: duckdb.DuckDBPyConnection, pid: int, season: int, whiffs: int, z: float = 3.2
+    conn: duckdb.DuckDBPyConnection,
+    pid: int,
+    season: int,
+    whiffs: int,
+    z: float = 3.2,
+    month: int = 5,
 ) -> None:
     """300 four-seam swings in one month, the first ``whiffs`` of them misses."""
     conn.execute(
         "INSERT INTO statcast_batter_pitches (batter_id, season, game_type, game_date, game_pk,"
-        " at_bat_number, pitch_number, pitch_type, plate_z, description)"
-        " SELECT ?, ?, 'R', make_date(?, 5, 1), ?, i, 1, 'FF', ?,"
+        " at_bat_number, pitch_number, pitch_type, plate_z, sz_top, bat_speed, description)"
+        " SELECT ?, ?, 'R', make_date(?, ?, 1), ?, i, 1, 'FF', ?, ?, ?,"
         " CASE WHEN i < ? THEN 'swinging_strike' ELSE 'foul' END FROM range(300) t(i)",
-        [pid, season, season, pid * 10000 + season + int(z * 10), z, whiffs],
+        [
+            pid,
+            season,
+            season,
+            month,
+            pid * 10000 + season + int(z * 10) + month * 7,
+            z,
+            3.5 if season == 2025 else 3.2,
+            71.0 + (season - 2025) * 1.5,
+            whiffs,
+        ],
     )
 
 
 def _line(conn: duckdb.DuckDBPyConnection, pid: int, year: int, xwoba: float) -> None:
     conn.execute(
-        "INSERT INTO statcast_batting_expected (player_id, player_name, year, pa, woba, est_woba)"
-        " VALUES (?, 'Bat, Al', ?, 500, 0.3, ?)",
+        "INSERT INTO statcast_batting_expected (player_id, player_name, year, pa, woba, est_woba,"
+        " ba, est_ba) VALUES (?, 'Bat, Al', ?, 500, 0.3, ?, 0.25, 0.24)",
         [pid, year, xwoba],
     )
 
 
 def test_case_counts_bands_cohort_and_fallers(
-    padres_db: duckdb.DuckDBPyConnection, tmp_path: Path
+    padres_db: duckdb.DuckDBPyConnection, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    _seed_extras(padres_db, monkeypatch)
     for z in (3.2, 2.5, 1.5):
         _pitches(padres_db, 7, 2025, 30, z)
         _pitches(padres_db, 7, 2026, 60, z)
+    _pitches(padres_db, 7, 2026, 30, 3.2, month=9)
+    padres_db.execute(
+        "INSERT INTO statcast_batter_pitches (batter_id, season, game_type, game_date, game_pk,"
+        " at_bat_number, pitch_number, pitch_type, plate_z, description)"
+        " VALUES (7, 2026, 'R', DATE '2026-09-27', 99, 1, 1, 'SL', 2.0, 'ball')"
+    )
     _pitches(padres_db, 8, 2025, 30)
     _pitches(padres_db, 8, 2026, 150)
     _pitches(padres_db, 9, 2025, 30)
@@ -43,19 +68,55 @@ def test_case_counts_bands_cohort_and_fallers(
     for year, x in [(2022, 0.36), (2024, 0.32), (2025, 0.33), (2026, 0.33)]:
         _line(padres_db, 7, year, x)
     rec = export_case(padres_db, 7, 2026, tmp_path)
-    assert (rec.whiff.before, rec.whiff.after) == (0.1, 0.2)
+    assert (rec.whiff.before, rec.whiff.after) == (0.1, 0.175)
     assert (rec.whiff.cohort, rec.whiff.rose_more) == (3, 1)
-    assert [b.after.whiffs for b in rec.bands] == [60, 60, 60]
+    assert [b.after.whiffs for b in rec.bands] == [90, 60, 60]
     assert rec.bands[0].label == "3 feet and up" and rec.bands[0].before.rate == 0.1
-    assert [(m.label, m.swings) for m in rec.months] == [("May", 900)]
+    assert [(m.label, m.swings, m.near_prior) for m in rec.months] == [
+        ("May", 900, False),
+        ("September", 300, True),
+    ]
+    assert rec.peak_year == 2022
+    assert (rec.rules.gap, rec.rules.fall, rec.rules.back_within, rec.rules.min_pa) == (
+        0.02,
+        0.03,
+        0.015,
+        400,
+    )
+    assert rec.through == date(2026, 9, 27)
+    assert (rec.line.hr, rec.line.ops, rec.contact[-1].est_ba) == (20, 0.627, 0.24)
+    assert [(p.year, p.so_rate, p.sb) for p in rec.profiles] == [(2025, 0.2, 10), (2026, 0.25, 15)]
+    assert (rec.profiles[1].sprint, rec.profiles[1].sprint_pct, rec.profiles[1].ev) == (
+        29.0,
+        90,
+        89.6,
+    )
+    assert (rec.profiles[1].squared_up_pct, rec.profiles[1].whiff_pct) == (10, 5)
+    assert (rec.contact_rank.value, rec.contact_rank.median, rec.contact_rank.hitters) == (
+        0.4,
+        0.3,
+        2,
+    )
+    assert (rec.popups.balls, rec.popups.share, rec.popups.league_share) == (300, 0.1, 0.05)
+    w = rec.whiff_drop
+    assert (w.hitters, w.improved, w.median_change, w.median_improved) == (2, 1, 5.0, 15.0)
+    c = rec.club
+    assert (c.club_hitters, c.club_change, c.other_hitters, c.other_change) == (1, 0.4, 2, 0.0375)
+    assert c.spread == 0.2126
+    assert (rec.park.old_factor, rec.park.new_factor) == (1.034, 0.912)
+    assert (rec.park.home_xwoba, rec.park.road_xwoba) == (0.5, 0.3)
+    assert (rec.zone_top.before, rec.zone_top.after) == (3.5, 3.2)
+    assert (rec.bat_speed.before, rec.bat_speed.after) == (71.0, 72.5)
+    assert rec.tracked_before == 3
     f = rec.fallers
     assert (f.hitters, f.rose, f.back, f.rose_but_short, f.did_not_rise) == (1, 1, 0, 1, 0)
     assert rec.seasons[-1].under == 0.03 and rec.name == "Al Bat"
 
 
 def test_hitter_outside_the_cohort_is_refused(
-    padres_db: duckdb.DuckDBPyConnection, tmp_path: Path
+    padres_db: duckdb.DuckDBPyConnection, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    _seed_extras(padres_db, monkeypatch)
     _pitches(padres_db, 7, 2026, 60)
     _line(padres_db, 7, 2026, 0.33)
     with pytest.raises(ExportError):
@@ -73,14 +134,79 @@ def _balls(conn: duckdb.DuckDBPyConnection, pid: int, season: int, xwoba: float)
     )
 
 
-def _totals(conn: duckdb.DuckDBPyConnection) -> None:
+def _totals(conn: duckdb.DuckDBPyConnection, rows: list[tuple] | None = None) -> None:
+    """Season totals; rows are (player_id, season, team_id, pa, hr, so, sb, avg, obp, slg, ops)."""
     conn.execute(
         "CREATE TABLE IF NOT EXISTS player_season_batting (player_id INT, player_name VARCHAR,"
-        " season INT, team_id INT, pa INT, hr INT, avg VARCHAR, obp VARCHAR, slg VARCHAR)"
+        " season INT, team_id INT, pa INT, hr INT, so INT, sb INT, avg VARCHAR, obp VARCHAR,"
+        " slg VARCHAR, ops VARCHAR)"
+    )
+    for r in rows or [(7, 2026, 135, 500, 21, 100, 5, ".295", ".363", ".502", ".865")]:
+        conn.execute(
+            "INSERT INTO player_season_batting VALUES (?, 'Bat, Al', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            list(r),
+        )
+
+
+def _seed_extras(conn: duckdb.DuckDBPyConnection, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Totals, ranks, batted balls, games and park factors for players 7 (Boston), 8 (SD), 9."""
+    _totals(
+        conn,
+        [
+            (7, 2025, 111, 500, 15, 100, 10, ".250", ".300", ".400", ".700"),
+            (7, 2026, 111, 600, 20, 150, 15, ".207", ".266", ".361", ".627"),
+            (8, 2025, 135, 400, 5, 80, 3, ".250", ".300", ".400", ".700"),
+            (8, 2026, 135, 400, 5, 80, 3, ".250", ".300", ".400", ".700"),
+            (9, 2025, 140, 400, 5, 80, 3, ".250", ".300", ".400", ".700"),
+            (9, 2026, 140, 400, 5, 80, 3, ".250", ".300", ".400", ".700"),
+        ],
     )
     conn.execute(
-        "INSERT INTO player_season_batting VALUES (7, 'Bat, Al', 2026, 135, 500, 21, '.295',"
-        " '.363', '.502')"
+        "INSERT INTO statcast_sprint_speed (player_id, player_name, year, sprint_speed)"
+        " VALUES (7, 'Bat, Al', 2026, 29.0)"
+    )
+    conn.execute(
+        "INSERT INTO statcast_batter_exitvelo_barrels (player_id, player_name, year,"
+        " avg_hit_speed, brl_percent) VALUES (7, 'Bat, Al', 2026, 89.6, 9.1)"
+    )
+    for pid, yr, sprint, sq, wh in [
+        (7, 2026, 90, 10, 5),
+        (21, 2022, None, None, 80),
+        (21, 2023, None, None, 60),
+        (21, 2024, None, None, 75),
+        (22, 2022, None, None, 70),
+        (22, 2023, None, None, 50),
+        (22, 2024, None, None, 45),
+        (23, 2022, None, None, 70),
+        (23, 2023, None, None, 60),
+        (23, 2024, None, None, 90),
+    ]:
+        conn.execute(
+            "INSERT INTO statcast_batter_percentile_ranks (player_id, player_name, year,"
+            " sprint_speed, squared_up_rate, whiff_percent) VALUES (?, 'X', ?, ?, ?, ?)",
+            [pid, yr, sprint, sq, wh],
+        )
+    for pk, home in [(1, 111), (2, 140)]:
+        conn.execute(
+            "INSERT INTO game_schedule (game_pk, season, game_date, home_team_id, away_team_id)"
+            " VALUES (?, 2026, '2026-06-01', ?, 135)",
+            [pk, home],
+        )
+    for pid, x0, x1 in [(7, 0.5, 0.3), (8, 0.2, 0.2)]:
+        conn.execute(
+            "INSERT INTO statcast_batted_balls (player_id, player_name, season, game_type,"
+            " game_date, game_pk, at_bat_number, pitch_number, bb_type, stand, estimated_woba)"
+            " SELECT ?, 'X', 2026, 'R', DATE '2026-06-01', CASE WHEN i < 150 THEN 1 ELSE 2 END,"
+            " i, 1, CASE WHEN i < 30 AND ? = 7 THEN 'popup' ELSE 'line_drive' END, 'L',"
+            " CASE WHEN i < 150 THEN ? ELSE ? END FROM range(300) t(i)",
+            [pid, pid, x0, x1],
+        )
+
+    def pf(team: int, factor: float) -> ParkFactor:
+        return ParkFactor(team, "P", 81, 81, 9.0, 9.0, factor, factor)
+
+    monkeypatch.setattr(
+        case_module, "compute_park_factors", lambda *_: {111: pf(111, 1.034), 135: pf(135, 0.912)}
     )
 
 
@@ -140,9 +266,13 @@ def _row(conn: duckdb.DuckDBPyConnection, pid: int, year: int, woba: float, xwob
 
 
 def test_a_hitter_exactly_on_a_threshold_counts_at_display_precision(
-    padres_db: duckdb.DuckDBPyConnection, tmp_path: Path
+    padres_db: duckdb.DuckDBPyConnection, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """.282 minus .262 is .02 on the page but 0.019999999999999962 as a double."""
+    _seed_extras(padres_db, monkeypatch)
+    for pid in (8, 9):
+        _pitches(padres_db, pid, 2025, 30)
+        _pitches(padres_db, pid, 2026, 60)
     for z in (3.2, 2.5, 1.5):
         _pitches(padres_db, 7, 2025, 30, z)
         _pitches(padres_db, 7, 2026, 60, z)

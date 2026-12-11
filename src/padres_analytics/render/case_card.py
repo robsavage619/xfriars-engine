@@ -48,7 +48,8 @@ def compose(rec: BounceCase) -> str:
     """Compose the card SVG from an exported case record."""
     seasons = rec.seasons
     n, last = len(seasons), seasons[-1]
-    peak = seasons[-3]
+    peak_i = next(i for i, s in enumerate(seasons) if s.year == rec.peak_year)
+    peak = seasons[peak_i]
     surname = rec.name.split()[-1]
     half = 34.0
     path = f"M{_x(0, n) - half:.1f} {_y(seasons[0].est_woba):.1f}"
@@ -99,7 +100,7 @@ def compose(rec: BounceCase) -> str:
             f'<text x="{_x(i, n):.1f}" y="{_Y1 + 40}" text-anchor="middle" font-size="16" '
             f'font-weight="600" fill="{INK}">{s.year}</text>'
         )
-    px = _x(n - 3, n)
+    px = _x(peak_i, n)
     p.append(
         f'<text x="{px:.1f}" y="{_y(peak.est_woba) + 28:.1f}" text-anchor="middle" '
         f'font-size="15" font-weight="700" fill="{INK}">{rate(peak.est_woba)}</text>'
