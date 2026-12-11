@@ -68,3 +68,23 @@ def test_a_padre_on_the_injured_list_is_not_tagged_or_counted(
     rec = export_league(padres_db, 2026, tmp_path)
     assert [(h.player_id, h.club) for h in rec.hitters] == [(1, "padres"), (2, None), (3, None)]
     assert rec.padres_in_field == 1
+
+
+def test_league_expected_woba_is_pa_weighted_over_the_300_pa_cohort(
+    padres_db: duckdb.DuckDBPyConnection, tmp_path: Path
+) -> None:
+    """A 600-PA hitter counts twice a 300-PA one; a 299-PA hitter does not count at all."""
+    for pid, pa, xw in [(1, 600, 0.400), (2, 300, 0.250), (3, 299, 0.900)]:
+        padres_db.execute(
+            "INSERT INTO statcast_batting_expected (player_id, player_name, year, pa, est_woba)"
+            " VALUES (?, 'P, Q', 2026, ?, ?)",
+            [pid, pa, xw],
+        )
+    padres_db.execute(
+        "CREATE TABLE IF NOT EXISTS team_rosters (team_id INT, season INT, roster_type VARCHAR,"
+        " player_id INT, player_name VARCHAR)"
+    )
+    rec = export_league(padres_db, 2026, tmp_path)
+    assert rec.league_est_woba_pa_weighted == 0.35
+    assert rec.median_est_woba == 0.325
+    assert (rec.league_est_woba_min_pa, rec.league_est_woba_hitters) == (300, 2)

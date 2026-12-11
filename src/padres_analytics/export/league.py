@@ -1,7 +1,8 @@
 """Every MLB hitter with 300+ PA on one axis: expected wOBA as Savant stores it.
 
 Each figure is a stored ``statcast_batting_expected`` column; the only operations are the
-PA filter, a sort and a count (the rank). Padres are the stored 40-man roster minus anyone
+PA filter, a sort, a count (the rank) and one PA-weighted mean over the same cohort, the
+league expected wOBA a guide marks. Padres are the stored 40-man roster minus anyone
 out (injured list, minors), and
 players the caller names as incoming come from a stored trade. Run
 ``python -m padres_analytics.export.league <dir> <season> [incoming_id ...]``.
@@ -48,6 +49,9 @@ class LeagueField(_Strict):
     season: int
     min_pa: int
     median_est_woba: float
+    league_est_woba_pa_weighted: float
+    league_est_woba_min_pa: int
+    league_est_woba_hitters: int
     padres_in_field: int
     padres_above_median: int
     through: date | None
@@ -65,7 +69,7 @@ def export_league(
         ExportError: If no hitter clears the PA floor, or a stored figure is missing.
     """
     rows = conn.execute(
-        "SELECT player_id, player_name, est_woba, ingested_at FROM statcast_batting_expected"
+        "SELECT player_id, player_name, est_woba, ingested_at, pa FROM statcast_batting_expected"
         " WHERE year = ? AND pa >= ? ORDER BY est_woba DESC, player_id",
         [season, MIN_PA],
     ).fetchall()
@@ -80,7 +84,7 @@ def export_league(
     } & set(available_roster_ids(conn, season))
     hitters: list[Hitter] = []
     rank = 0
-    for i, (pid, nm, xw, _) in enumerate(rows, start=1):
+    for i, (pid, nm, xw, _, _) in enumerate(rows, start=1):
         if xw is None:
             raise ExportError(f"{pid} {season}: expected wOBA is missing")
         if i == 1 or float(xw) != hitters[-1].est_woba:
@@ -98,11 +102,15 @@ def export_league(
         )
     stamps = [r[3] for r in rows if r[3] is not None]
     mid = float(median(h.est_woba for h in hitters))
+    weighted = round(sum(float(r[2]) * int(r[4]) for r in rows) / sum(int(r[4]) for r in rows), 3)
     pads = [h for h in hitters if h.club == "padres"]
     rec = LeagueField(
         season=season,
         min_pa=MIN_PA,
         median_est_woba=mid,
+        league_est_woba_pa_weighted=weighted,
+        league_est_woba_min_pa=MIN_PA,
+        league_est_woba_hitters=len(rows),
         padres_in_field=len(pads),
         padres_above_median=sum(h.est_woba > mid for h in pads),
         through=max(stamps).date() if stamps else None,
