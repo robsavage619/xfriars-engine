@@ -345,3 +345,24 @@ def test_scope_first_since_respects_lower_is_better() -> None:
 def test_scope_upgrade_matches_whole_words_only() -> None:
     assert check_scope_upgrade("this season", "every swing, never a walk") == []
     assert check_scope_upgrade("this season", "best ever") != []
+
+
+def test_scope_upgrade_negro_league_record_to_mlb_history_flagged() -> None:
+    framing = "Josh Gibson's .466 in 1943 is the highest average in MLB's Negro League record"
+    for caption in (
+        "Josh Gibson hit .466 in 1943, the best season in MLB history",
+        "Gibson's .466 is the highest average ever",
+        "Nobody has topped Gibson's .466, the major league record",
+    ):
+        assert check_scope_upgrade(framing, caption), caption
+
+
+def test_scope_upgrade_negro_league_record_within_its_window_passes() -> None:
+    violations = check_scope_upgrade(
+        framing="Josh Gibson's .466 in 1943 is the highest average in MLB's Negro League record",
+        caption=(
+            "Josh Gibson hit .466 for the 1943 Homestead Grays, "
+            "the best mark in the Negro Leagues, 1920-48"
+        ),
+    )
+    assert violations == []

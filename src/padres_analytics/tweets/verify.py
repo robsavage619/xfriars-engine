@@ -370,6 +370,24 @@ def check_scope_upgrade(framing: str, caption: str) -> list[str]:
             ["franchise record", "franchise history", "best padre"],
             ["all-time in mlb", "mlb history", "ever in major league", "ever in baseball history"],
         ),
+        # MLB's Negro League record covers seven leagues, 1920-1948, and nothing else:
+        # not the rest of Black baseball before or after, and not the AL/NL record,
+        # which the engine only holds from 2010. Either is a wider claim.
+        (
+            ["negro league", "1920-1948", "1920\u20131948", "1920-48", "1920\u201348"],
+            [
+                "all-time",
+                "all time",
+                "ever",
+                "in history",
+                "of all time",
+                "mlb history",
+                "mlb record",
+                "major league history",
+                "major league record",
+                "in baseball history",
+            ],
+        ),
     ]
 
     violations: list[str] = []
