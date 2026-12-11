@@ -414,8 +414,9 @@ def _bounce_extras(
         " ON b.player_id = p.player_id AND b.year = p.year + 2"
         " WHERE p.year >= 2015 AND 2020 NOT IN (p.year, p.year + 1, p.year + 2)"
         " AND p.whiff_percent IS NOT NULL AND a.whiff_percent IS NOT NULL"
-        " AND b.whiff_percent IS NOT NULL AND p.whiff_percent - a.whiff_percent >= ?",
-        [MIN_DROP],
+        " AND b.whiff_percent IS NOT NULL AND p.whiff_percent - a.whiff_percent >= ?"
+        " AND p.player_id <> ?",
+        [MIN_DROP, pid],
     ).fetchall()
     gains = [r[1] for r in drops]
     up = [g for g in gains if g > 0]
@@ -450,8 +451,9 @@ def _bounce_extras(
     zone = dict(
         conn.execute(
             "SELECT season, ROUND(AVG(sz_top), 2) FROM statcast_batter_pitches"
-            " WHERE season IN (?, ?) AND game_type = 'R' GROUP BY 1",
-            [season - 1, season],
+            " WHERE season IN (?, ?) AND game_type = 'R' AND batter_id IN"
+            " (SELECT batter_id FROM statcast_batter_pitches WHERE season = ?) GROUP BY 1",
+            [season - 1, season, season - 1],
         ).fetchall()
     )
     speed = dict(

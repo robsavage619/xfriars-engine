@@ -180,6 +180,9 @@ def _seed_extras(conn: duckdb.DuckDBPyConnection, monkeypatch: pytest.MonkeyPatc
         (23, 2022, None, None, 70),
         (23, 2023, None, None, 60),
         (23, 2024, None, None, 90),
+        (7, 2022, None, None, 70),
+        (7, 2023, None, None, 50),
+        (7, 2024, None, None, 60),
     ]:
         conn.execute(
             "INSERT INTO statcast_batter_percentile_ranks (player_id, player_name, year,"
