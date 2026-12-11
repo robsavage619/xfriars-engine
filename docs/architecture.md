@@ -20,7 +20,7 @@ src/padres_analytics/
                interest.py  surprisal minus search, in bits
   ingest/      MLB API, Baseball Savant, live GUMBO poller (8 files, 3,153 lines)
   render/      Playwright PNG renderer, templates, D3 bundle (8 files, 2,004 lines)
-  storage/     DuckDB schema v18, coverage preflight, connections (4 files, 998 lines)
+  storage/     DuckDB schema v22, coverage preflight, connections (4 files, 998 lines)
   review/      the referee, five adversarial lenses (6 files, 883 lines)
   study/       frozen decomposition dossiers (5 files, 935 lines)
   learn/       Beta-Bernoulli editorial priors (5 files, 726 lines)
@@ -29,13 +29,13 @@ src/padres_analytics/
   board.py     the Board: store and API where candidates and leads land
   live*.py     in-game path: GUMBO reads, moments, ask intents, pitcher card
 studio/        React 18 + TypeScript + Vite SPA (16 files, 1,615 lines)
-tests/         pytest suite (65 files, 11,804 lines, 665 tests)
+tests/         pytest suite (113 files, 19,352 lines, 1,151 tests)
 examples/      public metric registry and anchor bank; private/ overrides
 ```
 
 ## Detectors
 
-22 detectors register at import time through `detect/base.py`. Each wraps
+38 detectors register at import time through `detect/base.py`. Each wraps
 deterministic SQL, validates provenance, and emits a `StatCandidate`. The
 `scan` entry is the generic engine, driven by the TOML metric registry rather
 than by per-stat Python.
@@ -64,6 +64,22 @@ than by per-stat Python.
 | `dollar_per_war` | crossjoin | San Diego payroll efficiency against MLB |
 | `trade_war_balance` | crossjoin | net WAR returned by trades, per GM era |
 | `deadline_history` | trades | July deadline acquisition activity by year |
+| `hypothesis` | detector | the queue of model-proposed hypotheses, run through the scan engine's gates |
+| `age_ghost` | ghosts | a current Padre's franchise bWAR through his age, against the Padres before him |
+| `batting_order_second` | batting_order | starts in the second batting slot before and after a cutoff |
+| `rotation_starts` | rotation_starts | starts, innings per start and rest, before and after a cutoff |
+| `left_field_platoon` | left_field | the shape of the left-field platoon from stored lineups |
+| `one_run_history` | drought | this season's one-run record against every complete Padres season since 1990 |
+| `percentile_outcome_gap` | percentile_gap | hard-hit-rate percentile against home-run-rate rank, where they disagree |
+| `weak_contact_hits` | weak_contact | a Padre whose hits on weak contact stand out against similar workloads |
+| `fastball_velo_change` | pitching_change | a pitcher's last three outings against his earlier fastball velocity |
+| `pitch_mix_change` | pitching_change | the pitch whose usage moved most over a pitcher's last three outings |
+| `new_pitch` | pitching_change | a pitch type absent from earlier outings that shows up in the last three |
+| `nl_west_history` | standings | the Padres' NL West rank on every game date |
+| `season_review` | offseason | the finished season: record, rank among the 30 clubs, best year since |
+| `dodgers_gap` | offseason | how far behind Los Angeles the Padres finished |
+| `offseason_acquisitions` | offseason | additions since November 1 against the club's recent winters |
+| `franchise_history` | offseason | the finished season against every full Padres season in the standings window |
 
 `pad detect list` shows candidates on the board, not this roster.
 
@@ -114,7 +130,7 @@ Twelve false candidates already on the board were marked rejected. Covered by
 ```
 pad ingest      MLB Stats API, Baseball Savant, Retrosheet -> padres.db
 pad coverage    audit span, granularity, freshness, player coverage
-pad detect run  22 detectors -> stat_candidates
+pad detect run  38 detectors -> stat_candidates
 pad scan run    TOML registry -> lenses -> FDR -> alpha budget -> top-K
 pad scout       broad ranked leads, explicitly not stories
 pad study run   decompose one finding into a frozen dossier

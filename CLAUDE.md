@@ -34,9 +34,9 @@ Every new or changed visual is reviewed by the `dataviz-designer` agent (`.claud
 
 ## Stack & commands
 
-- Python 3.12, DuckDB (schema v19), Typer CLI, Playwright render, React 18 + Vite studio.
+- Python 3.12, DuckDB (schema v22), Typer CLI, Playwright render, React 18 + Vite studio.
 - CLI: `uv run pad <verb>`: `init`, `ingest`, `detect run|list`, `scan`, `scout`, `story`, `queue`, `render`, `draft`, `review`, `learn`, `study`, `hypothesize`, `post`, spatial cards (`spray|hotcold|rolling|swingtake|batspeed`), `live now|watch|ask|card`.
-- Tests: `uv run pytest tests/` (665 tests).
+- Tests: `uv run pytest tests/` (1,151 tests).
 - Studio: `cd studio && npm run dev`.
 
 ## Where to read first

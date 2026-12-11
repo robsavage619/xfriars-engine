@@ -89,3 +89,39 @@ def test_card_alt_goes_through_the_digit_audit() -> None:
     _gate_alt(_FakeStory(), "Chase rate 32.0% before, 30.7% after.")  # type: ignore[arg-type]
     with pytest.raises(ExportError, match="digit audit"):
         _gate_alt(_FakeStory(), "Chase rate fell to 28.1% after.")  # type: ignore[arg-type]
+
+
+def _card_story() -> object:
+    from datetime import date
+    from types import SimpleNamespace
+
+    ns = SimpleNamespace
+
+    def rate(swings: int, outside: int) -> SimpleNamespace:
+        return ns(swings=swings, outside=outside, rate=round(100 * swings / outside, 1))
+
+    return ns(
+        season=2026,
+        metric="chase rate",
+        headline=ns(startLabel="June 24"),
+        through=date(2026, 9, 27),
+        title="Padres hitters chased about as often after June 24",
+        totals=ns(before=rate(1911, 5972), after=rate(2000, 6513)),
+        league=ns(before=ns(rate=30.0), after=ns(rate=30.7)),
+        weekly=ns(firstHalf=[30.0, 31.0, 32.0], secondHalf=[29.0, 30.5, 31.5]),
+        noise=ns(z=-1.55, verdict="same"),
+        gloss="Chase rate is how often a hitter swings at a pitch outside the zone.",
+        window=ns(source="Baseball Savant (Statcast)"),
+    )
+
+
+def test_card_labels_the_league_line_and_drops_the_equals_claim() -> None:
+    from padres_analytics.render.chase_card import audit, compose
+
+    story = _card_story()
+    svg = compose(story)  # type: ignore[arg-type]
+    assert audit(story, svg) == []  # type: ignore[arg-type]
+    assert "league 30.7%" in svg and "Padres 30.7%" in svg
+    assert "= league" not in svg
+    assert "Two-proportion test, z \N{MINUS SIGN}1.55" in svg
+    assert "32.0 · 28.8" not in svg

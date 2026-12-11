@@ -79,7 +79,7 @@ def _strip(cy: float, values: list[float], *, hollow: bool, rate: float, league:
     out = [
         f'<line x1="{_AX0}" y1="{cy}" x2="{_AX1}" y2="{cy}" stroke="rgba(28,23,20,.25)" '
         f'stroke-width="2"/>',
-        f'<line x1="{_x(league):.1f}" y1="{cy - 44}" x2="{_x(league):.1f}" y2="{cy + 44}" '
+        f'<line x1="{_x(league):.1f}" y1="{cy - 54}" x2="{_x(league):.1f}" y2="{cy + 54}" '
         f'stroke="{INK}" stroke-width="2" stroke-dasharray="5 5" opacity="0.6"/>',
         f'<line x1="{_x(rate):.1f}" y1="{cy - 46}" x2="{_x(rate):.1f}" y2="{cy + 46}" '
         f'stroke="{INK}" stroke-width="4"/>',
@@ -108,10 +108,6 @@ def _z_text(story: ChaseStory) -> str:
     return f"z {story.noise.z:.2f}".replace("-", "\N{MINUS SIGN}")
 
 
-def _weeks(values: list[float]) -> str:
-    return " · ".join(f"{v:.1f}" for v in values)
-
-
 def compose(story: ChaseStory) -> str:
     """Compose the 1200x630 card SVG from an exported chase story."""
     first, second = story.weekly.firstHalf, story.weekly.secondHalf
@@ -120,7 +116,7 @@ def compose(story: ChaseStory) -> str:
     through = f"{_MONTHS[story.through.month]} {story.through.day}"
     tb, ta, lg = story.totals.before, story.totals.after, story.league
     zed = _z_text(story)
-    c1, c2 = 228, 366
+    c1, c2 = 228, 392
 
     p: list[str] = [
         f'<rect width="{W}" height="{H}" fill="{PAPER}"/>',
@@ -145,40 +141,31 @@ def compose(story: ChaseStory) -> str:
             f'letter-spacing="1.6" fill="{BROWN}">{_esc(label)}</text>'
         )
         p.append(_strip(cy, vals, hollow=hollow, rate=tot.rate, league=lg_rate))
-        if f"{tot.rate:.1f}" == f"{lg_rate:.1f}":
-            p.append(
-                f'<text x="{_x(tot.rate) + 8:.1f}" y="{cy + 62}" font-size="13" '
-                f'font-weight="700" fill="{INK}">'
-                f"Padres {tot.rate:.1f}% = league {lg_rate:.1f}%</text>"
-            )
-        else:
-            p.append(
-                f'<text x="{_x(tot.rate) + 8:.1f}" y="{cy + 62}" font-size="13" '
-                f'font-weight="700" fill="{INK}">Padres {tot.rate:.1f}%</text>'
-                f'<text x="{_x(lg_rate) - 8:.1f}" y="{cy + 62}" text-anchor="end" '
-                f'font-size="13" fill="{INK}" opacity="0.75">league {lg_rate:.1f}%</text>'
-            )
-    axis_y = c2 + 78
+        p.append(
+            f'<text x="{_x(tot.rate) + 8:.1f}" y="{cy + 66}" font-size="13" '
+            f'font-weight="700" fill="{INK}">Padres {tot.rate:.1f}%</text>'
+            f'<text x="{_x(lg_rate) - 8:.1f}" y="{cy + 66}" text-anchor="end" '
+            f'font-size="13" fill="{INK}" opacity="0.75">league {lg_rate:.1f}%</text>'
+        )
+    axis_y = c2 + 92
     p.append(f'<line x1="{_AX0}" y1="{axis_y}" x2="{_AX1}" y2="{axis_y}" stroke="{INK}"/>')
     for v in range(int(_LO), int(_HI) + 1, 2):
         p.append(
             f'<line x1="{_x(v):.1f}" y1="{axis_y}" x2="{_x(v):.1f}" y2="{axis_y + 6}" '
             f'stroke="{INK}"/><text x="{_x(v):.1f}" y="{axis_y + 22}" text-anchor="middle" '
-            f'font-size="14" fill="{INK}">{v}</text>'
+            f'font-size="14" fill="{INK}">{v}{"%" if v == _HI else ""}</text>'
         )
     p.append(
-        f'<text x="{_ML}" y="{axis_y + 42}" font-size="13" fill="{TEXT_MUTED}">'
+        f'<text x="{_ML}" y="{axis_y + 44}" font-size="15" fill="{INK}" opacity="0.8">'
         f"Each dot is one week: the percent of pitches outside the zone swung at.</text>"
     )
-    rows = ((axis_y + 64, "BEFORE", first), (axis_y + 84, f"{start.upper()} ON", second))
-    for y, tag, vals in rows:
-        p.append(
-            f'<text x="{_ML}" y="{y}" font-size="13" fill="{INK}" opacity="0.8">'
-            f'<tspan font-weight="700" letter-spacing="1">{tag}</tspan>  {_weeks(vals)}</text>'
-        )
+    ax = _AX1 - 22
     p.append(
-        f'<text x="{_AX1 - 6}" y="{c1 - 48}" text-anchor="end" font-family="Rock Salt" '
-        f'font-size="16" fill="{_PEN}">the weeks overlap</text>'
+        f'<path d="M{ax} {c1 + 4} V{c2 - 4} M{ax - 6} {c1 + 12} L{ax} {c1 + 4} L{ax + 6} {c1 + 12} '
+        f'M{ax - 6} {c2 - 12} L{ax} {c2 - 4} L{ax + 6} {c2 - 12}" fill="none" stroke="{_PEN}" '
+        f'stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>'
+        f'<text x="{ax - 14}" y="{(c1 + c2) / 2 + 8:.1f}" text-anchor="end" '
+        f'font-family="Rock Salt" font-size="21" fill="{_PEN}">the weeks overlap</text>'
     )
 
     rx = 770
@@ -194,10 +181,16 @@ def compose(story: ChaseStory) -> str:
         f'<text x="{rx}" y="208" font-family="Big Shoulders Display" font-weight="800" '
         f'font-size="42" fill="{INK}">{verdict}</text>'
     )
-    for y, tot, tag in ((300, tb, f"BEFORE {start.upper()}"), (410, ta, f"{start.upper()} ON")):
+    for y, tot, tag, hollow in (
+        (300, tb, f"BEFORE {start.upper()}", False),
+        (410, ta, f"{start.upper()} ON", True),
+    ):
+        fill = PAPER if hollow else BROWN
         p.append(
-            f'<text x="{rx}" y="{y - 62}" font-size="14" font-weight="700" letter-spacing="1.6" '
-            f'fill="{BROWN}">{tag}</text>'
+            f'<circle cx="{rx + 8}" cy="{y - 67}" r="7" fill="{fill}" stroke="{BROWN}" '
+            f'stroke-width="2.5"/>'
+            f'<text x="{rx + 24}" y="{y - 62}" font-size="14" font-weight="700" '
+            f'letter-spacing="1.6" fill="{BROWN}">{tag}</text>'
         )
         p.append(_numeral(rx, y, f"{tot.rate:.1f}%", 68))
         p.append(
@@ -207,14 +200,15 @@ def compose(story: ChaseStory) -> str:
     p.append(
         f'<text x="{rx}" y="476" font-size="17" font-weight="600" fill="{BROWN}">'
         f"{_esc(support)}</text>"
+        f'<text x="{rx}" y="500" font-size="15" fill="{INK}" opacity="0.8">'
+        f"Two-proportion test, {zed}</text>"
     )
     p.append(
         f'<text x="{_ML}" y="562" font-size="16" fill="{INK}" opacity="0.8">'
         f"{_esc(story.gloss)}</text>"
         f'<line x1="{_ML}" y1="580" x2="{W - _ML}" y2="580" stroke="rgba(28,23,20,.18)"/>'
         f'<text x="{_ML}" y="606" font-size="13" letter-spacing="0.8" fill="{TEXT_MUTED}">'
-        f"SOURCE: {_esc(story.window.source.upper())} · THROUGH {_esc(through.upper())}"
-        f" · {zed}</text>"
+        f"SOURCE: {_esc(story.window.source.upper())} · THROUGH {_esc(through.upper())}</text>"
         f'<text x="{W - _ML}" y="606" text-anchor="end" font-size="14" fill="{TEXT_MUTED}">'
         f'<tspan fill="{BROWN}" font-weight="700">@xFriars</tspan>'
         " · SD BASEBALL INTELLIGENCE</text>"
@@ -230,8 +224,7 @@ def compose(story: ChaseStory) -> str:
 def audit(story: ChaseStory, svg: str) -> list[str]:
     """Return the numbers the card must show that are not drawn."""
     tb, ta, lg = story.totals.before, story.totals.after, story.league
-    needed = [_weeks(story.weekly.firstHalf), _weeks(story.weekly.secondHalf)]
-    needed += [
+    needed = [
         f"{tb.rate:.1f}%", f"{ta.rate:.1f}%", f"{tb.swings:,} of {tb.outside:,}",
         f"{ta.swings:,} of {ta.outside:,}", f"league {lg.before.rate:.1f}%",
         f"league {lg.after.rate:.1f}%", _z_text(story),

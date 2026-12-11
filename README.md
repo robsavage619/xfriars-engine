@@ -174,7 +174,7 @@ the cohort's own distribution fixed it. ([ADR-008](DECISIONS.md),
 
 | Check | What it does |
 |---|---|
-| **1,147 tests** (`uv run pytest tests/`) | 19,140 test lines against 45,891 source lines, roughly 1:2.4 |
+| **1,151 tests** (`uv run pytest tests/`) | 19,352 test lines against 46,033 source lines, roughly 1:2.4 |
 | **Digit audit** | Extracts every digit from the rendered PNG and reconciles it against `facts_json`. One mismatch aborts the draft. |
 | **Scope guard** | Blocks any caption that promotes a claim to a tier the source cannot support. |
 | **Coverage preflight** (`pad coverage`) | Audits season span, granularity, freshness, and player coverage before analysis runs. |
