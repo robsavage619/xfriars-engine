@@ -116,9 +116,9 @@ def build_spray(
     n = len(points)
     pull_rate = pull / n if n else 0.0
     hand = {"R": "vs RHP", "L": "vs LHP"}.get(vs_hand or "", "vs all pitchers")
-    note = "Shift-era (post-2023); spray shows tendency, not outcomes"
+    note = "Dashed line splits the field in half; gold is his pull side"
     if n < _SPRAY_FLOOR:
-        note = f"Small sample ({n} BBE) — illustrative, not predictive · {note}"
+        note = f"Small sample ({n} batted balls), illustrative, not predictive · {note}"
 
     name = _display_name(name_raw, str(player_id))
     return SpatialDataset(
@@ -138,7 +138,7 @@ def build_spray(
         player_id=player_id,
         hero={
             "value": f"{pull_rate:.0%}",
-            "label": "Pull rate",
+            "label": "Hit to his pull half",
             "context": f"{'left' if stand == 'R' else 'right'} field",
             "side": "left" if stand == "R" else "right",
         },
@@ -361,7 +361,7 @@ def _zone_hero(
     if best is None or best.value is None:
         return {"value": _rate(overall), "label": "xwOBA / Contact", "context": baseline}
     low = min((p for p in points if p.value is not None), key=lambda p: p.value or 0.0)
-    first = f"{best.label} BBE"
+    first = f"{best.label} balls in play"
     if low is not best and low.value is not None:
         name = _zone_name(int(low.x), int(low.y), stand)
         first += f" · coldest {_rate(low.value)} {name}"
@@ -437,9 +437,11 @@ def build_hot_cold(
     n = len(overall)
     overall_xwoba = sum(overall) / n
     note = (
-        "Color: smoothed, pulled toward league avg · Numbers: raw zone averages, "
-        f"blank under {_CELL_FLOOR} BBE"
+        "xwOBA: expected value of a batted ball, from exit speed and angle · "
+        "the grid counts pitches in the zone only"
     )
+    if any(p.value is None for p in points):
+        note += f" · blank cells have under {_CELL_FLOOR} batted balls"
     if n < 150:
         note = f"Small sample ({n} BBE) — illustrative · {note}"
 
@@ -991,7 +993,7 @@ def build_launch(
 
     note = "Barrel = Statcast classification · sweet spot 8-32° · hard-hit 95+ mph"
     if n < 40:
-        note = f"Small sample ({n} BBE) — illustrative, not predictive · {note}"
+        note = f"Small sample ({n} batted balls), illustrative, not predictive · {note}"
 
     name = _display_name(name_raw, str(player_id))
     return SpatialDataset(

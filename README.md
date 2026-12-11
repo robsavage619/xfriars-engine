@@ -21,6 +21,14 @@
 
 <p align="center"><sub>A card the engine rendered, and a null result published as one. Padres hitters chased 32.0% of out-of-zone pitches before June 24 and 30.7% after. The z of &minus;1.55 is a two-proportion test; the usual cutoff for a real difference is about 2, so the card calls the gap chance. The dashed line is the league rate, for context. Every digit on the card was reconciled against the SQL payload before the file was written.</sub></p>
 
+<p align="center">
+  <img src="cards/spray_machado.png" alt="Manny Machado 2026 batted-ball spray chart: 56% hit to his pull half, the left-field side, shaded gold" width="45%"/>
+  &nbsp;
+  <img src="cards/hotcold_machado.png" alt="Manny Machado 2026 hot and cold zones by expected wOBA on contact: .514 middle-in against an MLB average of .370" width="45%"/>
+</p>
+
+<p align="center"><sub>Two more from the same renderer. Machado hit 56% of his 2026 batted balls to his pull half of the field, and his home runs lean to that side and center. Against an MLB average of .370, his expected wOBA on contact runs .514 middle-in and .262 up and away.</sub></p>
+
 <p align="center"><i>Not affiliated with the San Diego Padres or Major League Baseball.</i></p>
 
 ---

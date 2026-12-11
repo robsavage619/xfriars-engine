@@ -42,17 +42,19 @@ html, body { width: 540px; height: 675px; overflow: hidden; background: {{ paper
 .hero-line { margin-top: 0; display: flex; align-items: center; justify-content: center; gap: 12px; padding: 0 30px; flex-shrink: 0; }
 .hero-value { font-family: "Big Shoulders Display", sans-serif; font-weight: 900; font-size: 50px; line-height: 0.9; color: {{ ink }}; font-variant-numeric: tabular-nums; }
 .hero-label { font-weight: 600; font-size: 13px; color: {{ ink_soft }}; letter-spacing: 0.2em; text-transform: uppercase; }
-.hero-context { white-space: pre-line; font-size: 12px; color: {{ text_muted }}; letter-spacing: 0.04em; }
+.hero-context { white-space: pre-line; font-size: 13px; color: {{ ink_soft }}; letter-spacing: 0.04em; }
 
 .key { display: flex; justify-content: center; align-items: center; gap: 8px; padding: 8px 30px 0; flex-shrink: 0; }
-.key span { font-size: 10px; color: {{ text_muted }}; letter-spacing: 0.08em; text-transform: uppercase; }
-.ramp { width: 150px; height: 9px; background: linear-gradient(90deg, {{ slate }}, {{ paper }} 47%, {{ hr_fill }}); }
+.key span { font-size: 12px; color: {{ ink_soft }}; letter-spacing: 0.08em; text-transform: uppercase; }
+.ramp::after { content: "MLB .370"; position: absolute; top: 15px; left: 47%; transform: translateX(-50%); font-size: 12px; color: {{ ink_soft }}; letter-spacing: 0.04em; white-space: nowrap; }
+.key { padding-bottom: 14px; }
+.ramp { position: relative; width: 150px; height: 9px; background: linear-gradient(90deg, {{ slate }}, {{ paper }} 47%, {{ hr_fill }}); }
 .circle-target { position: absolute; }
 
 .harness { display: flex; justify-content: center; flex-wrap: wrap; gap: 8px 14px; padding: 8px 30px 4px; flex-shrink: 0; }
-.chip { font-size: 11px; color: {{ ink_soft }}; letter-spacing: 0.08em; text-transform: uppercase; font-variant-numeric: tabular-nums; }
+.chip { font-size: 13px; color: {{ ink_soft }}; letter-spacing: 0.08em; text-transform: uppercase; font-variant-numeric: tabular-nums; }
 .chip b { color: {{ ink }}; font-weight: 700; }
-.note { padding: 0 30px; text-align: center; font-size: 10px; color: {{ text_muted }}; letter-spacing: 0.02em; flex-shrink: 0; }
+.note { padding: 0 30px; text-align: center; font-size: 12px; color: {{ ink_soft }}; letter-spacing: 0.02em; flex-shrink: 0; }
 
 .footer { display: flex; justify-content: space-between; align-items: center; padding: 12px 30px 18px; border-top: 1px solid {{ hairline }}; flex-shrink: 0; margin-top: 8px; gap: 14px; }
 .source { font-size: 10px; color: {{ text_muted }}; letter-spacing: 0.1em; text-transform: uppercase; flex: 1 1 auto; min-width: 0; }
@@ -87,15 +89,14 @@ html, body { width: 540px; height: 675px; overflow: hidden; background: {{ paper
   {% endif %}
 
   <div class="key">
-    <span>Cold .290</span>
+    <span>.290 or lower: cold</span>
     <span class="ramp"></span>
-    <span>.460 Hot</span>
+    <span>hot: .460 or higher</span>
   </div>
 
   <div class="harness">
     <span class="chip"><b>{{ n }}</b> balls in play</span>
     <span class="chip">{{ coverage }}</span>
-    <span class="chip">{{ pov }}</span>
   </div>
   {% if note %}<div class="note">{{ note }}</div>{% endif %}
 
@@ -119,9 +120,7 @@ html, body { width: 540px; height: 675px; overflow: hidden; background: {{ paper
   const [z0, z1] = S.z, pxPerFt = H / (z1 - z0), half = W / 2 / pxPerFt;
   const zx = [-0.83, 0.83], zz = [1.5, 3.5], cw = 1.66 / 3, ch = 2 / 3;
   const cell = c => [zx[0] + (c.x + 0.5) * cw, zz[1] - (c.y + 0.5) * ch];
-  const grid = S.values.map(v => v == null ? NaN : v);
   const plate = [[-0.71, 1.36], [0.71, 1.36], [0.71, 1.29], [0, 1.19], [-0.71, 1.29], [-0.71, 1.36]];
-  const raster = { width: S.cols, height: S.rows, x1: S.x[0], x2: S.x[1], y1: z0, y2: z1 };
   const filled = CELLS.filter(c => c.value != null), thin = CELLS.filter(c => c.value == null);
   const text = { x: c => cell(c)[0], y: c => cell(c)[1], fill: INK, stroke: PAPER, strokeWidth: 4, fontFamily: "Space Grotesk" };
 
@@ -131,16 +130,19 @@ html, body { width: 540px; height: 675px; overflow: hidden; background: {{ paper
     opacity: { type: "identity" },
     color: { type: "linear", domain: [0.290, S.league, 0.460], range: [SLATE, PAPER, HOT], clamp: true },
     marks: [
-      Plot.raster(grid, { ...raster, fill: d => d, fillOpacity: (d, i) => S.alpha[i], imageRendering: "auto" }),
-      Plot.dot(S.balls, { x: d => d[0], y: d => d[1], r: 1.6, fill: INK, fillOpacity: 0.28, clip: true }),
+      Plot.rect(filled, { x1: c => cell(c)[0] - cw / 2, x2: c => cell(c)[0] + cw / 2, y1: c => cell(c)[1] - ch / 2, y2: c => cell(c)[1] + ch / 2, fill: c => c.value }),
       Plot.line(plate, { stroke: INK, strokeOpacity: 0.45, strokeWidth: 1.5 }),
       Plot.rect([0], { x1: zx[0], x2: zx[1], y1: zz[0], y2: zz[1], stroke: INK, strokeWidth: 1.8 }),
       Plot.ruleX([zx[0] + cw, zx[0] + 2 * cw], { y1: zz[0], y2: zz[1], stroke: INK, strokeOpacity: 0.3 }),
       Plot.ruleY([zz[0] + ch, zz[0] + 2 * ch], { x1: zx[0], x2: zx[1], stroke: INK, strokeOpacity: 0.3 }),
       Plot.text(filled, { ...text, text: c => c.value.toFixed(3).replace(/^0/, ""), fontSize: 19, fontWeight: 700 }),
       Plot.text(thin, { ...text, text: c => "n=" + c.label, fontSize: 11, fillOpacity: 0.6 }),
-      S.stand ? Plot.text([S.stand === "R" ? "INSIDE" : "AWAY"], { x: -1.2, y: 2.5, rotate: -90, fill: "{{ text_muted }}", stroke: PAPER, strokeWidth: 4, fontSize: 10 }) : null,
-      S.stand ? Plot.text([S.stand === "R" ? "AWAY" : "INSIDE"], { x: 1.2, y: 2.5, rotate: 90, fill: "{{ text_muted }}", stroke: PAPER, strokeWidth: 4, fontSize: 10 }) : null,
+      S.stand ? Plot.text([S.stand === "R" ? "INSIDE" : "AWAY"], { x: zx[0] + cw / 2, y: zz[1] + 0.2, fill: INK, stroke: PAPER, strokeWidth: 4, fontSize: 12, fontWeight: 700 }) : null,
+      S.stand ? Plot.text([S.stand === "R" ? "AWAY" : "INSIDE"], { x: zx[1] - cw / 2, y: zz[1] + 0.2, fill: INK, stroke: PAPER, strokeWidth: 4, fontSize: 12, fontWeight: 700 }) : null,
+      Plot.text(filled, { x: c => cell(c)[0] + cw / 2 - 0.04, y: c => cell(c)[1] - ch / 2 + 0.07, text: c => "n " + c.label, textAnchor: "end", fill: INK, fontSize: 10, fontFamily: "Space Grotesk", fontWeight: 600 }),
+      S.circle ? Plot.text(["vs MLB " + S.league.toFixed(3).replace(/^0/, "")], { x: zx[0] - 0.12, y: cell({ x: S.circle[0], y: S.circle[1] })[1] + 0.42, textAnchor: "end", fill: "#7A5206", stroke: PAPER, strokeWidth: 4, fontFamily: "Pen", fontSize: 19, fontWeight: 700 }) : null,
+      S.circle ? Plot.link([0], { x1: zx[0] - 0.1, y1: cell({ x: S.circle[0], y: S.circle[1] })[1] + 0.3, x2: cell({ x: S.circle[0], y: S.circle[1] })[0] - 0.2, y2: cell({ x: S.circle[0], y: S.circle[1] })[1] + 0.1, stroke: "#7A5206", strokeWidth: 2.2, markerEnd: "arrow" }) : null,
+      Plot.text([S.stand === "R" ? "righty · catcher's view" : S.stand === "L" ? "lefty · catcher's view" : "catcher's view"], { x: 0, y: zz[1] + 0.42, fill: INK, stroke: PAPER, strokeWidth: 4, fontSize: 11, fontWeight: 600 }),
     ],
   }));
 

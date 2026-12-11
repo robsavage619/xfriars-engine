@@ -540,7 +540,7 @@ def test_hot_cold_leads_with_the_standout_zone(padres_db: duckdb.DuckDBPyConnect
     assert ds.hero["value"] == ".600"
     inside = "in" if ds.surface["stand"] == "R" else "away"
     assert ds.hero["label"] == f"middle-{inside} xwOBA on contact"
-    assert ds.hero["context"].startswith("6 BBE · coldest .200 down-")
+    assert ds.hero["context"].startswith("6 balls in play · coldest .200 down-")
 
 
 def test_card_is_dated_by_the_last_stored_game_not_the_clock(
@@ -554,3 +554,28 @@ def test_card_is_dated_by_the_last_stored_game_not_the_clock(
     assert stamped is not None and given is not None
     assert stamped.as_of == date(2024, 5, 1)
     assert given.as_of == date(2024, 6, 1)
+
+
+def test_spray_note_defines_pull_and_makes_no_outcome_disclaimer(
+    padres_db: duckdb.DuckDBPyConnection,
+) -> None:
+    """The card says what pull means, not that spray 'shows tendency, not outcomes'."""
+    for i in range(3):
+        _insert(padres_db, ab=i + 1)
+    ds = build_spray(padres_db, 1, 2024)
+    assert ds is not None and ds.note is not None
+    assert "pull side" in ds.note
+    assert "outcomes" not in ds.note
+
+
+def test_hot_cold_note_glosses_xwoba_and_drops_the_smoothing_claim(
+    padres_db: duckdb.DuckDBPyConnection,
+) -> None:
+    """Cells are flat raw averages now, so the note must not describe smoothed color."""
+    for i in range(6):
+        _insert(padres_db, ab=i + 1, plate_x=0.0, plate_z=2.5, xwoba=0.500)
+    ds = build_hot_cold(padres_db, 1, 2024)
+    assert ds is not None and ds.note is not None
+    assert "expected value of a batted ball" in ds.note
+    assert "smoothed" not in ds.note
+    assert "in the zone only" in ds.note

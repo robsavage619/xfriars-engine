@@ -40,7 +40,7 @@ html, body { width: 540px; height: 675px; overflow: hidden; background: {{ paper
 .hero { position: absolute; left: 30px; top: 122px; z-index: 1; display: flex; align-items: flex-start; gap: 12px; }
 .hero .num { font-family: "Big Shoulders Display", sans-serif; font-weight: 800; font-size: 92px; line-height: 0.85; color: {{ ink }}; }
 .hero .lab { padding-top: 10px; font-size: 12px; font-weight: 600; letter-spacing: 0.18em; text-transform: uppercase; color: {{ brown_dim }}; }
-.hero .ctx { font-family: "Pen", cursive; font-size: 12px; color: {{ text_muted }}; letter-spacing: 0; text-transform: none; font-weight: 600; }
+.hero .ctx { font-family: "Pen", cursive; font-size: 22px; color: #7A5206; letter-spacing: 0; text-transform: none; font-weight: 600; }
 .kicker {
   font-weight: 600; font-size: 12px; color: {{ brown_dim }};
   letter-spacing: 0.26em; text-transform: uppercase; margin-bottom: 6px;
@@ -65,7 +65,7 @@ html, body { width: 540px; height: 675px; overflow: hidden; background: {{ paper
 .legend {
   display: flex; justify-content: center; gap: 18px; padding: 2px 30px 0; flex-shrink: 0;
 }
-.legend span { font-size: 11px; color: {{ text_muted }}; letter-spacing: 0.06em; text-transform: uppercase; display: flex; align-items: center; gap: 6px; }
+.legend span { font-size: 13px; color: {{ ink_soft }}; letter-spacing: 0.06em; text-transform: uppercase; display: flex; align-items: center; gap: 6px; }
 .dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
 
 /* Rigor harness — required denominators, printed on the card face */
@@ -74,11 +74,11 @@ html, body { width: 540px; height: 675px; overflow: hidden; background: {{ paper
   padding: 12px 30px 4px; flex-shrink: 0;
 }
 .chip {
-  font-size: 11px; color: {{ ink_soft }}; letter-spacing: 0.08em; text-transform: uppercase;
+  font-size: 13px; color: {{ ink_soft }}; letter-spacing: 0.08em; text-transform: uppercase;
   font-variant-numeric: tabular-nums;
 }
 .chip b { color: {{ ink }}; font-weight: 700; }
-.note { padding: 2px 30px 0; text-align: center; font-size: 11px; color: {{ text_muted }}; letter-spacing: 0.02em; flex-shrink: 0; }
+.note { padding: 2px 30px 0; text-align: center; font-size: 13px; color: {{ ink_soft }}; letter-spacing: 0.02em; flex-shrink: 0; }
 
 .footer {
   display: flex; justify-content: space-between; align-items: center;
@@ -114,7 +114,7 @@ html, body { width: 540px; height: 675px; overflow: hidden; background: {{ paper
   </div>
 
   <div class="harness">
-    <span class="chip"><b>{{ n }}</b> BBE</span>
+    <span class="chip"><b>{{ n }}</b> batted balls</span>
     <span class="chip">{{ coverage }}</span>
     <span class="chip">{{ handedness }}</span>
     <span class="chip">{{ park }}</span>
@@ -155,9 +155,7 @@ html, body { width: 540px; height: 675px; overflow: hidden; background: {{ paper
     width: W, height: H, margin: 0,
     x: { domain: [-W / 2 / k, W / 2 / k], axis: null }, y: { domain: [-72 / k, (H - 72) / k], axis: null },
     r: { type: "identity" },
-    marks: [
-      Plot.density(PTS, { x: "x", y: "y", bandwidth: 20, thresholds: 7, fill: BROWN, fillOpacity: 0.055, stroke: BROWN, strokeOpacity: 0.18 }),
-    ],
+    marks: [],
   }));
 
   // Hand-drawn layer over Plot's soft density. px/py reproduce Plot's scales exactly, so each
@@ -166,35 +164,45 @@ html, body { width: 540px; height: 675px; overflow: hidden; background: {{ paper
   const px = x => W / 2 + x * k, py = y => H - y * k - 72;
   const pen = { roughness: 0.8, bowing: 1, preserveVertices: true };
   const put = n => svg.appendChild(n);
-  // Pencil-shaded fair territory, then the foul lines and fence drawn over it.
-  const fair = [[px(0), py(0)], [px(-R * D), py(R * D)], ...arc.map(([x, y]) => [px(x), py(y)]), [px(R * D), py(R * D)]];
-  put(rc.polygon(fair, { ...pen, seed: 21, stroke: "none", fill: "rgba(120,98,66,0.42)", fillStyle: "hachure",
-    hachureAngle: -48, hachureGap: 10, fillWeight: 0.8, roughness: 0.7 }));
+  // The pull half of the field is tinted gold; the dashed line is straightaway center.
+  const NS = "http://www.w3.org/2000/svg";
+  {% if hero %}
+  const pullLeft = {{ hero.side | tojson }} === "left";
+  const half = arc.filter(([x]) => (pullLeft ? x <= 0 : x >= 0));
+  const wedge = document.createElementNS(NS, "path");
+  wedge.setAttribute("d", "M" + [[px(0), py(0)], ...half.map(([x, y]) => [px(x), py(y)])].map(q => q.join(",")).join("L") + "Z");
+  wedge.setAttribute("fill", "rgba(201,154,46,0.2)");
+  put(wedge);
+  put(rc.line(px(0), py(0), px(0), py(R), { roughness: 0.6, stroke: BROWN, strokeWidth: 1, strokeLineDash: [5, 6], seed: 7 }));
+  {% endif %}
   put(rc.linearPath([[px(-R * D), py(R * D)], [px(0), py(0)], [px(R * D), py(R * D)]], { ...pen, stroke: BROWN, strokeWidth: 1.5, seed: 4 }));
   put(rc.linearPath(arc.map(([x, y]) => [px(x), py(y)]), { ...pen, bowing: 0.6, stroke: BROWN, strokeWidth: 2, seed: 9 }));
   // Infield: 90 ft diamond and the mound, scribbled lighter than the fence.
   const B = 90 * D;
   put(rc.polygon([[px(0), py(0)], [px(B), py(B)], [px(0), py(2 * B)], [px(-B), py(B)]],
-    { ...pen, seed: 31, stroke: BROWN, strokeWidth: 1.2, fill: "rgba(120,98,66,0.4)", fillStyle: "hachure", hachureAngle: 48, hachureGap: 6, fillWeight: 0.7 }));
-  put(rc.circle(px(0), py(60.5), 9, { ...pen, seed: 41, stroke: BROWN, strokeWidth: 1.1, fill: PAPER, fillStyle: "solid" }));
-  [["LF", -R * D - 62, R * D - 14], ["CF", 0, R + 22], ["RF", R * D + 44, R * D - 14]].forEach(([t, x, y]) => {
+    { ...pen, seed: 31, stroke: BROWN, strokeWidth: 1.2 }));
+  const mound = document.createElementNS(NS, "circle");
+  mound.setAttribute("cx", px(0)); mound.setAttribute("cy", py(60.5)); mound.setAttribute("r", 4);
+  mound.setAttribute("fill", PAPER); mound.setAttribute("stroke", BROWN); mound.setAttribute("stroke-width", 1.4);
+  put(mound);
+  [["LF", -R * D - 105, R * D - 14], ["CF", 26, R - 30], ["RF", R * D + 60, R * D - 14]].forEach(([t, x, y]) => {
     svg.appendChild(Object.assign(document.createElementNS("http://www.w3.org/2000/svg", "text"), { textContent: t }));
     const n = svg.lastChild;
     n.setAttribute("x", px(x)); n.setAttribute("y", py(y)); n.setAttribute("text-anchor", "middle");
-    n.setAttribute("font-family", "Pen"); n.setAttribute("font-size", 12); n.setAttribute("font-weight", 700);
-    n.setAttribute("fill", BROWN); n.setAttribute("opacity", 0.75);
+    n.setAttribute("font-family", "Pen"); n.setAttribute("font-size", 15); n.setAttribute("font-weight", 700);
+    n.setAttribute("fill", "{{ ink }}");
   });
   {% if hero %}
   // Pen arrow from the headline number toward the pull side of the field.
   const left = {{ hero.side | tojson }} === "left";
-  const sx = left ? 44 : 300, sy = left ? -2 : -20, ax = left ? 36 : W - 36, ay = 92;
-  put(rc.curve([[sx, sy], [(sx + ax) / 2 + (left ? -10 : 10), (sy + ay) / 2], [ax, ay]], { roughness: 1, stroke: BROWN, strokeWidth: 1.8, seed: 51 }));
+  const sx = left ? 44 : 300, sy = left ? -2 : -20, ax = px(left ? -150 : 150), ay = py(200);
+  put(rc.curve([[sx, sy], [(sx + ax) / 2 + (left ? -34 : 34), (sy + ay) / 2 + 24], [ax, ay]], { roughness: 1, stroke: BROWN, strokeWidth: 1.8, seed: 51 }));
   put(rc.linearPath([[ax - 9, ay - 14], [ax, ay], [ax + 9, ay - 14]], { roughness: 0.6, stroke: BROWN, strokeWidth: 1.8, seed: 52 }));
   {% endif %}
   pts.forEach((d, i) => {
     const r = hr(d) ? 5.5 : (d.kind === "out" ? 2.8 : 3.6), col = FILLS[d.kind] || FILLS.out;
     const dot = put(rc.circle(px(d.x), py(d.y), r * 2, { roughness: 0.5, maxRandomnessOffset: 0.4, seed: 100 + i,
-      stroke: col, strokeWidth: hr(d) ? 1.5 : 1.1, fill: col, fillStyle: hr(d) ? "hachure" : "solid",
+      stroke: d.kind === "xbh" || d.kind === "double" || d.kind === "triple" ? BROWN : col, strokeWidth: hr(d) ? 1.5 : 1.1, fill: col, fillStyle: hr(d) ? "hachure" : "solid",
       hachureGap: 2.2, fillWeight: 1.1, hachureAngle: -45 }));
     if (!hr(d)) dot.setAttribute("opacity", 0.7);
     dot.dataset.expect = px(d.x) + "," + py(d.y);
