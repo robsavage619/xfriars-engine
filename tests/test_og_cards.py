@@ -39,10 +39,26 @@ def _case() -> BounceCase:
                 {"label": "b", "before": _COUNT, "after": _COUNT},
                 {"label": "c", "before": _COUNT, "after": _COUNT},
             ],
-            "months": [{"label": "May", "swings": 10, "rate": 0.3}],
+            "months": [{"label": "May", "swings": 10, "rate": 0.3, "near_prior": False}],
             "fallers": {"hitters": 5, "rose": 3, "did_not_rise": 2, "back": 1,
                         "rose_but_short": 2, "mean_change": 0.01},
-            "gap_cohort": {"hitters": 4, "mean_woba_change": 0.01},
+            "gap_cohort": {"hitters": 4, "mean_woba_change": 0.01, "mean_xwoba_change": -0.005},
+            "peak_year": 2024,
+            "line": {"pa": 600, "hr": 20, "avg": 0.207, "obp": 0.266, "slg": 0.361, "ops": 0.627},
+            "contact": [{"year": 2026, "ba": 0.207, "est_ba": 0.237}],
+            "profiles": [{"year": 2026, "so_rate": 0.27, "sb": 21, "sprint": None,
+                          "sprint_pct": None, "squared_up_pct": None, "whiff_pct": None,
+                          "ev": None, "brl_percent": None}],
+            "contact_rank": {"value": 0.383, "median": 0.369, "hitters": 175, "min_balls": 300},
+            "popups": {"balls": 396, "share": 0.104, "league_share": 0.067, "stand": "L"},
+            "whiff_drop": {"min_drop": 15, "hitters": 124, "improved": 83,
+                           "median_change": 7.0, "median_improved": 13.0},
+            "club": {"club_hitters": 8, "club_change": 0.0068, "other_hitters": 118,
+                     "other_change": -0.0001, "spread": 0.028},
+            "park": {"old_factor": 1.034, "new_factor": 0.912, "home_xwoba": 0.387,
+                     "road_xwoba": 0.377},
+            "zone_top": {"before": 3.47, "after": 3.21},
+            "tracked_before": 129,
         }
     )  # fmt: skip
 
@@ -68,6 +84,7 @@ def _ledger(matched: int = 1) -> Ledger:
                 "peers_with_more_hits": 1,
                 "peers_with_more_weak_balls": 2,
                 "peer_band_percent": 15,
+                "peer_names": ["Al Top", "B", "C", "D", "E", "F"],
                 "peer_weak_hits": [26, 12, 12, 9, 9, 5],
                 "peer_weak_balls": [30, 20, 20, 15, 15, 9],
             },
@@ -85,12 +102,32 @@ def test_case_card_draws_only_numbers_the_record_holds() -> None:
     assert og_card.drawn_text_audit(tampered, case_card.facts_of(rec)) == [".999"]
 
 
-def test_ledger_card_wording_follows_the_peer_count() -> None:
-    for matched, phrase in ((0, "None of 6"), (1, "Only one of 6"), (3, "Only 3 of 6")):
-        rec = _ledger(matched)
-        svg = ledger_card.compose(rec)
-        assert phrase in svg
-        assert og_card.drawn_text_audit(svg, ledger_card.facts_of(rec)) == []
+def test_ledger_card_wording_follows_the_page() -> None:
+    rec = _ledger(1)
+    peers = rec.peers
+    assert peers is not None
+    for more, who in ((0, None), (1, "Al Top"), (3, None)):
+        peers = peers.model_copy(
+            update={"peers_with_more_hits": more, "peer_names": ["Al Top"] * 6}
+        )
+        svg = ledger_card.compose(rec.model_copy(update={"peers": peers}))
+        want = {
+            0: "Of 6 similar hitters, none had more.",
+            1: "Of 6 similar hitters, only Al Top had more.",
+            3: "Of 6 similar hitters, 3 had more.",
+        }[more]
+        assert want in svg
+        assert (who is None) == ("is higher" not in svg)
+
+
+def test_ledger_card_draws_only_numbers_the_record_holds() -> None:
+    rec = _ledger()
+    svg = ledger_card.compose(rec)
+    assert og_card.drawn_text_audit(svg, ledger_card.facts_of(rec)) == []
+    tampered = svg.replace(">25 HITS ON", ">99 HITS ON", 1)
+    assert og_card.drawn_text_audit(tampered, ledger_card.facts_of(rec)) == [
+        "99 HITS ON WEAKLY HIT BALLS."
+    ]
 
 
 def test_export_card_gates_then_writes_the_record_with_its_card(tmp_path: Path) -> None:
