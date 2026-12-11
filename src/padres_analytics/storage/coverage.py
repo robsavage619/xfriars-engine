@@ -71,6 +71,7 @@ FRANCHISE_WAR_BY_AGE = "franchise-war-by-age"  # Padres-only bWAR through an age
 ONE_RUN_HISTORY = "one-run-history"  # one-run records from club game logs, 1990 on
 PITCHING_LUCK = "pitching-luck"  # ERA vs FIP, season aggregate
 NEGRO_LEAGUE_HISTORY = "negro-league-history"  # MLB's official 1920-1948 Negro League record
+LEAGUE_TRANSACTIONS = "league-transactions"  # every club's moves, 2010-2025
 
 # What each story lens (detect.angles) must have before its claim can be made.
 LENS_NEEDS: dict[str, tuple[str, ...]] = {
@@ -99,13 +100,16 @@ class DomainSpec:
     Args:
         domain: Human-readable domain name.
         table: Backing table in padres.db.
-        granularity: One of ``season-agg`` | ``game`` | ``batted-ball`` | ``pitch``.
+        granularity: One of ``season-agg`` | ``game`` | ``batted-ball`` | ``pitch``
+            | ``event``.
         needs_current: A useful domain must include the current season.
         needs_baseline: Change/trend claims need a prior season at this granularity.
         min_players: Below this many distinct players the domain is PARTIAL.
         supports: Capabilities this domain underpins when its status is OK.
         window: First and last season a closed historical record must hold in
             full; any season missing from it makes the domain PARTIAL.
+        min_teams: Every season must hold at least this many distinct
+            team_id values, else the domain is PARTIAL.
     """
 
     domain: str
@@ -116,6 +120,7 @@ class DomainSpec:
     min_players: int
     supports: tuple[str, ...]
     window: tuple[int, int] | None = None
+    min_teams: int = 0
 
 
 # The contract. Order is roughly aggregate → granular.
@@ -256,6 +261,21 @@ CONTRACT: tuple[DomainSpec, ...] = (
         supports=(NEGRO_LEAGUE_HISTORY,),
         window=(1920, 1948),
     ),
+    DomainSpec(
+        # A closed backfill of every club's moves, keyed on (transaction, team)
+        # so a trade appears under both clubs. A season-team pull that failed
+        # leaves a season short of 30 clubs, which the per-season team check
+        # catches; the season count alone would not.
+        "Transactions (all clubs)",
+        "mlb_transactions_league",
+        "event",
+        needs_current=False,
+        needs_baseline=False,
+        min_players=0,
+        supports=(LEAGUE_TRANSACTIONS,),
+        window=(2010, 2025),
+        min_teams=30,
+    ),
 )
 
 # Capabilities that additionally require a prior-season baseline to be honest.
@@ -364,7 +384,18 @@ def _inspect(
         )
 
     rows = _count(conn, f"SELECT COUNT(*) FROM {spec.table}")
-    season_col = "season" if "season" in cols else ("year" if "year" in cols else None)
+    season_col = next(
+        (
+            expr
+            for col, expr in (
+                ("season", "season"),
+                ("year", "year"),
+                ("transaction_date", "year(transaction_date)"),
+            )
+            if col in cols
+        ),
+        None,
+    )
     seasons: tuple[int, ...] = ()
     if season_col:
         seasons = tuple(
@@ -388,6 +419,17 @@ def _inspect(
     n_players = _count(conn, f"SELECT COUNT(DISTINCT {id_col}) FROM {spec.table}") if id_col else 0
 
     status, reason = _classify(spec, current, rows, seasons, n_players)
+    if status == "OK" and spec.min_teams and season_col:
+        short = conn.execute(
+            f"SELECT {season_col} AS s, COUNT(DISTINCT team_id) FROM {spec.table} "
+            f"GROUP BY 1 HAVING COUNT(DISTINCT team_id) < ? ORDER BY 1",
+            [spec.min_teams],
+        ).fetchall()
+        if short:
+            status = "PARTIAL"
+            reason = f"fewer than {spec.min_teams} teams in " + ", ".join(
+                f"{s} ({n})" for s, n in short
+            )
     as_of = _as_of(conn, spec.table, cols)
     if status != "EMPTY" and spec.needs_current and as_of and expected - as_of > STALE_AFTER:
         status, reason = "STALE", f"data through {as_of}, expected {expected}"

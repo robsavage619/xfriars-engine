@@ -10,6 +10,7 @@ import pytest
 from padres_analytics.storage.coverage import (
     APPROACH_TREND,
     CONTRACT,
+    LEAGUE_TRANSACTIONS,
     NEGRO_LEAGUE_HISTORY,
     SEASON_LUCK,
     SWING_PATH_CHANGE,
@@ -164,6 +165,44 @@ def test_negro_league_record_is_not_stale_in_a_later_year(
     _load_negro_leagues(padres_db, range(1920, 1949))
     ok, why = can_support(audit(padres_db, date(2030, 7, 1)), NEGRO_LEAGUE_HISTORY)
     assert ok, why
+
+
+def _load_league_transactions(conn: duckdb.DuckDBPyConnection, seasons: range) -> None:
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS mlb_transactions_league (transaction_id INTEGER, "
+        "team_id INTEGER, transaction_date DATE, type_code VARCHAR, type_desc VARCHAR, "
+        "description VARCHAR, player_ids INTEGER[], player_names VARCHAR[], "
+        "ingested_at TIMESTAMP DEFAULT now(), PRIMARY KEY (transaction_id, team_id))"
+    )
+    conn.executemany(
+        "INSERT INTO mlb_transactions_league (transaction_id, team_id, transaction_date) "
+        "VALUES (?, ?, ?)",
+        [
+            (season * 100 + team, 108 + team, date(season, 6, 1))
+            for season in seasons
+            for team in range(30)
+        ],
+    )
+
+
+def test_league_transactions_back_the_capability_only_when_every_club_season_is_in(
+    padres_db: duckdb.DuckDBPyConnection,
+) -> None:
+    _load_league_transactions(padres_db, range(2010, 2026))
+    ok, why = can_support(audit(padres_db, date(2030, 7, 1)), LEAGUE_TRANSACTIONS)
+    assert ok, why
+
+    padres_db.execute(
+        "DELETE FROM mlb_transactions_league WHERE team_id = 120 AND year(transaction_date) = 2017"
+    )
+    ok, why = can_support(audit(padres_db), LEAGUE_TRANSACTIONS)
+    assert not ok
+    assert "2017 (29)" in why
+
+    padres_db.execute("DELETE FROM mlb_transactions_league WHERE year(transaction_date) = 2012")
+    ok, why = can_support(audit(padres_db), LEAGUE_TRANSACTIONS)
+    assert not ok
+    assert "2012" in why
 
 
 def test_window_flags_seasons_outside_the_record() -> None:
