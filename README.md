@@ -51,18 +51,9 @@ The repo is the public skeleton. The tuned model, the weights and all the data s
 
 Every claim runs this route. Most do not finish it.
 
-```mermaid
-flowchart LR
-    A["Ingest<br/>MLB, Savant, Retrosheet"] --> B["Detect and scan<br/>38 detectors + TOML engine"]
-    B --> C["Statistical gates<br/>shrinkage, BH, alpha budget"]
-    C --> D["Interest<br/>bits of surprisal"]
-    D --> E["Scout and story<br/>leads become cards"]
-    E --> F["Render<br/>Playwright PNG"]
-    F --> G["Digit audit<br/>and scope guard"]
-    G --> H["Referee<br/>five lenses"]
-    H --> I["The Board<br/>human approves"]
-    I --> J["Post"]
-```
+<p align="center">
+  <img src="cards/gauntlet.png" alt="A claim running the bases through ten stages: ingest, detect and scan, statistical gates, interest score, study and story, render, digit audit and scope guard, referee, the Board, post. Four are gates. Three claims run it: the Judge-as-a-Padre claim is out at the subject check, the luck story is out at the control, and the chase null result scores." width="100%"/>
+</p>
 
 Three of those steps carry the weight.
 
@@ -94,6 +85,10 @@ Five adversarial lenses attack the reasoning, not the arithmetic. Any single BLO
 
 True and interesting are scored separately, because a finding can be one without the other. `detect/interest.py` measures a claim in bits and subtracts what the search itself explains. A top-10% mark is worth 3.3 bits. If 36 family-pairs were searched to find it, 5.2 bits belong to the search, so it ranks low.
 
+<p align="center">
+  <img src="cards/interest_ledger.png" alt="A ledger: 3.3 bits found for a top-10 percent mark against 5.2 bits that belong to the search of 36 family-pairs" width="100%"/>
+</p>
+
 ## The Studio
 
 The Studio never calls a model. It builds a prompt with the facts verbatim, the coverage windows and a JSON contract. A person runs that prompt and pastes the answer back. Pasted text is treated as data: `app/results.py` sorts it by shape and sends it down the one path that shape allows. A payload that says `"action": "approve_draft"` does nothing. ([ADR-014](DECISIONS.md))
@@ -123,12 +118,9 @@ Dozens of metrics, a full roster, a new run every morning of a 162-game season. 
 
 <br/>
 
-| Source | Reaches back to |
-|---|---|
-| bWAR (Baseball Reference) | 1871 |
-| Retrosheet transactions | 1880 to 2009 |
-| MLB Stats API | 2010 |
-| Statcast and Savant | 2015 |
+<p align="center">
+  <img src="cards/coverage.png" alt="Four sources on one year axis: bWAR from 1871, Retrosheet transactions from 1880 to 2009, the MLB Stats API from 2010, Statcast and Savant from 2015" width="100%"/>
+</p>
 
 A claim is only as old as the source under it. "First Padre ever" needs bWAR. Anything from Statcast is "since 2015", full stop. `storage/coverage.py` audits span, granularity, freshness and player coverage, and `can_support()` gates the work.
 
@@ -214,6 +206,10 @@ A 30-team season ingest lifted the cohort to 174 and the detector woke up, then 
 | **Self-grading** | `pad predictions` logs falsifiable luck calls, grades them, and keeps a public scorecard. |
 
 ## Where it got humbled
+
+<p align="center">
+  <img src="cards/luck_reversal.png" alt="Next-season wOBA change: the gap cohort rose +.024, its matched control +.022, so the real edge is +.002; a story needs more than +.010" width="100%"/>
+</p>
 
 <details>
 <summary><b>The engine's best luck story did not survive its own control</b></summary>
