@@ -38,7 +38,7 @@ Every page, caption or card that prints a number passes two checks before it is 
 
 ## Stack & commands
 
-- Python 3.12, DuckDB (schema v22), Typer CLI, Playwright render, React 18 + Vite studio.
+- Python 3.12, DuckDB (schema v23), Typer CLI, Playwright render, React 18 + Vite studio.
 - CLI: `uv run pad <verb>`: `init`, `ingest`, `detect run|list`, `scan`, `scout`, `story`, `queue`, `render`, `draft`, `review`, `learn`, `study`, `hypothesize`, `post`, spatial cards (`spray|hotcold|rolling|swingtake|batspeed`), `live now|watch|ask|card`.
 - Tests: `uv run pytest tests/` (1,151 tests).
 - Studio: `cd studio && npm run dev`.
