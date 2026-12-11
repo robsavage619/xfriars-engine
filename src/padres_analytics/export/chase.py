@@ -405,17 +405,17 @@ def build_story(conn: duckdb.DuckDBPyConnection, season: int) -> ChaseStory:
     title, weekly_title, highlight = {
         "less": (
             f"Padres hitters chased less after {label}",
-            f"Fewer swings at pitches outside the zone since {label}",
+            f"Hitters swung at a smaller share of pitches outside the zone since {label}",
             "chased less",
         ),
         "more": (
             f"Padres hitters chased more after {label}",
-            f"More swings at pitches outside the zone since {label}",
+            f"Hitters swung at a larger share of pitches outside the zone since {label}",
             "chased more",
         ),
         "same": (
             f"Padres hitters chased about as often after {label}",
-            f"About the same share of swings outside the zone since {label}",
+            f"Hitters swung at about the same share of pitches outside the zone since {label}",
             "about as often",
         ),
     }[verdict]

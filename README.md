@@ -247,6 +247,7 @@ Beyond that you build your own database: `uv run pad init` creates `padres.db`, 
 | [docs/data-model.md](docs/data-model.md) | Sources, coverage windows, schema, provenance |
 | [docs/METHODOLOGY.md](docs/METHODOLOGY.md) | The statistics in full |
 | [docs/GLOSSARY.md](docs/GLOSSARY.md) | Plain-language stat definitions |
+| [docs/ART_DIRECTION.md](docs/ART_DIRECTION.md) | Start here for new visual work, creative choices, eras and motion |
 | [docs/VISUAL_LIBRARY.md](docs/VISUAL_LIBRARY.md) | Card families and panel specs |
 | [docs/CAPTIONS.md](docs/CAPTIONS.md) | Caption structure and engagement |
 | [DECISIONS.md](DECISIONS.md) | 16 ADRs, the reasoning behind all of it |

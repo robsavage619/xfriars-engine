@@ -227,7 +227,7 @@ SHORT_GLOSS: dict[str, str] = {
     "xSLG": "expected power, from the quality of contact",
     "Barrel %": "share of balls hit at the ideal speed and angle",
     "Whiff %": "share of swings that miss",
-    "Chase %": "share of swings at pitches outside the zone",
+    "Chase %": "share of out-of-zone pitches swung at",
     "Hard Hit %": "share of balls hit very hard",
 }
 

@@ -17,6 +17,7 @@ this way. Everything below is the depth behind it.
 |---|---|
 | [METHODOLOGY.md](METHODOLOGY.md) | Statistical methods in full detail |
 | [GLOSSARY.md](GLOSSARY.md) | Plain-language stat definitions with league context |
+| [ART_DIRECTION.md](ART_DIRECTION.md) | Period art, motion, source checks and the archive export |
 | [VISUAL_LIBRARY.md](VISUAL_LIBRARY.md) | Card families and panel specifications |
 | [CAPTIONS.md](CAPTIONS.md) | Caption structure and engagement patterns |
 | [VOICE.md](../VOICE.md) | Short-card editorial voice and banned tells |

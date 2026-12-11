@@ -28,9 +28,14 @@ Engine behind @xFriars. Deterministic SQL-first stat detection, rendered as narr
 - **Statistical guards are load-bearing**: ECDF extremeness + empirical-Bayes shrinkage (small samples shrink toward population mean) + Benjamini-Hochberg FDR *within metric families* for one run + an alpha-investing wealth budget across the whole season's exploration (`detect/investing.py`, ADR-015). Naive "highest rate" rankings bypass all of it and produce noise.
 - **Coverage preflight**: `storage` exposes `can_support()` gates; check before promising a stat exists for a date range.
 
-## Visual review
+## Art direction and visual review
 
-Every new or changed visual is reviewed by the `dataviz-designer` agent (`.claude/agents/dataviz-designer.md`) on the rendered PNG before it is called done. Three calls: `CONCEPT` before a new visual is built (claim and data in, three forms and a pick out); `READBACK` with only the PNG path (a stranger's two-second takeaway); then `REVIEW` with the PNG, the intended claim and that readback. Rob's accept and reject calls go in `private/visual_taste_ledger.md`, which the agent reads first.
+For a new story, chart, card or page, start with [ART_DIRECTION](docs/ART_DIRECTION.md). It separates the house style from the choices each story earns. Use [VISUAL_REFERENCE](docs/VISUAL_REFERENCE.md) for chart selection and [VOICE](VOICE.md) for copy. The [spatial library](docs/VISUAL_LIBRARY.md) describes specific panels. Its examples are not the full design vocabulary. For web work, follow the sibling checkout’s `../xfriars/AGENTS.md` and compare the rendered page with the evidence.
+
+Keep the current social card defaults. Historical cards and web features can change type, palette, structure and motion to fit their subject and medium. Keep the homepage field and featured story together. These are Rob’s December 11, 2026 decisions.
+
+
+Every new or changed visual is reviewed by the `dataviz-designer` agent (`.claude/agents/dataviz-designer.md`) on the rendered PNG before it is called done. Three calls: `CONCEPT` before a new visual is built (claim and data in, three forms and a pick out); `READBACK` with only the PNG path (a stranger's two-second takeaway); then `REVIEW` with the PNG, the intended claim and that readback. Rob's accept and reject calls go in `private/visual_taste_ledger.md`, when available. Use the shared art guide on fresh checkouts. Keep READBACK blind. For moving work, review the actual interaction as well as the stills.
 
 ## Number validation
 
