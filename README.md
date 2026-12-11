@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="src/padres_analytics/render/templates/assets/xfriars_logo.png" alt="xFriars" height="60"/>
+  <img src="src/padres_analytics/render/templates/assets/xfriars_logo_two_ink.png" alt="xFriars" height="64"/>
 </p>
 
 <p align="center">
@@ -11,17 +11,15 @@
   <a href="https://www.python.org/"><img src="https://img.shields.io/badge/python-3.12-blue.svg" alt="python 3.12"/></a>
   <a href="https://duckdb.org/"><img src="https://img.shields.io/badge/store-DuckDB-fff100" alt="DuckDB"/></a>
   <a href="studio/"><img src="https://img.shields.io/badge/studio-React%2018-61dafb" alt="React 18"/></a>
-  <a href="src/padres_analytics/storage/schemas.py"><img src="https://img.shields.io/badge/schema-v18-informational" alt="schema v18"/></a>
+  <a href="src/padres_analytics/storage/schemas.py"><img src="https://img.shields.io/badge/schema-v22-informational" alt="schema v22"/></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-lightgrey" alt="MIT"/></a>
 </p>
 
 <p align="center">
-  <img src="cards/spray_tatis.png" alt="Fernando Tatis Jr. batted-ball spray card" width="46%"/>
-  &nbsp;
-  <img src="cards/hotcold_tatis.png" alt="Fernando Tatis Jr. hot and cold zones card" width="46%"/>
+  <img src="cards/chase_2026.png" alt="Padres chase rate before and after June 24: 32.0% against 30.7%, labeled no real difference" width="92%"/>
 </p>
 
-<p align="center"><sub>Two cards the engine rendered. Every digit on them was reconciled against the SQL payload before the file was written.</sub></p>
+<p align="center"><sub>A card the engine rendered, and a null result published as one. Padres hitters chased 32.0% of out-of-zone pitches before June 24 and 30.7% after. The z of &minus;1.55 is a two-proportion test; the usual cutoff for a real difference is about 2, so the card calls the gap chance. The dashed line is the league rate, for context. Every digit on the card was reconciled against the SQL payload before the file was written.</sub></p>
 
 <p align="center"><i>Not affiliated with the San Diego Padres or Major League Baseball.</i></p>
 
@@ -44,7 +42,7 @@ all data are private.
 ```
 ingest        MLB Stats API, Baseball Savant, Retrosheet  ->  padres.db (DuckDB)
    |
-detect/scan   21 SQL detectors + TOML-driven scan engine + hypothesis lane
+detect/scan   38 registered detectors + TOML-driven scan engine + hypothesis lane
    |          ECDF extremeness -> shrinkage -> BH within families -> alpha budget
    v
 interest      is it worth posting? bits of surprisal, minus the bits the search explains
@@ -176,12 +174,12 @@ the cohort's own distribution fixed it. ([ADR-008](DECISIONS.md),
 
 | Check | What it does |
 |---|---|
-| **676 tests** (`uv run pytest tests/`) | 12,025 test lines against 33,422 source lines, roughly 1:2.8 |
+| **1,147 tests** (`uv run pytest tests/`) | 19,140 test lines against 45,891 source lines, roughly 1:2.4 |
 | **Digit audit** | Extracts every digit from the rendered PNG and reconciles it against `facts_json`. One mismatch aborts the draft. |
 | **Scope guard** | Blocks any caption that promotes a claim to a tier the source cannot support. |
 | **Coverage preflight** (`pad coverage`) | Audits season span, granularity, freshness, and player coverage before analysis runs. |
 | **Referee** (`pad review`) | Five adversarial lenses over the argument, not the arithmetic. Any single BLOCK blocks. |
-| **Prompt contract** (`tests/test_prompts.py`) | 13 tests assert the facts, windows, voice rules, and JSON contract are present, so prompt drift breaks the build rather than a draft. |
+| **Prompt contract** (`tests/test_prompts.py`) | 18 tests assert the facts, windows, voice rules, and JSON contract are present, so prompt drift breaks the build rather than a draft. |
 | **Paste-back inertness** (`tests/test_results.py`) | Proves a payload carrying `"action": "approve_draft"` is inert; shape alone selects the path. |
 | **Self-grading predictions** (`pad predictions`) | Logs falsifiable luck calls, grades them at maturity, and keeps a public scorecard. |
 
