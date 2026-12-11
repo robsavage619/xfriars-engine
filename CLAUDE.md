@@ -32,6 +32,10 @@ Engine behind @xFriars. Deterministic SQL-first stat detection, rendered as narr
 
 Every new or changed visual is reviewed by the `dataviz-designer` agent (`.claude/agents/dataviz-designer.md`) on the rendered PNG before it is called done. Three calls: `CONCEPT` before a new visual is built (claim and data in, three forms and a pick out); `READBACK` with only the PNG path (a stranger's two-second takeaway); then `REVIEW` with the PNG, the intended claim and that readback. Rob's accept and reject calls go in `private/visual_taste_ledger.md`, which the agent reads first.
 
+## Number validation
+
+Every page, caption or card that prints a number passes two checks before it is called done. First `uv run python -m padres_analytics.audit.page_numbers <built page.html> <records...> --allow src/padres_analytics/audit/allow/<page>.json` exits 0: it flags any printed number no exported record holds, so a hand-typed or template-derived figure cannot slip through. Then the data nerd (agent brief in `docs/DATA_NERD.md`, installable as `.claude/agents/data-nerd.md`) recomputes the risky numbers with its own code and attacks the logic. The first check matches by value, so it cannot catch a right number used for the wrong thing; that is the agent's job.
+
 ## Stack & commands
 
 - Python 3.12, DuckDB (schema v22), Typer CLI, Playwright render, React 18 + Vite studio.

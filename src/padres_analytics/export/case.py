@@ -31,6 +31,7 @@ MIN_PA = 400
 FALL = 0.03
 BACK_WITHIN = 0.015
 GAP = 0.02
+MIN_NEXT_PA = 100
 MIN_BALLS = 300
 MIN_DROP = 15
 PADRES = 135
@@ -112,6 +113,8 @@ class GapCohort(_Strict):
     hitters: int
     mean_woba_change: float
     mean_xwoba_change: float
+    lenient_hitters: int
+    lenient_mean_woba_change: float
 
 
 class BaLine(_Strict):
@@ -216,6 +219,7 @@ class CaseRules(_Strict):
     back_within: float
     min_pa: int
     min_swings: int
+    min_next_pa: int
     min_four_seamers: int
     first_year: int
     short_year: int
@@ -262,6 +266,14 @@ class Bin(_Strict):
     n: int
 
 
+class Era(_Strict):
+    """The over-expected cohort restricted to one stretch of base years."""
+
+    hitters: int
+    fell: int
+    mean_change: float
+
+
 class OverCohort(_Strict):
     """Hitters whose wOBA sat as far over expected, and what the next season did."""
 
@@ -273,6 +285,12 @@ class OverCohort(_Strict):
     repeated: int
     bigger_gap: int
     bins: list[Bin]
+    lenient_hitters: int
+    lenient_mean_change: float
+    base_hitters: int
+    base_fell: int
+    early: Era
+    recent: Era
 
 
 class ContactWoba(_Strict):
@@ -290,6 +308,7 @@ class Rules(_Strict):
     gap: float
     min_pa: int
     min_swings: int
+    min_next_pa: int
     split_swings: int
     high_feet: int
     first_year: int
@@ -466,6 +485,7 @@ def _bounce_extras(
             back_within=BACK_WITHIN,
             min_pa=MIN_PA,
             min_swings=MIN_SWINGS,
+            min_next_pa=MIN_NEXT_PA,
             min_four_seamers=MIN_FOUR_SEAMERS,
             first_year=2015,
             short_year=2020,
@@ -572,6 +592,7 @@ def export_case(
     ).fetchone()
     if not month_rows or f is None or g is None or not f[0] or not g[0]:
         raise ExportError(f"{player_id}: a cohort or his {season} four-seam months are empty")
+    gl = _lenient(conn, "a.est_woba - a.woba", "b.woba - a.woba")
     last, _, first = str(lines[0][0]).partition(", ")
     four = _change(conn, player_id, season, "pitch_type = 'FF'", f"COUNT(*) >= {MIN_FOUR_SEAMERS}")
     extra = _bounce_extras(conn, player_id, season, lines)
@@ -612,12 +633,71 @@ def export_case(
             rose_but_short=f[4],
             mean_change=f[5],
         ),
-        gap_cohort=GapCohort(hitters=g[0], mean_woba_change=g[1], mean_xwoba_change=g[2]),
+        gap_cohort=GapCohort(
+            hitters=g[0],
+            mean_woba_change=g[1],
+            mean_xwoba_change=g[2],
+            lenient_hitters=gl[0],
+            lenient_mean_woba_change=gl[1],
+        ),
         **extra,
     )
     out_dir.mkdir(parents=True, exist_ok=True)
     (out_dir / f"case-{player_id}.json").write_text(rec.model_dump_json(indent=1), encoding="utf-8")
     return rec
+
+
+def _lenient(conn: duckdb.DuckDBPyConnection, gap_sql: str, change_sql: str) -> tuple[int, float]:
+    """Cohort size and mean wOBA change when the next year needs only ``MIN_NEXT_PA`` PA."""
+    row = conn.execute(
+        "WITH a AS (SELECT player_id, year, woba, est_woba FROM statcast_batting_expected"
+        " WHERE pa >= ?), b AS (SELECT player_id, year, woba FROM statcast_batting_expected"
+        " WHERE pa >= ?)"
+        f" SELECT COUNT(*), ROUND(AVG({change_sql}), 4) FROM a JOIN b"
+        " ON a.player_id = b.player_id AND b.year = a.year + 1"
+        f" WHERE a.year NOT IN (2019, 2020) AND ROUND({gap_sql}, 3) >= ?",
+        [MIN_PA, MIN_NEXT_PA, GAP],
+    ).fetchone()
+    if row is None or not row[0]:
+        raise ExportError("the lenient cohort is empty")
+    return row[0], row[1]
+
+
+def _over_extras(conn: duckdb.DuckDBPyConnection) -> dict[str, Any]:
+    """Survivor, base-rate and era figures for the over-expected cohort."""
+    n, mean = _lenient(conn, "a.woba - a.est_woba", "b.woba - a.woba")
+    base = conn.execute(
+        "WITH e AS (SELECT player_id, year, woba FROM statcast_batting_expected WHERE pa >= ?)"
+        " SELECT COUNT(*), SUM((ROUND(b.woba - a.woba, 3) < 0)::INT) FROM e a JOIN e b"
+        " ON a.player_id = b.player_id AND b.year = a.year + 1"
+        " WHERE a.year NOT IN (2019, 2020)",
+        [MIN_PA],
+    ).fetchone()
+    if base is None or not base[0]:
+        raise ExportError("no base-rate pairs")
+    eras = []
+    for cond in ("a.year <= 2018", "a.year >= 2021"):
+        r = conn.execute(
+            "WITH e AS (SELECT player_id, year, woba, est_woba FROM statcast_batting_expected"
+            " WHERE pa >= ?) SELECT COUNT(*),"
+            " COALESCE(SUM((ROUND(b.woba - a.woba, 3) < 0)::INT), 0),"
+            " COALESCE(ROUND(AVG(b.woba - a.woba), 4), 0.0) FROM e a JOIN e b"
+            " ON a.player_id = b.player_id AND b.year = a.year + 1"
+            f" WHERE {cond} AND a.year NOT IN (2019, 2020)"
+            " AND ROUND(a.woba - a.est_woba, 3) >= ?",
+            [MIN_PA, GAP],
+        ).fetchone()
+        if r is None:
+            raise ExportError(f"no over-expected pairs for {cond}")
+        eras.append(Era(hitters=r[0], fell=r[1], mean_change=r[2]))
+    return {
+        "lenient_hitters": n,
+        "lenient_mean_change": mean,
+        "base_hitters": base[0],
+        "base_fell": base[1],
+        "early": eras[0],
+        "recent": eras[1],
+    }
 
 
 def export_real_case(
@@ -700,6 +780,7 @@ def export_real_case(
             gap=GAP,
             min_pa=MIN_PA,
             min_swings=MIN_SWINGS,
+            min_next_pa=MIN_NEXT_PA,
             split_swings=SPLIT_SWINGS,
             high_feet=3,
             first_year=2015,
@@ -725,6 +806,7 @@ def export_real_case(
             repeated=c[5],
             bigger_gap=c[6],
             bins=[Bin(lo=round(k * 0.02, 2), n=n) for k, n in bins],
+            **_over_extras(conn),
         ),
     )
     out_dir.mkdir(parents=True, exist_ok=True)

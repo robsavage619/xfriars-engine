@@ -242,6 +242,7 @@ def test_real_case_counts_the_over_expected_cohort(
     assert rec.seasons[-1].under == -0.05 and rec.contact[-1].est_ba == 0.24
     assert (rec.line.hr, rec.line.avg, rec.line.slg) == (21, 0.295, 0.502)
     assert (rec.rules.gap, rec.rules.min_pa, rec.rules.split_swings) == (0.02, 400, 25)
+    assert rec.rules.min_next_pa == 100
     cw = rec.contact_woba
     assert (cw.before, cw.after, cw.league, cw.league_hitters) == (0.3, 0.4, 0.3, 2)
     assert rec.high_whiff.cohort == 1 and rec.fastball_whiff.after == 0.2
@@ -282,8 +283,14 @@ def test_a_hitter_exactly_on_a_threshold_counts_at_display_precision(
     _row(padres_db, 20, 2023, 0.30, 0.30)
     for year, x in [(2022, 0.282), (2024, 0.252), (2025, 0.26)]:
         _row(padres_db, 21, year, 0.30, x)
+    padres_db.execute(
+        "INSERT INTO statcast_batting_expected (player_id, player_name, year, pa, woba, est_woba,"
+        " ba, est_ba) VALUES (22, 'Bat, Al', 2022, 500, 0.30, 0.33, 0.25, 0.24),"
+        " (22, 'Bat, Al', 2023, 150, 0.30, 0.30, 0.25, 0.24)"
+    )
     rec = export_case(padres_db, 7, 2026, tmp_path)
     assert rec.gap_cohort.hitters == 3
+    assert rec.gap_cohort.lenient_hitters == 4
     assert (rec.fallers.hitters, rec.fallers.rose) == (2, 2)
 
 
@@ -306,3 +313,34 @@ def test_real_case_counts_hitters_exactly_on_each_cutoff(
         _bat(padres_db, pid, 2023, *b)
     o = export_real_case(padres_db, 7, 2026, tmp_path).over
     assert (o.hitters, o.fell, o.fell_by_gap, o.repeated, o.bigger_gap) == (3, 3, 3, 2, 0)
+
+
+def test_over_cohort_reports_survivors_base_rate_and_eras(
+    padres_db: duckdb.DuckDBPyConnection, tmp_path: Path
+) -> None:
+    _pitches(padres_db, 7, 2025, 30)
+    _pitches(padres_db, 7, 2026, 60)
+    _balls(padres_db, 7, 2025, 0.30)
+    _balls(padres_db, 7, 2026, 0.40)
+    _totals(padres_db)
+    _bat(padres_db, 7, 2025, 0.30, 0.30)
+    _bat(padres_db, 7, 2026, 0.37, 0.32)
+    for pid, y, a, b in [
+        (1, 2022, (0.36, 0.32), (0.305, 0.32)),
+        (2, 2022, (0.34, 0.31), (0.35, 0.31)),
+        (3, 2022, (0.33, 0.32), (0.20, 0.32)),
+        (5, 2016, (0.35, 0.31), (0.28, 0.31)),
+    ]:
+        _bat(padres_db, pid, y, *a)
+        _bat(padres_db, pid, y + 1, *b)
+    padres_db.execute(
+        "INSERT INTO statcast_batting_expected (player_id, player_name, year, pa, woba, est_woba,"
+        " ba, est_ba) VALUES (4, 'Bat, Al', 2022, 500, 0.34, 0.31, 0.25, 0.24),"
+        " (4, 'Bat, Al', 2023, 150, 0.255, 0.31, 0.25, 0.24)"
+    )
+    o = export_real_case(padres_db, 7, 2026, tmp_path).over
+    assert o.hitters == 3
+    assert (o.lenient_hitters, o.lenient_mean_change) == (4, -0.05)
+    assert (o.base_hitters, o.base_fell) == (5, 3)
+    assert (o.early.hitters, o.early.fell, o.early.mean_change) == (1, 1, -0.07)
+    assert (o.recent.hitters, o.recent.fell, o.recent.mean_change) == (2, 1, -0.0225)
