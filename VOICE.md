@@ -1,6 +1,6 @@
 # @xFriars Voice
 
-One source for every voice rule. Shared rules come first, then the tweet section, then the long-form section. Prompts, audits and docs read from here. The conflicts this merge settled, and why, are in [docs/VOICE_CONFLICTS.md](docs/VOICE_CONFLICTS.md).
+One source for every voice rule. Shared rules come first, then the tweet section, then the long-form section, then the site section. Prompts, audits and docs read from here. The conflicts this merge settled, and why, are in [docs/VOICE_CONFLICTS.md](docs/VOICE_CONFLICTS.md).
 
 ## Shared rules
 
@@ -83,3 +83,71 @@ Learned from reading FanGraphs, MLB.com, ESPN, The Ringer, Defector, SI and the 
 - **One emoji at most,** and only if it earns it.
 - **Land the takeaway.** End on what it means, not a recap. No "in conclusion."
 - **Check it on the page.** Run `pad article render <slug>` and read it again in the column. Length and rhythm read differently there than in the editor.
+
+## Site
+
+The words on xfriars: the home page, card kickers and headlines, story deks and intros, section headers, captions under charts. Long-form rules above still hold inside a story's body. This section is about the copy around it, which a reader meets first and reads fastest.
+
+**Register.** A Padres fan who knows the numbers cold, talking to another fan. The same friend from the long-form register, with less time. Not an academic paper, not a newspaper editorial, and not a methods appendix. The reader should be able to tell a real person wrote it and that this person watches the games.
+
+### Why the old copy tires people
+
+Read on 2026-12-10 across the home page, the three home prototypes and the two story concepts. Each line below is our own copy.
+
+- **The caveat leads.** "What we can say, and where it stops." "Every find says which years it can see." The reader gets the fine print before the story.
+- **The machinery talks.** "From the engine", "exported record", "PENDING EXPORT", "each one checked before it goes up." That is about us. The reader came for baseball.
+- **The headline is a stack of decimals.** "Duran's expected wOBA fell from its 2024 peak of .340 to .301. His .274 is still under that." Three numbers and an acronym before anyone knows why Duran matters.
+- **Telegraph fragments.** "Most miles in MLB: 51,702." "Counts the Seoul return (6,074); without it, third. 93-69." A spec sheet, with a record left dangling.
+- **One sentence shape, over and over.** Subject, verb, number, period. "The Dodgers were next at 49,143. The median team covered 33,220." Fine once. By the third paragraph it is a drone.
+- **Nouns nobody says at the park.** "a find", "lockout signature", "No signal found", "a lean to watch."
+- **The news hides inside a negative.** "No version of the test finds a cost." The story is that an old belief about cross-country flights doesn't hold up. Say that.
+- **Glossary-entry glosses.** "wOBA rates every plate appearance by what it is worth, on an on-base-percentage scale." Correct, and it reads like a textbook.
+
+What already worked, so keep doing it: "We went looking for what a long flight costs in the next game" (plain and curious), and the Duran case's closer telling fans to skip the batting average in spring and watch how often he swings through fastballs.
+
+### What the beat writers do
+
+Learned from four Athletic pieces on the Padres, read 2026-12-10 through Rob's subscription: Keith Law's Duran trade analysis, Dennis Lin's piece on the new owners' $400M week, Lin's end-of-season press conference takeaways, and Lin and Katie Woo's Mason Miller extension story. These are patterns, never phrasing. No article text is stored here.
+
+- **The verdict comes first, the number second, as proof.** Law's headline tells you the Padres bought low on Duran. Only then does he give the percentile drop that shows it. The number backs up a sentence the reader already understands.
+- **A scene before the stakes.** Lin opens his owners piece on Preller pacing with a phone to his ear, then a four-word paragraph: "Then, he was gone." (Dennis Lin.) Only after the scene come the dollars.
+- **Jargon gets a parenthesis, not a lecture.** Law glosses "1st percentile" in one aside about how many players ranked above him, then moves on. The gloss tells you how to read the number. It doesn't define the stat.
+- **Plain verbs for what a player does.** Law lists Duran's problems as things you can see: swinging more, chasing more, missing more, getting under high fastballs. No metric names in that sentence at all.
+- **Opinion with a person's fingerprints.** Law writes "to me" and makes jokes with a straight face: "his approach is 6 feet underground at this point" (Keith Law). The wit is in the image, never in adjectives.
+- **A worked example for anything mechanical.** The Miller story explains the contract's start bonuses by walking through one season of starts and what it adds. One example beats a paragraph of rules.
+- **Doubt said once, in plain words.** "What exactly they mean remains unclear." "Seems rather optimistic." One hedge where the doubt is, no stacked qualifiers anywhere else.
+- **History as context, not trivia.** Lin measures the new owners against Seidler and against the last lockout winter. The past explains what is happening now.
+- **Endings point forward.** A name to watch, a question still open, a team "dreaming as big as ever." Never a recap.
+- **"We" and "you" are rare.** The writers barely appear except as "I" in an opinion. The reader is never addressed. Warmth comes from caring about the people involved.
+
+### Rules for site copy
+
+1. **Headline: the plain verdict, in words.** At most one number, and only if it is the news (51,702 miles). Acronyms stay out of headlines.
+2. **Dek or first line: why a fan should care.** Name the person, the belief, or the wound it touches (TASTE.md). Then the number, with its comparison, by the second sentence.
+3. **Limits go where the reader needs them.** The coverage window and the method sit in the kicker, the source line or the "what this can't tell you" section. Never in the headline, never as the first sentence. The scope guard still applies to every word.
+4. **Talk about baseball, not the pipeline.** Cut "engine", "export", "record", "find", "signal", "desk" from reader-facing copy. The method page can describe the machine. Everywhere else, describe the game.
+5. **Gloss by telling the reader what to look at.** "What his contact should have earned" beats a definition. One clause, then a concrete play or player.
+6. **Say what something is, not what it isn't.** When a test finds nothing, lead with the belief it tested and what turned out to be true. "The old line about cross-country flights doesn't hold up" over "No version of the test finds a cost."
+7. **Mix sentence lengths.** After two short sentences, write a long one that carries a comparison or a reason. A one-line paragraph is allowed when it carries a new fact.
+8. **Full sentences.** No colon fragments ("Most miles in MLB: 51,702."), no numbers left without a verb.
+9. **San Diego in the room.** Name Seoul, Petco, the Dodgers, Seidler, the wound. A sentence that would read the same about any team needs a reason to stay.
+10. **"We" for the site, "you" sparingly.** "We" when the site did something ("we checked"). "You" only for something the reader really has done or heard ("you've heard the line"). Never fish ("You buying it?").
+11. **One light note per piece, when the stakes are low.** The wit lives in a picture, a plain image, never in "incredible."
+12. **End on what to watch.**
+
+### Do and don't, from our own copy
+
+| Don't (as written) | Do |
+|---|---|
+| What we can say, and where it stops. | The Padres questions fans keep arguing about, answered with the numbers. |
+| Stories built from the numbers, each one checked before it goes up. | One fan, a lot of data, and the questions San Diego keeps asking. Every number gets checked before it goes up. |
+| Most miles in MLB: 51,702. | No team logged more miles in 2024 than the Padres, at 51,702. |
+| No version of the test finds a cost. | The old line about long flights costing a game doesn't hold up. If the cost is real, it's too small to see. |
+| wOBA rates every plate appearance by what it is worth, on an on-base-percentage scale. | wOBA is on-base percentage that gives a double more credit than a walk. |
+| Padres hitters chased about as often after June 24 | After June 24 the Padres chased about as often as they had before, and so did the rest of the league. |
+
+Every number on the right is the same number the left side printed. A rewrite never adds or changes one.
+
+### Check
+
+Read the headline and dek aloud to someone who follows the Padres but not FanGraphs. If they ask "so what?" or "what's that?", rewrite. Then run the humanizer, then the page-numbers audit and the digit audit, in that order.
