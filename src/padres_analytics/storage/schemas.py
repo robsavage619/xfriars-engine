@@ -645,7 +645,8 @@ DDL_STATEMENTS: tuple[str, ...] = (
     # the file, keyed by line number because the file repeats a few identical
     # (transaction, player, type, teams) lines. Dates stay as Retrosheet writes
     # them, "yyyymmdd" with "00" for an unknown month or day. player is a
-    # Retrosheet id, or a name for a player Retrosheet has no id for.
+    # Retrosheet id, a name for a player Retrosheet has no id for, or NULL where
+    # no player goes with the move (a player to be named, say).
     """
     CREATE TABLE IF NOT EXISTS retrosheet_transactions (
         line_no           INTEGER PRIMARY KEY,
@@ -656,7 +657,7 @@ DDL_STATEMENTS: tuple[str, ...] = (
         secondary_date    VARCHAR,
         secondary_approx  VARCHAR,
         transaction_id    INTEGER NOT NULL,
-        player            VARCHAR NOT NULL,
+        player            VARCHAR,
         type              VARCHAR,
         from_team         VARCHAR,
         from_league       VARCHAR,
