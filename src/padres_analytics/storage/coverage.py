@@ -70,6 +70,7 @@ STANDINGS_RACE = "standings-race"  # division gap and wild-card position from te
 FRANCHISE_WAR_BY_AGE = "franchise-war-by-age"  # Padres-only bWAR through an age, club history
 ONE_RUN_HISTORY = "one-run-history"  # one-run records from club game logs, 1990 on
 PITCHING_LUCK = "pitching-luck"  # ERA vs FIP, season aggregate
+NEGRO_LEAGUE_HISTORY = "negro-league-history"  # MLB's official 1920-1948 Negro League record
 
 # What each story lens (detect.angles) must have before its claim can be made.
 LENS_NEEDS: dict[str, tuple[str, ...]] = {
@@ -103,6 +104,8 @@ class DomainSpec:
         needs_baseline: Change/trend claims need a prior season at this granularity.
         min_players: Below this many distinct players the domain is PARTIAL.
         supports: Capabilities this domain underpins when its status is OK.
+        window: First and last season a closed historical record must hold in
+            full; any season missing from it makes the domain PARTIAL.
     """
 
     domain: str
@@ -112,6 +115,7 @@ class DomainSpec:
     needs_baseline: bool
     min_players: int
     supports: tuple[str, ...]
+    window: tuple[int, int] | None = None
 
 
 # The contract. Order is roughly aggregate → granular.
@@ -238,6 +242,19 @@ CONTRACT: tuple[DomainSpec, ...] = (
         needs_baseline=False,
         min_players=20,
         supports=(APPROACH_TREND,),
+    ),
+    DomainSpec(
+        # A closed record: MLB recognizes 1920-1948 and nothing outside it, so the
+        # gate is completeness across the window, not freshness. 2,373 players
+        # in the full load; a load that drops a league or a season falls short.
+        "Negro Leagues (MLB official)",
+        "negro_league_season_stats",
+        "season-agg",
+        needs_current=False,
+        needs_baseline=False,
+        min_players=2000,
+        supports=(NEGRO_LEAGUE_HISTORY,),
+        window=(1920, 1948),
     ),
 )
 
@@ -411,6 +428,13 @@ def _classify(
         return "EMPTY", "no rows"
     if spec.needs_current and seasons and current not in seasons:
         return "STALE", f"newest season {seasons[-1]}, current is {current}"
+    if spec.window:
+        first, last = spec.window
+        gaps = sorted(set(range(first, last + 1)) - set(seasons))
+        if gaps:
+            return "PARTIAL", f"missing {len(gaps)} of {first}-{last}: {gaps}"
+        if seasons[0] < first or seasons[-1] > last:
+            return "PARTIAL", f"holds {seasons[0]}-{seasons[-1]}, outside the {first}-{last} record"
     if n_players and n_players < spec.min_players:
         return "PARTIAL", f"{n_players} players (< {spec.min_players} expected)"
     if spec.needs_baseline and len(seasons) < 2:

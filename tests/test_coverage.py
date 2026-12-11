@@ -10,6 +10,7 @@ import pytest
 from padres_analytics.storage.coverage import (
     APPROACH_TREND,
     CONTRACT,
+    NEGRO_LEAGUE_HISTORY,
     SEASON_LUCK,
     SWING_PATH_CHANGE,
     CoverageReport,
@@ -125,3 +126,48 @@ def test_a_season_that_stopped_syncing_is_stale() -> None:
 def test_default_season_rolls_over_at_opening_day() -> None:
     assert default_season(date(2027, 1, 1)) == 2026
     assert default_season(date(2027, 4, 1)) == 2027
+
+
+# ── closed historical record (Negro Leagues, 1920-1948) ─────────────────────
+
+
+def _load_negro_leagues(conn: duckdb.DuckDBPyConnection, seasons: range) -> None:
+    rows = [
+        (pid, season, 1, "hitting", "-", 430, "{}")
+        for season in seasons
+        for pid in range(season * 100, season * 100 + 80)
+    ]
+    conn.executemany(
+        "INSERT INTO negro_league_season_stats "
+        "(player_id, season, team_id, group_type, position, league_id, stats_json) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?)",
+        rows,
+    )
+
+
+def test_negro_league_record_backs_history_only_when_every_season_is_in(
+    padres_db: duckdb.DuckDBPyConnection,
+) -> None:
+    _load_negro_leagues(padres_db, range(1920, 1949))
+    ok, why = can_support(audit(padres_db), NEGRO_LEAGUE_HISTORY)
+    assert ok, why
+
+    padres_db.execute("DELETE FROM negro_league_season_stats WHERE season = 1931")
+    ok, why = can_support(audit(padres_db), NEGRO_LEAGUE_HISTORY)
+    assert not ok
+    assert "1931" in why
+
+
+def test_negro_league_record_is_not_stale_in_a_later_year(
+    padres_db: duckdb.DuckDBPyConnection,
+) -> None:
+    _load_negro_leagues(padres_db, range(1920, 1949))
+    ok, why = can_support(audit(padres_db, date(2030, 7, 1)), NEGRO_LEAGUE_HISTORY)
+    assert ok, why
+
+
+def test_window_flags_seasons_outside_the_record() -> None:
+    spec = _spec(needs_current=False, min_players=0, window=(1920, 1948))
+    status, reason = _classify(spec, 2026, rows=5, seasons=(*range(1920, 1949), 1949), n_players=5)
+    assert status == "PARTIAL"
+    assert "1949" in reason
