@@ -150,7 +150,11 @@ def build_depths(
         if slug in GLOSSARY and (text := explain(slug)):
             gloss = {
                 "text": text,
-                "league_average": f"about {_fmt(GLOSSARY[slug].average, GLOSSARY[slug].scale)}",
+                "league_average": (
+                    f"about {_fmt(GLOSSARY[slug].average, GLOSSARY[slug].scale)}"
+                    if GLOSSARY[slug].show_average
+                    else None
+                ),
             }
             break
     sample = next(

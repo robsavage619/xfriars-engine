@@ -10,7 +10,8 @@ def test_explain_gives_definition_and_ranking() -> None:
     """A known metric with a value glosses the meaning and where it ranks."""
     out = explain("xwoba", 0.451)
     assert out is not None
-    assert "xwOBA is" in out and "elite" in out and "average is about .320" in out
+    assert "xwOBA is" in out and "elite" in out
+    assert "average is about" not in out  # xwOBA's league value comes from the data, never typed
 
 
 def test_explain_without_value_is_just_the_definition() -> None:
