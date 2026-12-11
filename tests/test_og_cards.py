@@ -42,6 +42,9 @@ def _case() -> BounceCase:
             "months": [{"label": "May", "swings": 10, "rate": 0.3, "near_prior": False}],
             "fallers": {"hitters": 5, "rose": 3, "did_not_rise": 2, "back": 1,
                         "rose_but_short": 2, "mean_change": 0.01},
+            "fallers_lenient": {"hitters": 7, "back": 2, "mean_change": 0.005},
+            "like_him": {"hitters": 3, "mean_woba_change": 0.02, "lenient_hitters": 4,
+                         "lenient_mean_woba_change": 0.01},
             "gap_cohort": {"hitters": 4, "mean_woba_change": 0.01, "mean_xwoba_change": -0.005,
                            "lenient_hitters": 6, "lenient_mean_woba_change": 0.008},
             "rules": {"gap": 0.02, "fall": 0.03, "back_within": 0.015, "min_pa": 400,
@@ -64,6 +67,8 @@ def _case() -> BounceCase:
             "zone_top": {"before": 3.47, "after": 3.21},
             "bat_speed": {"before": 73.0, "after": 72.7},
             "tracked_before": 129,
+            "league_woba": 0.316,
+            "trade_date": "2026-12-01",
         }
     )  # fmt: skip
 

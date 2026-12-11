@@ -32,6 +32,8 @@ FALL = 0.03
 BACK_WITHIN = 0.015
 GAP = 0.02
 MIN_NEXT_PA = 100
+EARLY_LAST = 2018
+RECENT_FIRST = 2021
 MIN_BALLS = 300
 MIN_DROP = 15
 PADRES = 135
@@ -105,6 +107,23 @@ class Fallers(_Strict):
     back: int
     rose_but_short: int
     mean_change: float
+
+
+class FallerLenient(_Strict):
+    """The faller cohort when the next year needs only ``MIN_NEXT_PA`` plate appearances."""
+
+    hitters: int
+    back: int
+    mean_change: float
+
+
+class LikeHim(_Strict):
+    """Hitters who were both under expected in a season and had an expected-wOBA fall."""
+
+    hitters: int
+    mean_woba_change: float
+    lenient_hitters: int
+    lenient_mean_woba_change: float
 
 
 class GapCohort(_Strict):
@@ -250,11 +269,15 @@ class BounceCase(_Strict):
     zone_top: ZoneTop
     bat_speed: BatSpeed
     tracked_before: int
+    league_woba: float
+    trade_date: date
     whiff: Change
     four_seam: Change
     bands: list[Band]
     months: list[MonthRate]
     fallers: Fallers
+    fallers_lenient: FallerLenient
+    like_him: LikeHim
     gap_cohort: GapCohort
     card: Card | None = None
 
@@ -266,12 +289,24 @@ class Bin(_Strict):
     n: int
 
 
+class Career(_Strict):
+    """His plate-appearance-weighted wOBA minus expected wOBA over the seasons before this one."""
+
+    gap: float
+    seasons: int
+    pa: int
+    best_gap: float
+    seasons_over: int
+
+
 class Era(_Strict):
     """The over-expected cohort restricted to one stretch of base years."""
 
     hitters: int
     fell: int
     mean_change: float
+    gap_before: float
+    gap_after: float
 
 
 class OverCohort(_Strict):
@@ -289,6 +324,7 @@ class OverCohort(_Strict):
     lenient_mean_change: float
     base_hitters: int
     base_fell: int
+    base_repeated: int
     gap_before: float
     gap_after: float
     early: Era
@@ -315,6 +351,8 @@ class Rules(_Strict):
     high_feet: int
     first_year: int
     short_year: int
+    early_last: int
+    recent_first: int
 
 
 class RealCase(_Strict):
@@ -334,6 +372,8 @@ class RealCase(_Strict):
     whiff: Change
     fastball_whiff: Change
     high_whiff: Change
+    high_zone_whiff: Change
+    career: Career
     contact_woba: ContactWoba
     over: OverCohort
 
@@ -480,6 +520,17 @@ def _bounce_extras(
         and tracked
     ):
         raise ExportError(f"{pid}: a supporting comparison is empty")
+    league = conn.execute(
+        "SELECT ROUND(SUM(woba * pa) / SUM(pa), 3) FROM statcast_batting_expected WHERE year = ?",
+        [season],
+    ).fetchone()
+    trade = conn.execute(
+        "SELECT MAX(transaction_date) FROM mlb_transactions"
+        " WHERE type_code = 'TR' AND list_contains(player_ids, ?)",
+        [pid],
+    ).fetchone()
+    if league is None or league[0] is None or trade is None or trade[0] is None:
+        raise ExportError(f"{pid}: no league wOBA for {season} or no trade on record")
     eligible = [r for r in lines if r[2] >= MIN_PA]
     peak = max(eligible, key=lambda r: (r[4], -r[1]))[1]
     return {
@@ -494,6 +545,8 @@ def _bounce_extras(
             first_year=2015,
             short_year=2020,
         ),
+        "league_woba": league[0],
+        "trade_date": trade[0],
         "peak_year": peak,
         "line": SeasonLine(pa=pa, hr=hr, avg=avg, obp=obp, slg=slg, ops=ops),
         "contact": [BaLine(year=r[1], ba=r[6], est_ba=r[7]) for r in lines],
@@ -597,6 +650,7 @@ def export_case(
     if not month_rows or f is None or g is None or not f[0] or not g[0]:
         raise ExportError(f"{player_id}: a cohort or his {season} four-seam months are empty")
     gl = _lenient(conn, "a.est_woba - a.woba", "b.woba - a.woba")
+    fl_len, like_him = _faller_sets(conn)
     last, _, first = str(lines[0][0]).partition(", ")
     four = _change(conn, player_id, season, "pitch_type = 'FF'", f"COUNT(*) >= {MIN_FOUR_SEAMERS}")
     extra = _bounce_extras(conn, player_id, season, lines)
@@ -637,6 +691,8 @@ def export_case(
             rose_but_short=f[4],
             mean_change=f[5],
         ),
+        fallers_lenient=fl_len,
+        like_him=like_him,
         gap_cohort=GapCohort(
             hitters=g[0],
             mean_woba_change=g[1],
@@ -667,12 +723,53 @@ def _lenient(conn: duckdb.DuckDBPyConnection, gap_sql: str, change_sql: str) -> 
     return row[0], row[1]
 
 
+def _faller_sets(
+    conn: duckdb.DuckDBPyConnection,
+) -> tuple[FallerLenient, LikeHim]:
+    """Fallers and the like-him cohort counting any hitter with ``MIN_NEXT_PA`` next year."""
+
+    def run(min_next: int, extra: str, cols: str) -> tuple:
+        row = conn.execute(
+            "WITH a AS (SELECT player_id, year, woba, est_woba FROM statcast_batting_expected"
+            " WHERE pa >= ?), b AS (SELECT player_id, year, woba, est_woba"
+            " FROM statcast_batting_expected WHERE pa >= ?)"
+            f" SELECT COUNT(*), {cols} FROM a JOIN a p ON p.player_id = a.player_id"
+            " AND p.year = a.year - 2 JOIN b ON b.player_id = a.player_id AND b.year = a.year + 1"
+            " WHERE 2020 NOT IN (a.year - 2, a.year - 1, a.year, a.year + 1)"
+            f" AND ROUND(p.est_woba - a.est_woba, 3) >= ?{extra}",
+            [MIN_PA, min_next, FALL],
+        ).fetchone()
+        if row is None or not row[0]:
+            raise ExportError("a lenient faller cohort is empty")
+        return row
+
+    fl = run(
+        MIN_NEXT_PA,
+        "",
+        f"SUM((ROUND(b.est_woba - p.est_woba, 3) >= {-BACK_WITHIN})::INT),"
+        " ROUND(AVG(b.est_woba - a.est_woba), 4)",
+    )
+    gap = f" AND ROUND(a.est_woba - a.woba, 3) >= {GAP}"
+    lh = run(MIN_PA, gap, "ROUND(AVG(b.woba - a.woba), 4)")
+    ll = run(MIN_NEXT_PA, gap, "ROUND(AVG(b.woba - a.woba), 4)")
+    return (
+        FallerLenient(hitters=fl[0], back=fl[1], mean_change=fl[2]),
+        LikeHim(
+            hitters=lh[0],
+            mean_woba_change=lh[1],
+            lenient_hitters=ll[0],
+            lenient_mean_woba_change=ll[1],
+        ),
+    )
+
+
 def _over_extras(conn: duckdb.DuckDBPyConnection) -> dict[str, Any]:
     """Survivor, base-rate and era figures for the over-expected cohort."""
     n, mean = _lenient(conn, "a.woba - a.est_woba", "b.woba - a.woba")
     base = conn.execute(
-        "WITH e AS (SELECT player_id, year, woba FROM statcast_batting_expected WHERE pa >= ?)"
-        " SELECT COUNT(*), SUM((ROUND(b.woba - a.woba, 3) < 0)::INT) FROM e a JOIN e b"
+        "WITH e AS (SELECT player_id, year, woba, est_woba FROM statcast_batting_expected"
+        " WHERE pa >= ?) SELECT COUNT(*), SUM((ROUND(b.woba - a.woba, 3) < 0)::INT),"
+        f" SUM((ROUND(b.woba - b.est_woba, 3) >= {GAP})::INT) FROM e a JOIN e b"
         " ON a.player_id = b.player_id AND b.year = a.year + 1"
         " WHERE a.year NOT IN (2019, 2020)",
         [MIN_PA],
@@ -690,12 +787,14 @@ def _over_extras(conn: duckdb.DuckDBPyConnection) -> dict[str, Any]:
     if gaps is None or gaps[0] is None:
         raise ExportError("no over-expected pairs for the gap means")
     eras = []
-    for cond in ("a.year <= 2018", "a.year >= 2021"):
+    for cond in (f"a.year <= {EARLY_LAST}", f"a.year >= {RECENT_FIRST}"):
         r = conn.execute(
             "WITH e AS (SELECT player_id, year, woba, est_woba FROM statcast_batting_expected"
             " WHERE pa >= ?) SELECT COUNT(*),"
             " COALESCE(SUM((ROUND(b.woba - a.woba, 3) < 0)::INT), 0),"
-            " COALESCE(ROUND(AVG(b.woba - a.woba), 4), 0.0) FROM e a JOIN e b"
+            " COALESCE(ROUND(AVG(b.woba - a.woba), 4), 0.0),"
+            " COALESCE(ROUND(AVG(a.woba - a.est_woba), 3), 0.0),"
+            " COALESCE(ROUND(AVG(b.woba - b.est_woba), 3), 0.0) FROM e a JOIN e b"
             " ON a.player_id = b.player_id AND b.year = a.year + 1"
             f" WHERE {cond} AND a.year NOT IN (2019, 2020)"
             " AND ROUND(a.woba - a.est_woba, 3) >= ?",
@@ -703,12 +802,13 @@ def _over_extras(conn: duckdb.DuckDBPyConnection) -> dict[str, Any]:
         ).fetchone()
         if r is None:
             raise ExportError(f"no over-expected pairs for {cond}")
-        eras.append(Era(hitters=r[0], fell=r[1], mean_change=r[2]))
+        eras.append(Era(hitters=r[0], fell=r[1], mean_change=r[2], gap_before=r[3], gap_after=r[4]))
     return {
         "lenient_hitters": n,
         "lenient_mean_change": mean,
         "base_hitters": base[0],
         "base_fell": base[1],
+        "base_repeated": base[2],
         "gap_before": gaps[0],
         "gap_after": gaps[1],
         "early": eras[0],
@@ -780,6 +880,14 @@ def export_real_case(
     ).fetchone()
     if cw is None or cw[0] is None or cw[1] is None:
         raise ExportError(f"{player_id}: no rated balls in play in both seasons")
+    cr = conn.execute(
+        "SELECT ROUND(SUM((woba - est_woba) * pa) / SUM(pa), 3), COUNT(*), SUM(pa),"
+        " MAX(ROUND(woba - est_woba, 3)), SUM((woba > est_woba)::INT)"
+        " FROM statcast_batting_expected WHERE player_id = ? AND year < ? AND pa IS NOT NULL",
+        [player_id, season],
+    ).fetchone()
+    if cr is None or cr[0] is None:
+        raise ExportError(f"{player_id}: no seasons before {season} for the career gap")
     last, _, first = str(lines[0][0]).partition(", ")
     rec = RealCase(
         player_id=player_id,
@@ -801,6 +909,8 @@ def export_real_case(
             high_feet=3,
             first_year=2015,
             short_year=2020,
+            early_last=EARLY_LAST,
+            recent_first=RECENT_FIRST,
         ),
         line=SeasonLine(
             pa=ln[0][0], hr=ln[0][1], avg=ln[0][2], obp=ln[0][3], slg=ln[0][4], ops=ln[0][5]
@@ -812,6 +922,10 @@ def export_real_case(
         high_whiff=_change(
             conn, player_id, season, "plate_z >= 3", f"SUM(sw::INT) >= {SPLIT_SWINGS}"
         ),
+        high_zone_whiff=_change(
+            conn, player_id, season, "plate_z > sz_top", f"SUM(sw::INT) >= {SPLIT_SWINGS}"
+        ),
+        career=Career(gap=cr[0], seasons=cr[1], pa=cr[2], best_gap=cr[3], seasons_over=cr[4]),
         contact_woba=ContactWoba(before=cw[0], after=cw[1], league=cw[2], league_hitters=cw[3]),
         over=OverCohort(
             hitters=c[0],

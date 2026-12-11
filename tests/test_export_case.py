@@ -108,6 +108,7 @@ def test_case_counts_bands_cohort_and_fallers(
     assert (rec.zone_top.before, rec.zone_top.after) == (3.5, 3.2)
     assert (rec.bat_speed.before, rec.bat_speed.after) == (71.0, 72.5)
     assert rec.tracked_before == 3
+    assert str(rec.trade_date) == "2026-12-01" and rec.league_woba == 0.3
     f = rec.fallers
     assert (f.hitters, f.rose, f.back, f.rose_but_short, f.did_not_rise) == (1, 1, 0, 1, 0)
     assert rec.seasons[-1].under == 0.03 and rec.name == "Al Bat"
@@ -205,6 +206,17 @@ def _seed_extras(conn: duckdb.DuckDBPyConnection, monkeypatch: pytest.MonkeyPatc
             [pid, pid, x0, x1],
         )
 
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS mlb_transactions (transaction_id INT, team_id INT,"
+        " transaction_date DATE, type_code VARCHAR, type_desc VARCHAR, description VARCHAR,"
+        " player_ids INT[], player_names VARCHAR[], ingested_at TIMESTAMP)"
+    )
+    conn.execute(
+        "INSERT INTO mlb_transactions (transaction_id, team_id, transaction_date, type_code,"
+        " type_desc, description, player_ids, player_names)"
+        " VALUES (1, 135, DATE '2026-12-01', 'TR', 'Trade', 'x', [7, 99], ['A', 'B'])"
+    )
+
     def pf(team: int, factor: float) -> ParkFactor:
         return ParkFactor(team, "P", 81, 81, 9.0, 9.0, factor, factor)
 
@@ -224,8 +236,8 @@ def _bat(conn: duckdb.DuckDBPyConnection, pid: int, year: int, woba: float, xwob
 def test_real_case_counts_the_over_expected_cohort(
     padres_db: duckdb.DuckDBPyConnection, tmp_path: Path
 ) -> None:
-    _pitches(padres_db, 7, 2025, 30)
-    _pitches(padres_db, 7, 2026, 60)
+    _pitches(padres_db, 7, 2025, 30, 3.6)
+    _pitches(padres_db, 7, 2026, 60, 3.6)
     _balls(padres_db, 7, 2025, 0.30)
     _balls(padres_db, 7, 2026, 0.40)
     _balls(padres_db, 8, 2026, 0.20)
@@ -300,8 +312,8 @@ def test_a_hitter_exactly_on_a_threshold_counts_at_display_precision(
 def test_real_case_counts_hitters_exactly_on_each_cutoff(
     padres_db: duckdb.DuckDBPyConnection, tmp_path: Path
 ) -> None:
-    _pitches(padres_db, 7, 2025, 30)
-    _pitches(padres_db, 7, 2026, 60)
+    _pitches(padres_db, 7, 2025, 30, 3.6)
+    _pitches(padres_db, 7, 2026, 60, 3.6)
     _balls(padres_db, 7, 2025, 0.30)
     _balls(padres_db, 7, 2026, 0.40)
     _totals(padres_db)
@@ -321,12 +333,13 @@ def test_real_case_counts_hitters_exactly_on_each_cutoff(
 def test_over_cohort_reports_survivors_base_rate_and_eras(
     padres_db: duckdb.DuckDBPyConnection, tmp_path: Path
 ) -> None:
-    _pitches(padres_db, 7, 2025, 30)
-    _pitches(padres_db, 7, 2026, 60)
+    _pitches(padres_db, 7, 2025, 30, 3.6)
+    _pitches(padres_db, 7, 2026, 60, 3.6)
     _balls(padres_db, 7, 2025, 0.30)
     _balls(padres_db, 7, 2026, 0.40)
     _totals(padres_db)
     _bat(padres_db, 7, 2025, 0.30, 0.30)
+    _bat(padres_db, 7, 2024, 0.28, 0.30)
     _bat(padres_db, 7, 2026, 0.37, 0.32)
     for pid, y, a, b in [
         (1, 2022, (0.36, 0.32), (0.305, 0.32)),
@@ -341,10 +354,35 @@ def test_over_cohort_reports_survivors_base_rate_and_eras(
         " ba, est_ba) VALUES (4, 'Bat, Al', 2022, 500, 0.34, 0.31, 0.25, 0.24),"
         " (4, 'Bat, Al', 2023, 150, 0.255, 0.31, 0.25, 0.24)"
     )
-    o = export_real_case(padres_db, 7, 2026, tmp_path).over
+    rec = export_real_case(padres_db, 7, 2026, tmp_path)
+    o = rec.over
+    assert (rec.career.gap, rec.career.seasons, rec.career.pa) == (-0.01, 2, 1000)
+    assert (rec.career.best_gap, rec.career.seasons_over) == (0.0, 0)
+    assert rec.high_zone_whiff.cohort == 1 and rec.high_zone_whiff.after == rec.high_whiff.after
     assert o.hitters == 3
     assert (o.lenient_hitters, o.lenient_mean_change) == (4, -0.05)
-    assert (o.base_hitters, o.base_fell) == (5, 3)
+    assert (o.base_hitters, o.base_fell, o.base_repeated) == (6, 3, 2)
     assert (o.gap_before, o.gap_after) == (0.037, -0.002)
     assert (o.early.hitters, o.early.fell, o.early.mean_change) == (1, 1, -0.07)
+    assert (o.early.gap_before, o.early.gap_after) == (0.04, -0.03)
+    assert o.recent.gap_before == 0.035
+    assert o.recent.gap_after == pytest.approx(0.0125, abs=0.001)
     assert (o.recent.hitters, o.recent.fell, o.recent.mean_change) == (2, 1, -0.0225)
+
+
+def test_lenient_faller_and_like_him_cohorts(padres_db: duckdb.DuckDBPyConnection) -> None:
+    rows = [
+        (41, 2022, 500, 0.30, 0.35), (41, 2024, 500, 0.28, 0.31), (41, 2025, 450, 0.30, 0.32),
+        (42, 2022, 500, 0.30, 0.35), (42, 2024, 500, 0.31, 0.32), (42, 2025, 150, 0.30, 0.34),
+        (43, 2022, 500, 0.30, 0.35), (43, 2024, 500, 0.28, 0.31), (43, 2025, 120, 0.26, 0.30),
+    ]  # fmt: skip
+    for pid, y, pa, w, x in rows:
+        padres_db.execute(
+            "INSERT INTO statcast_batting_expected (player_id, player_name, year, pa, woba,"
+            " est_woba, ba, est_ba) VALUES (?, 'Bat, Al', ?, ?, ?, ?, 0.25, 0.24)",
+            [pid, y, pa, w, x],
+        )
+    fl, like = case_module._faller_sets(padres_db)
+    assert (fl.hitters, fl.back, fl.mean_change) == (3, 1, 0.0067)
+    assert (like.hitters, like.mean_woba_change) == (1, 0.02)
+    assert (like.lenient_hitters, like.lenient_mean_woba_change) == (2, 0.0)

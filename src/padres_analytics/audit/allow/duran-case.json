@@ -1,12 +1,10 @@
 {
   ".250": "y-axis gridline on the wOBA chart",
   ".350": "y-axis gridline on the wOBA chart",
-  ".320": "wOBA scale convention; 2026 PA-weighted league mean checked at .319 over 465 hitters with 100+ PA",
   "93": "FanGraphs projection, wRC+",
   "100": "wRC+ scale (100 is league average)",
   "69": "FanGraphs, his 2026 wRC+",
   "123": "FanGraphs, his wRC+ across 2023 to 2025",
-  "1": "trade date, December 1 (MLB.com)",
   "5": "Wikipedia birth date, September 5",
   "1996": "Wikipedia birth year",
   "30": "age this fall, from the Wikipedia birth date",
