@@ -9,12 +9,16 @@ import pytest
 
 from padres_analytics.storage.coverage import (
     APPROACH_TREND,
+    BATTING_STANCE,
     CONTRACT,
+    GAME_HISTORY,
     HISTORICAL_TRANSACTIONS,
     LEAGUE_TRANSACTIONS,
     NEGRO_LEAGUE_HISTORY,
     SEASON_LUCK,
+    STATCAST_HISTORY,
     SWING_PATH_CHANGE,
+    TEAM_SEASON_HISTORY,
     CoverageReport,
     DomainSpec,
     StaleDataError,
@@ -226,6 +230,52 @@ def test_retrosheet_transactions_back_history_only_when_1880_to_2009_is_in(
     ok, why = can_support(audit(padres_db), HISTORICAL_TRANSACTIONS)
     assert not ok
     assert "1943" in why
+
+
+@pytest.mark.parametrize(
+    ("table", "season_col", "first", "last", "capability"),
+    [
+        ("retrosheet_game_logs", "season", 1871, 2025, GAME_HISTORY),
+        ("statcast_all_pitches", "season", 2015, 2026, STATCAST_HISTORY),
+        ("statcast_bat_tracking", "season", 2023, 2026, SWING_PATH_CHANGE),
+        ("lahman_teams", "yearID", 1871, 2025, TEAM_SEASON_HISTORY),
+    ],
+)
+def test_history_tables_back_their_capability_only_when_every_season_is_in(
+    padres_db: duckdb.DuckDBPyConnection,
+    table: str,
+    season_col: str,
+    first: int,
+    last: int,
+    capability: str,
+) -> None:
+    padres_db.execute(f"CREATE TABLE {table} ({season_col} INTEGER)")
+    padres_db.executemany(f"INSERT INTO {table} VALUES (?)", [(s,) for s in range(first, last + 1)])
+    ok, why = can_support(audit(padres_db, date(2030, 7, 1)), capability)
+    assert ok, why
+
+    gap = (first + last) // 2
+    padres_db.execute(f"DELETE FROM {table} WHERE {season_col} = ?", [gap])
+    ok, why = can_support(audit(padres_db, date(2030, 7, 1)), capability)
+    assert not ok
+    assert str(gap) in why
+
+
+def test_batting_stance_backs_the_capability_only_when_every_season_is_in(
+    padres_db: duckdb.DuckDBPyConnection,
+) -> None:
+    padres_db.execute("CREATE TABLE batting_stance (player_id INTEGER, season INTEGER)")
+    padres_db.executemany(
+        "INSERT INTO batting_stance VALUES (?, ?)",
+        [(p, s) for s in range(2023, 2027) for p in range(600)],
+    )
+    ok, why = can_support(audit(padres_db, date(2030, 7, 1)), BATTING_STANCE)
+    assert ok, why
+
+    padres_db.execute("DELETE FROM batting_stance WHERE season = 2024")
+    ok, why = can_support(audit(padres_db, date(2030, 7, 1)), BATTING_STANCE)
+    assert not ok
+    assert "2024" in why
 
 
 def test_window_flags_seasons_outside_the_record() -> None:

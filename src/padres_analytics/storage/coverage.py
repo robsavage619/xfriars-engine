@@ -73,6 +73,10 @@ PITCHING_LUCK = "pitching-luck"  # ERA vs FIP, season aggregate
 NEGRO_LEAGUE_HISTORY = "negro-league-history"  # MLB's official 1920-1948 Negro League record
 LEAGUE_TRANSACTIONS = "league-transactions"  # every club's moves, 2010-2025
 HISTORICAL_TRANSACTIONS = "historical-transactions"  # Retrosheet's recorded moves, 1880-2009
+GAME_HISTORY = "game-history"  # every MLB game's result and box line, 1871-2025 (Retrosheet)
+STATCAST_HISTORY = "statcast-history"  # every league pitch, all Statcast columns, 2015 on
+BATTING_STANCE = "batting-stance"  # Savant stance and intercept point by hitter-season, 2023 on
+TEAM_SEASON_HISTORY = "team-season-history"  # every club's season record, 1871-2025 (Lahman)
 
 # What each story lens (detect.angles) must have before its claim can be made.
 LENS_NEEDS: dict[str, tuple[str, ...]] = {
@@ -290,6 +294,60 @@ CONTRACT: tuple[DomainSpec, ...] = (
         supports=(HISTORICAL_TRANSACTIONS,),
         window=(1880, 2009),
     ),
+    # Closed historical loads below. Each window names the last season loaded;
+    # move it when a new season is backfilled, or the gate will not see it.
+    DomainSpec(
+        "Game logs (Retrosheet, every game)",
+        "retrosheet_game_logs",
+        "game",
+        needs_current=False,
+        needs_baseline=False,
+        min_players=0,
+        supports=(GAME_HISTORY,),
+        window=(1871, 2025),
+    ),
+    DomainSpec(
+        "Statcast pitches (league, all columns)",
+        "statcast_all_pitches",
+        "pitch",
+        needs_current=False,
+        needs_baseline=False,
+        min_players=0,
+        supports=(STATCAST_HISTORY,),
+        window=(2015, 2026),
+    ),
+    DomainSpec(
+        # Savant began tracking bat path mid-2023, so 2023 is a half season.
+        "Bat tracking (league)",
+        "statcast_bat_tracking",
+        "pitch",
+        needs_current=False,
+        needs_baseline=True,
+        min_players=0,
+        supports=(SWING_PATH_CHANGE,),
+        window=(2023, 2026),
+    ),
+    DomainSpec(
+        # Every hitter Savant lists, 600-714 a season; qualified flags the regulars.
+        "Batting stance (Savant)",
+        "batting_stance",
+        "season-agg",
+        needs_current=False,
+        needs_baseline=False,
+        min_players=500,
+        supports=(BATTING_STANCE,),
+        window=(2023, 2026),
+    ),
+    DomainSpec(
+        "Team seasons (Lahman)",
+        "lahman_teams",
+        "season-agg",
+        needs_current=False,
+        needs_baseline=False,
+        min_players=0,
+        supports=(TEAM_SEASON_HISTORY,),
+        window=(1871, 2025),
+    ),
 )
 
 # Capabilities that additionally require a prior-season baseline to be honest.
@@ -404,6 +462,7 @@ def _inspect(
             for col, expr in (
                 ("season", "season"),
                 ("year", "year"),
+                ("yearID", "yearID"),
                 ("transaction_date", "year(transaction_date)"),
             )
             if col in cols
