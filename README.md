@@ -13,7 +13,7 @@
   <a href="https://www.python.org/"><img src="https://img.shields.io/badge/python-3.12-blue.svg" alt="python 3.12"/></a>
   <a href="https://duckdb.org/"><img src="https://img.shields.io/badge/store-DuckDB-fff100" alt="DuckDB"/></a>
   <a href="studio/"><img src="https://img.shields.io/badge/studio-React%2018-61dafb" alt="React 18"/></a>
-  <a href="src/padres_analytics/storage/schemas.py"><img src="https://img.shields.io/badge/schema-v22-informational" alt="schema v22"/></a>
+  <a href="src/padres_analytics/storage/schemas.py"><img src="https://img.shields.io/badge/schema-v23-informational" alt="schema v23"/></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-lightgrey" alt="MIT"/></a>
 </p>
 

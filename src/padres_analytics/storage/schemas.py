@@ -12,7 +12,7 @@ import duckdb
 
 logger = logging.getLogger(__name__)
 
-SCHEMA_VERSION = 22
+SCHEMA_VERSION = 23
 
 DDL_STATEMENTS: tuple[str, ...] = (
     """
@@ -603,6 +603,41 @@ DDL_STATEMENTS: tuple[str, ...] = (
         ok          BOOLEAN,
         summary     VARCHAR,
         steps_json  JSON NOT NULL
+    )
+    """,
+    # MLB's official Negro League record, 1920-1948 (sportId=1, leagueIds 426-432).
+    # Kept out of player_season_stats so a modern-era query cannot sweep 1920s
+    # rows into a "since 2010" claim. One row per player, season, team, group and
+    # position: a player who changed clubs has one row per club, so season totals
+    # sum rows. position is the fielding position on fielding rows and '-' on
+    # hitting and pitching rows. player_name is NULL where MLB has no person
+    # record (id 836242, 1932 and 1934 Baltimore Black Sox).
+    """
+    CREATE TABLE IF NOT EXISTS negro_league_season_stats (
+        player_id     INTEGER NOT NULL,
+        season        INTEGER NOT NULL,
+        team_id       INTEGER NOT NULL,
+        group_type    VARCHAR NOT NULL,
+        position      VARCHAR NOT NULL,
+        league_id     INTEGER NOT NULL,
+        league_name   VARCHAR,
+        player_name   VARCHAR,
+        team_name     VARCHAR,
+        stats_json    JSON NOT NULL,
+        ingested_at   TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        PRIMARY KEY (player_id, season, team_id, group_type, position)
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS negro_league_teams (
+        team_id       INTEGER NOT NULL,
+        season        INTEGER NOT NULL,
+        name          VARCHAR NOT NULL,
+        abbreviation  VARCHAR,
+        league_id     INTEGER NOT NULL,
+        league_name   VARCHAR,
+        ingested_at   TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        PRIMARY KEY (team_id, season)
     )
     """,
     """

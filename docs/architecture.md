@@ -20,7 +20,7 @@ src/padres_analytics/
                interest.py  surprisal minus search, in bits
   ingest/      MLB API, Baseball Savant, live GUMBO poller (8 files, 3,153 lines)
   render/      Playwright PNG renderer, templates, D3 bundle (8 files, 2,004 lines)
-  storage/     DuckDB schema v22, coverage preflight, connections (4 files, 998 lines)
+  storage/     DuckDB schema v23, coverage preflight, connections (4 files, 998 lines)
   review/      the referee, five adversarial lenses (6 files, 883 lines)
   study/       frozen decomposition dossiers (5 files, 935 lines)
   learn/       Beta-Bernoulli editorial priors (5 files, 726 lines)
