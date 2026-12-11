@@ -49,6 +49,17 @@ SYNODIC_DAYS = 29.530588853
 NEW_MOON_REF = datetime(2000, 1, 6, 18, 14, tzinfo=UTC)
 SD_TZ = ZoneInfo("America/Los_Angeles")
 
+# Venues the MLB feed ships without coordinates: venue id -> (lat, lon, elevation in feet).
+# Without these 45 games were dropped, every Padres game in Mexico among them.
+VENUE_FALLBACK: dict[int, tuple[float, float, int]] = {
+    16: (33.7348, -84.3898, 1086),  # Turner Field, Atlanta, 2010 to 2016
+    20: (25.9580, -80.2389, 7),  # Sun Life Stadium, Miami Gardens, 2010 and 2011
+    4589: (-33.8917, 151.2247, 40),  # Sydney Cricket Ground, 2014 (not a Padres game)
+    5010: (35.1390, -79.0060, 250),  # Fort Bragg Field, 2016 (not a Padres game)
+    2701: (25.7185, -100.3158, 1770),  # Estadio de Beisbol Monterrey; elevation is the city's
+    5340: (19.4039, -99.0855, 7350),  # Estadio Alfredo Harp Helu, Mexico City
+}
+
 
 @dataclass
 class Game:
@@ -116,8 +127,13 @@ def parse_games(data: dict, season: int) -> list[Game]:
             try:
                 home = g["teams"]["home"]["team"]["id"] == SD_TEAM_ID
                 us, them = ("home", "away") if home else ("away", "home")
-                loc = g["venue"]["location"]
-                coords = loc["defaultCoordinates"]
+                loc = g["venue"].get("location", {})
+                if "defaultCoordinates" in loc:
+                    c = loc["defaultCoordinates"]
+                    lat, lon = c["latitude"], c["longitude"]
+                    elevation = int(loc.get("elevation", 0))
+                else:
+                    lat, lon, elevation = VENUE_FALLBACK[g["venue"]["id"]]
                 weather = g.get("weather", {})
                 temp = weather.get("temp")
                 games.append(
@@ -131,10 +147,10 @@ def parse_games(data: dict, season: int) -> list[Game]:
                         temp=int(temp) if temp and str(temp).isdigit() else None,
                         wind=weather.get("wind", ""),
                         condition=weather.get("condition", ""),
-                        lat=coords["latitude"],
-                        lon=coords["longitude"],
+                        lat=lat,
+                        lon=lon,
                         tz=g["venue"]["timeZone"]["id"],
-                        elevation=int(loc.get("elevation", 0)),
+                        elevation=elevation,
                         runs_for=g["teams"][us]["score"],
                         runs_against=g["teams"][them]["score"],
                         series_game=g.get("seriesGameNumber", 0),
@@ -226,7 +242,7 @@ CONDITIONS: list[Condition] = [
     ("60 degrees or colder", lambda g: None if g.temp is None else g.temp <= 60),
     ("Wind blowing out", lambda g: None if not wind_dir(g) else wind_dir(g) == "out"),
     ("Under a roof or dome", lambda g: g.condition in {"Roof Closed", "Dome"}),
-    ("Mile-high (Coors Field)", lambda g: g.elevation >= 5000),
+    ("Mile-high (Coors Field, Mexico City)", lambda g: g.elevation >= 5000),
     ("Doubleheader", lambda g: g.doubleheader),
     ("Sunday", lambda g: g.start.astimezone(ZoneInfo(g.tz)).weekday() == 6),
     (

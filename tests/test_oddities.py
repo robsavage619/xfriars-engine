@@ -3,7 +3,13 @@ from __future__ import annotations
 import random
 from datetime import UTC, datetime
 
-from padres_analytics.study.oddities import SYNODIC_DAYS, bh, moon_age, permutation_p
+from padres_analytics.study.oddities import (
+    SYNODIC_DAYS,
+    bh,
+    moon_age,
+    parse_games,
+    permutation_p,
+)
 
 
 def test_moon_age_matches_a_known_full_moon() -> None:
@@ -24,3 +30,23 @@ def test_permutation_p_separates_signal_from_noise() -> None:
     flat = [1.0] * 80
     assert permutation_p(labels, signal, strata, rng, 500) < 0.01
     assert permutation_p(labels, flat, strata, rng, 500) > 0.9
+
+
+def test_parse_games_keeps_a_venue_the_feed_leaves_without_coordinates() -> None:
+    game = {
+        "gamePk": 1,
+        "gameDate": "2023-04-29T20:05:00Z",
+        "status": {"codedGameState": "F"},
+        "teams": {
+            "home": {"team": {"id": 137}, "score": 2},
+            "away": {"team": {"id": 135}, "score": 6},
+        },
+        "venue": {
+            "id": 5340,
+            "location": {"city": "Mexico City"},
+            "timeZone": {"id": "America/Mexico_City"},
+        },
+    }
+    [g] = parse_games({"dates": [{"games": [game]}]}, 2023)
+    assert g.elevation >= 5000
+    assert round(g.lat) == 19
