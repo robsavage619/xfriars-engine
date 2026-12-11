@@ -10,6 +10,7 @@ import pytest
 from padres_analytics.storage.coverage import (
     APPROACH_TREND,
     CONTRACT,
+    HISTORICAL_TRANSACTIONS,
     LEAGUE_TRANSACTIONS,
     NEGRO_LEAGUE_HISTORY,
     SEASON_LUCK,
@@ -203,6 +204,28 @@ def test_league_transactions_back_the_capability_only_when_every_club_season_is_
     ok, why = can_support(audit(padres_db), LEAGUE_TRANSACTIONS)
     assert not ok
     assert "2012" in why
+
+
+def _load_retrosheet_transactions(conn: duckdb.DuckDBPyConnection, seasons: range) -> None:
+    conn.executemany(
+        "INSERT INTO retrosheet_transactions "
+        "(line_no, season, primary_date, transaction_id, player, type, source) "
+        "VALUES (?, ?, ?, ?, ?, 'T', 'test')",
+        [(i, s, f"{s}0601", i, f"play{i:04d}") for i, s in enumerate(seasons)],
+    )
+
+
+def test_retrosheet_transactions_back_history_only_when_1880_to_2009_is_in(
+    padres_db: duckdb.DuckDBPyConnection,
+) -> None:
+    _load_retrosheet_transactions(padres_db, range(1880, 2010))
+    ok, why = can_support(audit(padres_db, date(2030, 7, 1)), HISTORICAL_TRANSACTIONS)
+    assert ok, why
+
+    padres_db.execute("DELETE FROM retrosheet_transactions WHERE season = 1943")
+    ok, why = can_support(audit(padres_db), HISTORICAL_TRANSACTIONS)
+    assert not ok
+    assert "1943" in why
 
 
 def test_window_flags_seasons_outside_the_record() -> None:

@@ -72,6 +72,7 @@ ONE_RUN_HISTORY = "one-run-history"  # one-run records from club game logs, 1990
 PITCHING_LUCK = "pitching-luck"  # ERA vs FIP, season aggregate
 NEGRO_LEAGUE_HISTORY = "negro-league-history"  # MLB's official 1920-1948 Negro League record
 LEAGUE_TRANSACTIONS = "league-transactions"  # every club's moves, 2010-2025
+HISTORICAL_TRANSACTIONS = "historical-transactions"  # Retrosheet's recorded moves, 1880-2009
 
 # What each story lens (detect.angles) must have before its claim can be made.
 LENS_NEEDS: dict[str, tuple[str, ...]] = {
@@ -275,6 +276,19 @@ CONTRACT: tuple[DomainSpec, ...] = (
         supports=(LEAGUE_TRANSACTIONS,),
         window=(2010, 2025),
         min_teams=30,
+    ),
+    DomainSpec(
+        # A closed record: Retrosheet stopped keeping the file in 2022, and MLB
+        # Stats API takes over in 2010, so the load holds 1880-2009 and the gate
+        # is that every season in it is present.
+        "Transactions (Retrosheet history)",
+        "retrosheet_transactions",
+        "event",
+        needs_current=False,
+        needs_baseline=False,
+        min_players=0,
+        supports=(HISTORICAL_TRANSACTIONS,),
+        window=(1880, 2009),
     ),
 )
 

@@ -12,7 +12,7 @@ import duckdb
 
 logger = logging.getLogger(__name__)
 
-SCHEMA_VERSION = 23
+SCHEMA_VERSION = 24
 
 DDL_STATEMENTS: tuple[str, ...] = (
     """
@@ -638,6 +638,36 @@ DDL_STATEMENTS: tuple[str, ...] = (
         league_name   VARCHAR,
         ingested_at   TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
         PRIMARY KEY (team_id, season)
+    )
+    """,
+    # Retrosheet's transaction database (tran.txt in tranDB.zip, layout in its
+    # readme.txt), 1880-2009; MLB Stats API covers 2010 on. One row per line of
+    # the file, keyed by line number because the file repeats a few identical
+    # (transaction, player, type, teams) lines. Dates stay as Retrosheet writes
+    # them, "yyyymmdd" with "00" for an unknown month or day. player is a
+    # Retrosheet id, or a name for a player Retrosheet has no id for.
+    """
+    CREATE TABLE IF NOT EXISTS retrosheet_transactions (
+        line_no           INTEGER PRIMARY KEY,
+        season            INTEGER NOT NULL,
+        primary_date      VARCHAR NOT NULL,
+        time              VARCHAR,
+        primary_approx    VARCHAR,
+        secondary_date    VARCHAR,
+        secondary_approx  VARCHAR,
+        transaction_id    INTEGER NOT NULL,
+        player            VARCHAR NOT NULL,
+        type              VARCHAR,
+        from_team         VARCHAR,
+        from_league       VARCHAR,
+        to_team           VARCHAR,
+        to_league         VARCHAR,
+        draft_type        VARCHAR,
+        draft_round       VARCHAR,
+        pick_number       VARCHAR,
+        info              VARCHAR,
+        source            VARCHAR NOT NULL,
+        ingested_at       TIMESTAMP DEFAULT CURRENT_TIMESTAMP
     )
     """,
     """
