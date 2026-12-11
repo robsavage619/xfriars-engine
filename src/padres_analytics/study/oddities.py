@@ -95,25 +95,33 @@ class Game:
         return 1.0 if self.runs_for > self.runs_against else 0.0
 
 
-def fetch_season(season: int) -> dict:
-    """Return the season schedule JSON, from the cache when present."""
-    path = CACHE / f"schedule_{SD_TEAM_ID}_{season}.json"
+def fetch_json(url: str, path: Path) -> dict:
+    """Return JSON from ``path``, fetching ``url`` into it first when absent.
+
+    Raises:
+        RuntimeError: When four reads in a row come back truncated.
+    """
     if path.exists():
         return json.loads(path.read_text())
     for attempt in range(4):
         try:
-            with urllib.request.urlopen(
-                URL.format(team=SD_TEAM_ID, season=season), timeout=60
-            ) as r:
+            with urllib.request.urlopen(url, timeout=60) as r:
                 data = json.loads(r.read())
             break
         except (http.client.IncompleteRead, json.JSONDecodeError) as exc:
-            logger.warning("%d: truncated response (attempt %d): %s", season, attempt + 1, exc)
+            logger.warning("%s: truncated response (attempt %d): %s", path.name, attempt + 1, exc)
     else:
-        raise RuntimeError(f"could not read the {season} schedule after 4 tries")
-    CACHE.mkdir(parents=True, exist_ok=True)
+        raise RuntimeError(f"could not read {url} after 4 tries")
+    path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(data))
     return data
+
+
+def fetch_season(season: int) -> dict:
+    """Return the Padres season schedule JSON, from the cache when present."""
+    return fetch_json(
+        URL.format(team=SD_TEAM_ID, season=season), CACHE / f"schedule_{SD_TEAM_ID}_{season}.json"
+    )
 
 
 def parse_games(data: dict, season: int) -> list[Game]:

@@ -2503,6 +2503,20 @@ def export_chase_cmd(
     typer.echo(f"wrote {path}")
 
 
+@app.command("export-travel")
+def export_travel_cmd(
+    season: int = typer.Option(2024, "--season", help="Season for the leaderboard."),
+    out: Path = typer.Option(
+        Path("data/site"), "--out", help="Directory for travel-<season>.json."
+    ),
+) -> None:
+    """Export the travel story record: season miles by team and the long-hop win test."""
+    configure_logging()
+    from padres_analytics.export.travel import export_travel
+
+    typer.echo(f"wrote {export_travel(season, out)}")
+
+
 @app.command()
 def coverage(
     capability: str = typer.Option(
