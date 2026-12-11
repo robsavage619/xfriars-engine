@@ -37,7 +37,7 @@
 
 ## The idea
 
-Most baseball accounts hunt for the biggest number and post it. This one hunts for the true number and then tries to knock it down.
+Most baseball accounts post the biggest number they can find. This one tries to knock its numbers down first and posts what survives.
 
 |  |  |
 |---|---|
@@ -55,27 +55,25 @@ Every claim runs this route. Most do not finish it.
   <img src="cards/gauntlet.png" alt="A claim running the bases through ten stages: ingest, detect and scan, statistical gates, interest score, study and story, render, digit audit and scope guard, referee, the Board, post. Four are gates. Three claims run it: the Judge-as-a-Padre claim is out at the subject check, the luck story is out at the control, and the chase null result scores." width="100%"/>
 </p>
 
-Three of those steps carry the weight.
-
 <table>
 <tr>
 <td width="33%" valign="top">
 
-**Gates before glory**
+**The statistical gates**
 
 Small samples get pulled toward the league mean. Extremes are corrected within each metric family, then charged against a season-long budget of how much digging we can afford.
 
 </td>
 <td width="33%" valign="top">
 
-**Digits get audited**
+**The digit audit**
 
 The audit reads every number off the finished PNG and checks it against the payload. One mismatch kills the draft. The scope guard stops a caption from claiming more than its source covers.
 
 </td>
 <td width="33%" valign="top">
 
-**The referee argues back**
+**The referee**
 
 Five adversarial lenses attack the reasoning, not the arithmetic. Any single BLOCK stops the post.
 
@@ -122,7 +120,7 @@ Dozens of metrics, a full roster, a new run every morning of a 162-game season. 
   <img src="cards/coverage.png" alt="Four sources on one year axis: bWAR from 1871, Retrosheet transactions from 1880 to 2009, the MLB Stats API from 2010, Statcast and Savant from 2015" width="100%"/>
 </p>
 
-A claim is only as old as the source under it. "First Padre ever" needs bWAR. Anything from Statcast is "since 2015", full stop. `storage/coverage.py` audits span, granularity, freshness and player coverage, and `can_support()` gates the work.
+"First Padre ever" needs bWAR. Anything from Statcast is "since 2015", full stop. `storage/coverage.py` audits span, granularity, freshness and player coverage, and `can_support()` gates the work.
 
 </details>
 
@@ -131,11 +129,11 @@ A claim is only as old as the source under it. "First Padre ever" needs bWAR. An
 
 <br/>
 
-One person runs the account and spends their attention carefully. No API spend, no latency target, no second tenant. The store is embedded DuckDB and the pipeline runs in batches. The live in-game path is the lone exception, and it polls.
+One person runs the account, so there is no API spend, no latency target and no second tenant. The store is embedded DuckDB and the pipeline runs in batches. The live in-game path is the lone exception, and it polls.
 
 </details>
 
-## Bugs worth telling the story of
+## Five bugs and what fixed them
 
 <details>
 <summary><b>The same stat showed up as a new candidate every morning</b></summary>
@@ -218,15 +216,15 @@ A 30-team season ingest lifted the cohort to 174 and the detector woke up, then 
 
 With 12 seasons of expected stats backfilled, the comps node reported that 291 hitters with a similar xwOBA gap were followed by a wOBA rise in 210 cases (72%), an average move of +0.024. One query checked it. A big positive gap means a bad results year by construction, and bad years are followed by better ones whatever the luck.
 
-A control matched on wOBA with no real gap improved 75% of the time, +0.022. The gap cohort's true edge is **+0.002**. The node now runs the control by default, returns `quiet` on current data, and fires only above +0.010. ([ADR-012](DECISIONS.md))
+A control matched on wOBA with no real gap improved 75% of the time, +0.022. The gap cohort's true edge is **+0.002**. The node now runs the control by default, returns `quiet` on current data, and reports a story only above +0.010. ([ADR-012](DECISIONS.md))
 
 </details>
 
 **Still open:**
 
-- **The alpha budget runs advisory.** It charges claims, not the thousands of comparisons behind them, so it guarantees less than a strict reading suggests.
-- **Coverage thins below the aggregate.** Statcast granular data is sparser than season totals imply, which quietly blocks trend stories. Park factors come from the stored schedule and are opt-in per metric. Manager data is one hand-checked list, so other manager questions are out of coverage.
-- **Not turn-key.** Tuned detectors, the historical corpus, the voice model and the interest weights are private. Without `private/metrics.toml` the scan engine falls back to `examples/metrics.example.toml` and warns. No data ships here.
+- The alpha budget runs advisory. It charges claims, not the thousands of comparisons behind them, so it guarantees less than a strict reading suggests.
+- Coverage thins below the aggregate. Statcast granular data is sparser than season totals imply, which quietly blocks trend stories. Park factors come from the stored schedule and are opt-in per metric. Manager data is one hand-checked list, so other manager questions are out of coverage.
+- Not turn-key. Tuned detectors, the historical corpus, the voice model and the interest weights are private. Without `private/metrics.toml` the scan engine falls back to `examples/metrics.example.toml` and warns. No data ships here.
 
 ## Run it
 
