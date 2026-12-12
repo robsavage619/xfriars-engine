@@ -169,3 +169,28 @@ def test_xwoba_gloss_prints_the_engine_league_value_never_the_typed_anchor(
         )
     rec = json.loads(export_story(padres_db, "c1", tmp_path / "b").read_text())
     assert rec["gloss"]["league_average"] == ".350 (2026, PA-weighted, hitters with 300+ PA)"
+
+
+def test_gate_audits_the_league_average_against_its_source() -> None:
+    """A league reference digit its source does not hold fails the export."""
+    rec = validate_record(
+        {
+            "record_id": "c1",
+            "headline": "Tatis xwOBA",
+            "verdict": "xwOBA",
+            "gloss": {"text": "xwOBA is", "league_average": ".351 (2026, PA-weighted, 300+ PA)"},
+            "proof": {"source": "Baseball Savant"},
+            "caption": "Tatis",
+            "framing": "",
+            "claim_scope": "since_2015",
+            "coverage_window": "Statcast 2015+",
+            "sources": ["Baseball Savant"],
+            "through": "2026-06-09",
+        }
+    )
+    source = {"value": ".350", "season": 2026, "min_pa": 300}
+    with pytest.raises(ExportError, match=r"digit audit failed on \['.351'\]"):
+        gate(rec, {}, source)
+    assert rec.gloss is not None
+    gloss = rec.gloss.model_copy(update={"league_average": ".350 (2026, PA-weighted, 300+ PA)"})
+    gate(rec.model_copy(update={"gloss": gloss}), {}, source)

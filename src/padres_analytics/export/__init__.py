@@ -97,12 +97,22 @@ def validate_record(raw: dict[str, Any], where: str = "record") -> SiteRecord:
         raise _fail_fields(exc, where) from exc
 
 
-def gate(record: SiteRecord, facts_json: dict[str, Any]) -> None:
+def gate(
+    record: SiteRecord, facts_json: dict[str, Any], league_source: dict[str, Any] | None = None
+) -> None:
     """Run the digit audit and scope guard on every sentence the record publishes.
+
+    The gloss's league reference is audited against ``league_source``, the values it was
+    built from (the engine's league value, season and PA floor, or the glossary anchor),
+    since the candidate's facts never hold them.
 
     Raises:
         ExportError: On any offending number or scope upgrade.
     """
+    if record.gloss and record.gloss.league_average:
+        text = record.gloss.league_average
+        if offenders := digit_audit(text, league_source or {}):
+            raise ExportError(f"{record.record_id}: digit audit failed on {offenders} in {text!r}")
     texts = [record.headline, record.caption, record.verdict]
     if record.gloss:
         texts.append(record.gloss.text)
@@ -129,14 +139,15 @@ def build_depths(
     facts_json: dict[str, Any],
     provenance: list[dict[str, Any]],
     headline: str,
-    league: dict[str, str] | None = None,
+    league: dict[str, tuple[str, dict[str, Any]]] | None = None,
 ) -> dict[str, Any]:
     """Verdict, gloss and proof for one candidate, lifted from its stored facts.
 
     Nothing is computed: the verdict restates the hero or framing, the gloss is the
     glossary's definition plus its league reference (for a term whose league value comes
-    from the data, the engine's value in ``league`` keyed by slug, else none), and the
+    from the data, the engine's text in ``league`` keyed by slug, else none), and the
     proof copies the sample size, population, source and first provenance query.
+    ``league_source`` holds the values the league reference was built from, for the gate.
     """
     hero = facts_json.get("hero") or {}
     if all(hero.get(k) for k in ("label", "value", "context")):
@@ -149,17 +160,17 @@ def build_depths(
     labels += [hero.get("label")]
     labels += [c.get("label") for c in facts_json.get("columns", []) if c.get("role") == "measure"]
     gloss = None
+    league_source: dict[str, Any] | None = None
     for label in labels:
         slug = _slug(label) if isinstance(label, str) else ""
         if slug in GLOSSARY and (text := explain(slug)):
-            gloss = {
-                "text": text,
-                "league_average": (
-                    f"about {_fmt(GLOSSARY[slug].average, GLOSSARY[slug].scale)}"
-                    if GLOSSARY[slug].show_average
-                    else (league or {}).get(slug)
-                ),
-            }
+            term = GLOSSARY[slug]
+            if term.show_average:
+                league_source = {"value": _fmt(term.average, term.scale)}
+                average: str | None = f"about {league_source['value']}"
+            else:
+                average, league_source = (league or {}).get(slug, (None, None))
+            gloss = {"text": text, "league_average": average}
             break
     sample = next(
         (v for k in _SAMPLE_KEYS if isinstance(v := facts_json.get(k, flat.get(k)), int)), None
@@ -168,6 +179,7 @@ def build_depths(
     return {
         "verdict": verdict,
         "gloss": gloss,
+        "league_source": league_source,
         "proof": {
             "sample_size": sample,
             "control": facts_json.get("population_label") or None,
@@ -240,16 +252,20 @@ def export_story(
 
     season = as_of.year if isinstance(as_of, date) else int(str(as_of)[:4])
     lw = league_est_woba(conn, season)
-    league = (
-        {"xwoba": f"{_fmt(lw[0], 'rate3')} ({season}, PA-weighted, hitters with {MIN_PA}+ PA)"}
-        if lw
-        else {}
-    )
+    league: dict[str, tuple[str, dict[str, Any]]] = {}
+    if lw:
+        value = _fmt(lw[0], "rate3")
+        league["xwoba"] = (
+            f"{value} ({season}, PA-weighted, hitters with {MIN_PA}+ PA)",
+            {"value": value, "season": season, "min_pa": MIN_PA},
+        )
+    depths = build_depths(facts_json, provenance, headline, league)
+    league_source = depths.pop("league_source")
     record = validate_record(
         {
             "record_id": candidate_id,
             "headline": headline,
-            **build_depths(facts_json, provenance, headline, league),
+            **depths,
             "subject": subject,
             "caption": caption,
             "framing": facts_json.get("framing") or "",
@@ -261,7 +277,7 @@ def export_story(
             "card": {"file": dest.name, "alt": build_alt_text(facts_json)},
         }
     )
-    gate(record, facts_json)
+    gate(record, facts_json, league_source)
     if src.resolve() != dest.resolve():
         shutil.copyfile(src, dest)
     path = out_dir / f"{candidate_id}.json"
