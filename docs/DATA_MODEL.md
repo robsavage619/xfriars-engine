@@ -1,6 +1,6 @@
 # Data modeling layer: design for approval
 
-Status: proposed, not built (December 11, 2026). Schema v25.
+Status: approved December 11, 2026; steps 1-2 built (620e2c2), steps 5-6 revised after a referee BLOCK. Schema v25.
 
 The raw history is loaded and reconciled on the iMac. What's missing is the layer
 that joins it safely: shared keys, typed tables and views that encode the traps,
@@ -19,7 +19,7 @@ merge into one file.
 | D1 | The person key is the Chadwick register's `key_person`. Every source ID maps to it through one view, and an ID that doesn't map is listed in `xw_unmapped` instead of falling out of an inner join. |
 | D2 | The team key is Lahman's `(yearID, franchID)`. One small seed table maps MLB API `team_id` and Statcast abbreviations onto it. Retrosheet and Baseball-Reference codes already sit in `lahman_teams`. |
 | D3 | Every history table gets typed DDL in `storage/schemas.py` (v25). The private loaders keep the download and parse steps but switch from `CREATE OR REPLACE TABLE AS` to `INSERT ... BY NAME` into those tables. That insert fails only on an extra column: it rounds a DOUBLE into BIGINT, casts an INTEGER into VARCHAR and fills a missing column with NULL. Section 2 says how each loader catches drift before it inserts. |
-| D4 | Agents query conformed views, not raw tables. Each trap below becomes a column or a filter in a view. |
+| D4 | Agents query conformed views, not raw tables. Each trap below becomes a column or a filter in a view. A test enforces it for `src/`: any module outside `storage/` that names a raw history table (`lahman_*`, `retrosheet_*`, `negro_league_*`) fails, unless it's on a short allowlist with a reason. Today that list has one entry: `detect/offseason.py` reads `retrosheet_transactions`, which has no conformed view. Private scripts and ad hoc SQL can still read raw tables, so the binding controls for claims are the gate and the scope guard (section 3). |
 | D5 | One source wins per question (table below). `hist.game_logs` and the three per-player Statcast event tables (`statcast_pitches`, `statcast_batter_pitches`, `statcast_batted_balls`) get retired through parity checks, never by a quiet switch. |
 | D6 | Join proofs run as SQL checks inside `pad coverage` on the iMac, and a failed check blocks the capability it backs through `can_support`. |
 
@@ -143,7 +143,7 @@ views are public, and the DDL holds no data.
 | `statcast_thrown_pitches` | `statcast_pitch_events WHERE NOT is_automatic` | Automatic balls and strikes (no-pitch IBB from 2017, pitch-clock calls from 2023) aren't thrown pitches. With them excluded, regular-season counts match MLB's `numberOfPitches` exactly for 2016-2026. Pitch counts, rates and "pitches thrown" claims read this view only. |
 | `bat_tracking_coverage` | `statcast_bat_tracking` | Per season: first and last tracked date, swings and a `full_season` flag. 2023 is `false` because Savant started tracking mid-season. A change claim needs a `full_season` baseline, so the earliest baseline is 2024. |
 | `games` | `retrosheet_game_logs` + `xw_team_season` | `game_type` from `source_file` (a four-digit file is regular season; the others are postseason and All-Star), `home_franch`, `visitor_franch`, the winner from scores, and the forfeit winner from `forfeit_info`. |
-| `team_seasons` | `lahman_teams` + `games` + `history_known_disagreements` | two league flags. `in_retrosheet_major_logs` (`lgID IN ('NA','NL','AL','AA','UA','PL','FL')`) matches the leagues Retrosheet's major-league game logs cover and exists only for the game-log comparison (C7). `mlb_official_major` follows MLB's 2020 definition: NL, AL, AA, UA, PL and FL, plus the Negro Leagues of 1920-1948 (`NNL`, `ECL`, `ANL`, `EWL`, `NSL`, `NN2`, `NAL`), and not the 1871-1875 National Association, which MLB doesn't recognize. Other Lahman leagues (`INT`, `IND` and so on) have both flags false, Lahman `W, L` (which leave forfeits out), game-log `gl_w, gl_l`, and `disagreement` (NULL, `forfeit` or `unexplained`). A record claim for a flagged season names its source. |
+| `team_seasons` | `lahman_teams` + `games` + `history_known_disagreements` + `negro_league_teams` | One row per team-season on either list. Two league flags: `in_retrosheet_major_logs` (`lgID IN ('NA','NL','AL','AA','UA','PL','FL')`) matches the leagues Retrosheet's major-league game logs cover and exists only for the game-log comparison (C7). `mlb_official_major` follows MLB's 2020 definition: NL, AL, AA, UA, PL and FL, plus the Negro Leagues of 1920-1948 (`NNL`, `ECL`, `ANL`, `EWL`, `NSL`, `NN2`, `NAL`), and not the 1871-1875 National Association, which MLB doesn't recognize. Other Lahman leagues (`INT`, `IND` and so on) have both flags false. Then Lahman `W, L` (which leave forfeits out), game-log `gl_w, gl_l`, and `disagreement` (NULL, `forfeit` or `unexplained`). For 1920-1948 the Negro League rows follow MLB's list in `negro_league_teams` (384 club-seasons), not Lahman's 344: a club MLB lists that Lahman lacks gets an identity-only row with `source = 'mlb_api'`, so club counts and the `mlb_official_major` flag match MLB. A record claim for a flagged season names its source. |
 | `retrosheet_events_by_season` | existing view, extended | Adds `pbp_share = games_with_events / games` and `complete = games_with_events = games`. |
 
 Phrasing rules follow from the columns, and the scope guard will enforce them:
@@ -157,29 +157,52 @@ Phrasing rules follow from the columns, and the scope guard will enforce them:
   the game logs, or on Retrosheet's coverage, says so, and its scope is
   `in_retrosheet_major_logs`, which includes the National Association and leaves
   out the Negro Leagues.
-- 1920-1948 Negro League team records stay out of every claim, including
-  "major league" team records, even after C13 passes. Lahman has W-L for those
-  team-seasons, but nothing checks it: C6 covers only 2010-2025, C7 leaves them
-  out, and neither MLB table can answer a team-record question
-  (`negro_league_teams` has no W-L, and `negro_league_season_stats` is per
-  player). No loaded source can answer one today, so a Negro League W-L claim
-  waits for an MLB team-record source and a check against it.
-- A "major league" team-record claim whose window touches 1920-1948 prints
-  "excluding the Negro Leagues". Without those words the claim covers fewer
-  teams than its label says, and the scope guard blocks it.
-- Code enforces these rules, so they don't depend on a writer remembering
-  them (step 6):
-  - `team_seasons` returns `W` and `L` as NULL for 1920-1948 Negro League
-    rows and sets `record_withheld = true`, so no query can read a record the
-    engine can't vouch for.
-  - The `TEAM_SEASON_HISTORY` DomainSpec moves from `lahman_teams` to
-    `team_seasons`. Today it backs team records for 1871-2025 without looking
-    at the league, so `can_support()` would approve a 1930 NNL record.
-  - `tweets/verify.py` gets a scope-guard rule: a team-record claim with a
-    window inside 1920-1948 and the words "major league" must also contain
-    "excluding the Negro Leagues". The existing rules ban phrases given a
-    trigger. If that trigger-and-ban shape can't express "must also contain",
-    the guard gets a rule type that can.
+- 1920-1948 Negro League team results stay out of every claim, including
+  "major league" team records, even after C13 passes. Lahman has W, L and G for
+  all 344 of its rows (probe 3), but nothing checks them: C6 covers only
+  2010-2025, and C7 leaves them out. Neither MLB table holds a team record
+  (`negro_league_teams` has no W-L), and no team-record source has been
+  loaded to check against. A Negro League team-result claim waits for one.
+- Two queries rebuild those results anyway: pitcher decisions summed by team,
+  from `lahman_pitching` or from the pitching rows of
+  `negro_league_season_stats`, which cover all 384 club-seasons. Views can't
+  stop that sum, so the claim path refuses it instead (the gate below).
+- A team claim scoped to the major leagues, whose window touches 1920-1948,
+  prints "excluding the Negro Leagues". "Touches" means any overlap: 1901-2025
+  touches, 1949-2025 doesn't. The rule applies to any wording of that scope:
+  "major league", "MLB", "all-time" and "ever".
+- Code enforces these rules, so they don't depend on a writer remembering them
+  (step 6). Three controls, from data to caption:
+  - `team_seasons` sets `record_withheld = true` on every 1920-1948 Negro
+    League row and returns NULL for every column that records a result: `G`,
+    `W`, `L`, `Rank`, `DivWin`, `WCWin`, `LgWin`, `WSWin`, `R`, `RA`, the
+    batting and pitching totals, `gl_w` and `gl_l`. Identity columns stay.
+    A test feeds a 1930 NNL fixture row through every team-level reader and
+    expects an error or a refusal, never a number.
+  - The gate. `can_support` gains two keyword-only arguments, `window:
+    tuple[int, int]` and `scope` (`'mlb_official'` or `'excluding_negro_leagues'`).
+    The 13 existing callers don't change. For `TEAM_SEASON_HISTORY` and
+    `GAME_HISTORY` both arguments are required, and a call without them
+    returns `(False, "window and scope required")`. A Negro League team scope,
+    or `'mlb_official'` with a window that touches 1920-1948, returns `(False,
+    "1920-1948 Negro League team results are withheld; scope the claim
+    excluding_negro_leagues")`. One helper, `team_claim_framing(window, scope)`,
+    writes the framing for every team claim, and its framing for
+    `'excluding_negro_leagues'` contains the words "excluding the Negro
+    Leagues".
+  - The scope guard, in `check_scope_upgrade(framing, caption)`, which all nine
+    call sites (seven modules) already pass the framing to. A new rule: when
+    the framing contains "excluding the Negro Leagues", the caption must
+    contain it too, and must not contain "not excluding" or "including the
+    Negro Leagues". It keys on the framing the helper wrote, not on caption
+    words, so it holds whatever the caption calls the scope, and no caller
+    changes its arguments.
+  - The existing 1920-1948 rule (`verify.py`, around line 376) bans "major
+    league record" whenever the framing names that span. That would block a
+    caption carrying the required label, so the rule skips a framing that
+    contains "excluding the Negro Leagues". Its comment says the engine
+    holds the AL/NL record only from 2010; that's stale once `team_seasons`
+    covers 1871-2025, and step 6 fixes it.
 - Negro League player claims read MLB's official 1920-1948 record in
   `negro_league_*`. C13 lets a claim say which clubs played a major-league
   season; it says nothing about how they did.
@@ -278,9 +301,9 @@ Phrasing rules follow from the columns, and the scope guard will enforce them:
 
 | Capability | Backed by | Window | Blocked when |
 |---|---|---|---|
-| `GAME_HISTORY` | `games` | 1871-2025 | Any regular season missing, or C7 fails |
+| `GAME_HISTORY` | `games` | 1871-2025; the call must pass `window` and `scope` | Any regular season missing, or C7 or C14 fails |
 | `ONE_RUN_HISTORY` | `games` (was `hist.game_logs`) | 1969-2025 for the Padres | Migration parity (step 1) fails |
-| `TEAM_SEASON_HISTORY` | `team_seasons` (was `lahman_teams`) | 1871-2025, with 1920-1948 Negro League records withheld | C6 or C7 fails |
+| `TEAM_SEASON_HISTORY` | `team_seasons` (was `lahman_teams`) | 1871-2025; the call must pass `window` and `scope`, and a Negro League team result for 1920-1948 is refused (section 3) | C6, C7, C13 or C14 fails |
 | `STATCAST_HISTORY` | `statcast_thrown_pitches` | 2015-2026 | C8 fails |
 | `SWING_PATH_CHANGE` | `bat_tracking_coverage` | Baseline 2024 on | No `full_season` baseline before the subject season |
 | `BATTING_STANCE` | `batting_stance` | 2023-2026 | Unchanged |
@@ -310,7 +333,8 @@ logic against small fixtures, because the laptop holds no data.
 | C10 | `hist.game_logs` vs `games`, Padres 1990-2024 | Equal per-season counts and W-L |
 | C11 | `retrosheet_events_by_season` | `games_with_events <= games` every season, and `complete` matches |
 | C12 | `bat_tracking_coverage` | 2023 `full_season = false`; 2024 on `true` |
-| C13 | Lahman's 1920-1948 Negro League team-seasons vs `negro_league_teams` | Every season holds the same set of clubs, matched through a reviewed club crosswalk. It covers club identity only. 1920-1948 Negro League team records stay out of every claim before and after it passes (section 3). |
+| C13 | Lahman's 1920-1948 Negro League team-seasons (344) vs `negro_league_teams` (384) | Every club-season on either side maps one-to-one through `negro_league_club_xw(season, mlb_team_id, lahman_team_id, reason)`, a hand-reviewed table. A club-season with no partner (at least 40, since the gap is net) appears there with a NULL partner and a reason. A many-to-one match, or a club-season missing from the table, fails. It covers club identity only; 1920-1948 Negro League team results stay out of every claim before and after it passes (section 3). |
+| C14 | `games` | Every game's two teams join `team_seasons` with `in_retrosheet_major_logs = true`, so no Negro League game reaches `gl_w`, `gl_l` or `GAME_HISTORY` unflagged. |
 
 C8 needs the MLB API, so it runs at load time in the loader, as it does today, and
 `pad coverage` reads the result it recorded in `ingest_runs` rather than calling out.
@@ -323,34 +347,36 @@ C8 needs the MLB API, so it runs at load time in the loader, as it does today, a
 | 2 | `team_franchise_seed` rows, `xw_team_season`, C6, and `history_reconcile.py` switched to team-by-team | 2 hours |
 | 3 | v25 typed DDL for the history tables; the per-loader drift checks in section 2 and the `schema_allowed_gaps` seed; loaders switched to `INSERT ... BY NAME` | 6 hours of code, then a reload on the iMac. I haven't timed the reload: Statcast and events are the long ones. Plan on an evening. |
 | 4 | `xw_person`, `xw_unmapped`, `xw_ambiguous`, C1-C5; a person reviews every C3/C4 allowlist entry by hand, with a reason recorded for each | 3 hours, plus review time that depends on the unmapped count |
-| 5 | Conformed views (section 3) and C7, C8, C11, C12, C13 (with the Negro League club crosswalk reviewed by hand) | 4 hours |
-| 6 | `coverage.py` contract update (section 5), new capabilities, the `TEAM_SEASON_HISTORY` move to `team_seasons`, the Negro League scope-guard rule in `tweets/verify.py`, and tests | 4 hours |
+| 5 | Conformed views (section 3), including the withheld columns and MLB's 40 extra Negro League club-seasons in `team_seasons`; C7, C8, C11, C12, C13 (the `negro_league_club_xw` table, reviewed by hand) and C14; the raw-table test from D4 | 7 hours |
+| 6 | `coverage.py` contract update (section 5) and new capabilities; `can_support`'s `window` and `scope` arguments, required for the two team capabilities; `team_claim_framing`; the `TEAM_SEASON_HISTORY` move to `team_seasons`; the scope-guard rule and the fix to the existing 1920-1948 rule and its comment in `tweets/verify.py`; the 1930 NNL fixture test through every team-level reader | 8 hours |
 | 7 | Migration 1 (`hist.game_logs`), gated on C10 | 3 hours |
 | 8 | Migration 2: `statcast_tracked_players`, the four ingests write to it, same-population views, gated on C9 and the daily league append | A day, after that append exists |
 
-Steps 1-7 add up to 24 hours of code, which is three working days at the
-low end. On top of that come the reload on the iMac (untimed) and two hand
+Steps 1-7 add up to 31 hours of code, about four working days at the low
+end. On top of that come the reload on the iMac (untimed) and two hand
 reviews whose size nobody knows yet: the C3/C4 allowlists and the C13 club
-crosswalk. If each review fits in a day, the range is three to five working
-days. If step 1's coverage count shows thousands of unmapped IDs, re-estimate
-then.
+crosswalk, which has at least 40 unmatched club-seasons. If each review fits
+in a day, the range is four to six working days. If step 1's coverage count
+shows thousands of unmapped IDs, re-estimate then.
 
 Steps 1-2 and 3 don't depend on each other. Everything after step 4 depends on 1-4.
 
-## Open before approval
+## Open items
 
-Two iMac probes settled the inputs this design depends on. What's left gets
-measured during the build, not before approval:
+Three iMac probes settled the inputs this design depends on. Probe 3
+(December 11) found W, L and G filled in for all 344 of Lahman's 1920-1948
+Negro League team-seasons, and 384 club-seasons in `negro_league_teams`, so
+MLB lists at least 40 more. Seasons differ sharply: 1932 has 20 clubs in MLB's
+list against Lahman's 19 (EWL plus NSL), and MLB lists only 7 or 8 clubs
+a season for 1934-1936. What's left gets measured during the build:
 
-- Whether `lahman_teams` holds W and L for its 344 Negro League team-seasons
-  (NNL, ECL, ANL, EWL, NSL, NN2 and NAL, 1920-1948). The first probe counted
-  the rows but didn't check the columns. `data_model_probe3.py` in the session
-  notes checks them read-only, and the answer is needed before step 5 builds
-  `team_seasons`.
-- Whether `data/chadwick_register/` exists on the iMac, and which register
-  commit to pin (step 1).
+- Whether `data/chadwick_register/` exists on the iMac. Step 1 pins the
+  register to commit `836c6e8` (December 2, 2026) and fetches into
+  `data/chadwick_register/<commit>/`.
 - How many Lahman and Retrosheet IDs the full register covers (step 1). That
   count sizes the hand review for C3 and C4.
 - Whether C2 needs an umpire allowlist (step 4).
+- Whether the loaded game logs include any Negro League games. C14 answers it
+  in step 5.
 - Register license. The Chadwick register is ODC-BY. Credit it next to Lahman's
   CC BY-SA 3.0 note wherever history-backed numbers are published.
