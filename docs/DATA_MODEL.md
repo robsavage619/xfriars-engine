@@ -146,7 +146,7 @@ views are public, and the DDL holds no data.
 | `bat_tracking_coverage` | `statcast_bat_tracking` | Per season: first and last tracked date, swings and a `full_season` flag. 2023 is `false` because Savant started tracking mid-season. A change claim needs a `full_season` baseline, so the earliest baseline is 2024. |
 | `games` | `retrosheet_game_logs` + `xw_team_season` | `game_type` from `source_file` (a four-digit file is regular season; the others are postseason and All-Star), `home_franch`, `visitor_franch`, the winner from scores, and the forfeit winner from `forfeit_info`. |
 | `team_seasons` | `lahman_teams` + `games` + `history_known_disagreements` + `negro_league_teams` | One row per team-season on either list, keyed `(season, team_key)` (D2). Two league flags: `in_retrosheet_major_logs` (`lgID IN ('NA','NL','AL','AA','UA','PL','FL')`) matches the leagues Retrosheet's major-league game logs cover and exists only for the game-log comparison (C7). `mlb_official_major` follows MLB's 2020 definition: NL, AL, AA, UA, PL and FL, plus the Negro Leagues of 1920-1948 (`NNL`, `ECL`, `ANL`, `EWL`, `NSL`, `NN2`, `NAL`), and not the 1871-1875 National Association, which MLB doesn't recognize. Other Lahman leagues (`INT`, `IND` and so on) have both flags false. Then Lahman `W, L` (which leave forfeits out), game-log `gl_w, gl_l`, and `disagreement` (NULL, `forfeit` or `unexplained`). For 1920-1948 the Negro League rows follow both lists: a club MLB lists that Lahman lacks gets an identity-only row (`source = 'mlb_api'`), and a Lahman club MLB doesn't list keeps its row with `mlb_listed = false`, so club counts can follow MLB's 384 and nothing is dropped. A record claim for a flagged season names its source. |
-| `retrosheet_events_by_season` | existing view, extended | `retrosheet_events` is not major-league only. Measured on the iMac (December 12): 2,170 event games from in the 1920s to 1940s have no game-log row (94 in the 1920s, 1,083 in the 1930s, 993 in the 1940s), and their home codes are Negro League clubs (`KCM`, `PH5`, `CAG`, `BLG`, `NW2`, `HOM`, `BIR`); the 1900s, 1910s, 1950s and 1960s add 9, 10, 8 and 1. The view counts `games_with_events` only for event games that match a game-log row (same season, date and home team), adds `other_games_with_events` for the rest, and computes `pbp_share = games_with_events / games` and `complete = games_with_events = games` from the matched count, so Negro League games can't hide missing AL/NL games. |
+| `retrosheet_events_by_season` | existing view, extended | `retrosheet_events` is not major-league only. Measured on the iMac (December 12): 2,170 event games from in the 1920s to 1940s have no game-log row (94 in the 1920s, 1,083 in the 1930s, 993 in the 1940s), and their home codes are Negro League clubs (`KCM`, `PH5`, `CAG`, `BLG`, `NW2`, `HOM`, `BIR`); the 1900s, 1910s, 1950s and 1960s add 9, 10, 8 and 1. The view counts `games_with_events` only for event games that match a game-log row (same season, date and home team), adds `other_games_with_events` for the rest, and computes `pbp_share = games_with_events / games` and `complete = games_with_events = games` from the matched count, so Negro League games can't hide missing AL/NL games. Each event game also gets a `league_tag`: its home code joins `xw_team_season` (and, for 1920-1948, the C13 club crosswalk) to a `team_seasons` row, and the tag is that row's league, `negro_league` for the seven Negro Leagues, or `unknown` when the code resolves to no club. |
 
 Phrasing rules follow from the columns, and the scope guard will enforce them:
 
@@ -422,6 +422,7 @@ logic against small fixtures, because the laptop holds no data.
 | C12 | `bat_tracking_coverage` | 2023 `full_season = false`; 2024 on `true` |
 | C13 | Lahman's 1920-1948 Negro League team-seasons (344) vs `negro_league_teams` (384) | Every club-season on either side maps one-to-one through `negro_league_club_xw(season, mlb_team_id, lahman_team_id, reason)`, a hand-reviewed table. A club-season with no partner (at least 40, since the gap is net) appears there with a NULL partner and a reason. A many-to-one match, or a club-season missing from the table, fails. It covers club identity only; 1920-1948 Negro League team results stay out of every claim before and after it passes (section 3). |
 | C14 | `games` | Every game's two teams join `team_seasons` with `in_retrosheet_major_logs = true`, so no Negro League game reaches `gl_w`, `gl_l` or `GAME_HISTORY` unflagged. |
+| C15 | `retrosheet_events` | Every event game with no game-log row is counted by season and `league_tag`, and every one is explained: its home code resolves to a Negro League or other known non-major club, or it sits on a short reviewed list with a reason. An `unknown` tag fails. This covers the 2,170 games of 1920-1948 and the few dozen in the 1900s, 1910s, 1950s and 1960s, which have no explanation yet. Step 5 builds the check and takes the count from the loaded data. |
 
 C8 needs the MLB API, so it runs at load time in the loader, as it does today, and
 `pad coverage` reads the result it recorded in `ingest_runs` rather than calling out.
@@ -434,12 +435,12 @@ C8 needs the MLB API, so it runs at load time in the loader, as it does today, a
 | 2 | `team_franchise_seed` rows, `xw_team_season`, C6, and `history_reconcile.py` switched to team-by-team | 2 hours |
 | 3 | v25 typed DDL for the history tables; the per-loader drift checks in section 2 and the `schema_allowed_gaps` seed; loaders switched to `INSERT ... BY NAME` | 6 hours of code, then a reload on the iMac. I haven't timed the reload: Statcast and events are the long ones. Plan on an evening. |
 | 4 | `xw_person`, `xw_unmapped`, `xw_ambiguous`, C1-C5; a person reviews every C3/C4 allowlist entry by hand, with a reason recorded for each | 3 hours, plus review time that depends on the unmapped count |
-| 5 | Conformed views (section 3), the events league split (1 hour), including the `error()` withholding, the `team_key` rows for MLB's extra Negro League clubs and `mlb_listed`; C7, C8, C11, C12, C13 (the `negro_league_club_xw` table, reviewed by hand) and C14; the raw-table test from D4 | 8 hours |
+| 5 | Conformed views (section 3), the events league split and C15 (2 hours), including the `error()` withholding, the `team_key` rows for MLB's extra Negro League clubs and `mlb_listed`; C7, C8, C11, C12, C13 (the `negro_league_club_xw` table, reviewed by hand) and C14; the raw-table test from D4 | 9 hours |
 | 6 | The `coverage.py` contract (section 5), `CROSS_SOURCE_PERSON`, `NEGRO_LEAGUE_CLUBS` and the `TEAM_SEASON_HISTORY` move (1 hour); the shared deny list in `validate.py` and the `discover_metrics` table test, with tests (2 hours); the D4 test with its team-column check (2 hours); the canary harness with its proxy connection, history-only fixture and planted values (3 hours); the stale `verify.py` comment and the 2010 window repeats (1 hour) | 9 hours |
 | 7 | Migration 1 (`hist.game_logs`), gated on C10 | 3 hours |
 | 8 | Migration 2: `statcast_tracked_players`, the four ingests write to it, same-population views, gated on C9 and the daily league append | A day, after that append exists |
 
-Steps 1-7 add up to 33 hours of code, four working days at the low end. On top of that come the reload on the iMac (untimed) and two hand
+Steps 1-7 add up to 34 hours of code, four working days at the low end. On top of that come the reload on the iMac (untimed) and two hand
 reviews whose size nobody knows yet: the C3/C4 allowlists and the C13 club
 crosswalk, which has at least 40 unmatched club-seasons. If each review fits
 in a day, the range is four to six working days. If step 1's coverage count
@@ -483,6 +484,17 @@ a season for 1934-1936. What's left gets measured during the build:
   table would go stale unseen. Revisit after step 6 exists: time the real access
   pattern against the view, and if a table is still needed, give it a freshness
   guard that fails visibly when any source changes, `hist` included.
+- Decision for Rob: which way events-based claims default. The events layer holds
+  2,170 Negro League games from 1920-1948 that no game log covers (94, 1,083 and 993
+  by decade, plus 28 in other decades). Option A, major-league only: a claim such
+  as "first since 1908" counts only event games that match a game log, and
+  1920-1948 Negro League games are left out. Option B, official MLB: the claim
+  counts the Negro League games too, because MLB counts those leagues as major
+  league since 2020, and says so. Option A is the default until Rob picks, since
+  the scope guard can then enforce it from `league_tag`. Once chosen, the C2
+  reason for most of the 359 unmapped IDs becomes "a player in non-major event
+  games the register doesn't carry", shown by the `league_tag` of the games each
+  ID appears in. That reason is not written yet.
 - Ordering rule for the allowlists. No C2, C3 or C4 allowlist entry is written
   until the per-claim `xw_unmapped` lookup is wired into `can_support`. Today
   nothing reads `xw_unmapped`, and `coverage.audit` and `can_support` never call
