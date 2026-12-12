@@ -12,7 +12,7 @@ import duckdb
 
 logger = logging.getLogger(__name__)
 
-SCHEMA_VERSION = 24
+SCHEMA_VERSION = 25
 
 DDL_STATEMENTS: tuple[str, ...] = (
     """
@@ -670,6 +670,73 @@ DDL_STATEMENTS: tuple[str, ...] = (
         source            VARCHAR NOT NULL,
         ingested_at       TIMESTAMP DEFAULT CURRENT_TIMESTAMP
     )
+    """,
+    # The Chadwick Bureau person register (ODC-BY), loaded whole from its
+    # people-*.csv files at one pinned commit. person_key is Chadwick's own
+    # key_person, so a player with no MLBAM ID (most of the 19th century) still
+    # has a key. mlbam_id is BIGINT to match Statcast's ID columns. No ID column
+    # is UNIQUE: a duplicate must surface in xw_ambiguous, not abort the load.
+    """
+    CREATE TABLE IF NOT EXISTS people_register (
+        person_key        VARCHAR PRIMARY KEY,
+        mlbam_id          BIGINT,
+        retro_id          VARCHAR,
+        bbref_id          VARCHAR,
+        fangraphs_id      VARCHAR,
+        name_last         VARCHAR,
+        name_first        VARCHAR,
+        name_given        VARCHAR,
+        birth_year        INTEGER,
+        mlb_played_first  INTEGER,
+        mlb_played_last   INTEGER,
+        register_commit   VARCHAR NOT NULL,
+        ingested_at       TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    )
+    """,
+    # One row per current franchise: Lahman franchID to MLB API team_id and the
+    # Statcast abbreviation. Statcast uses these 30 codes for every season from
+    # 2015 on, so no eras; older relocations live in lahman_teams. C6 proves it.
+    """
+    CREATE TABLE IF NOT EXISTS team_franchise_seed (
+        franch_id      VARCHAR PRIMARY KEY,
+        mlb_team_id    INTEGER NOT NULL UNIQUE,
+        statcast_abbr  VARCHAR NOT NULL UNIQUE
+    )
+    """,
+    # The code owns these rows: rewrite them whole so an edit here always lands.
+    "DELETE FROM team_franchise_seed",
+    """
+    INSERT INTO team_franchise_seed VALUES
+        ('ANA', 108, 'LAA'),
+        ('ARI', 109, 'AZ'),
+        ('ATL', 144, 'ATL'),
+        ('BAL', 110, 'BAL'),
+        ('BOS', 111, 'BOS'),
+        ('CHC', 112, 'CHC'),
+        ('CHW', 145, 'CWS'),
+        ('CIN', 113, 'CIN'),
+        ('CLE', 114, 'CLE'),
+        ('COL', 115, 'COL'),
+        ('DET', 116, 'DET'),
+        ('FLA', 146, 'MIA'),
+        ('HOU', 117, 'HOU'),
+        ('KCR', 118, 'KC'),
+        ('LAD', 119, 'LAD'),
+        ('MIL', 158, 'MIL'),
+        ('MIN', 142, 'MIN'),
+        ('NYM', 121, 'NYM'),
+        ('NYY', 147, 'NYY'),
+        ('OAK', 133, 'ATH'),
+        ('PHI', 143, 'PHI'),
+        ('PIT', 134, 'PIT'),
+        ('SDP', 135, 'SD'),
+        ('SEA', 136, 'SEA'),
+        ('SFG', 137, 'SF'),
+        ('STL', 138, 'STL'),
+        ('TBD', 139, 'TB'),
+        ('TEX', 140, 'TEX'),
+        ('TOR', 141, 'TOR'),
+        ('WSN', 120, 'WSH')
     """,
     """
     CREATE TABLE IF NOT EXISTS game_win_probability (
