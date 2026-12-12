@@ -27,13 +27,17 @@ merge into one file.
 
 ### People
 
-The register sits at `hist.chadwick_register` in trades.db (129,012 people, keyed
-by `mlb_player_id`; `private/hist_status.py` reads it there), and the raw CSVs
-are in `data/chadwick_register/`. Nothing in `src/` reads it. v25 loads it into
-padres.db as its own table, so the main database no longer depends on the
-sibling project for keys. Lahman carries no MLBAM ID (`lahman_people` has only
-`playerID`, `bbrefID` and `retroID`), so every Lahman-to-Statcast join goes
-through the register.
+`hist.chadwick_register` in trades.db can't be the person key. It holds
+129,012 rows, every one with a distinct `mlb_player_id`, so it is only the part
+of Chadwick that has MLBAM IDs, and it has no `key_person`. A 19th-century
+player with a Retrosheet and Baseball-Reference ID but no MLBAM ID isn't in it,
+so building on it would push those pre-modern people into `xw_unmapped`. v25
+loads the full register from the raw `people-*.csv` files in
+`data/chadwick_register/` instead, keyed on Chadwick's own `key_person`. That
+also ends padres.db's dependence on the sibling project for keys. Nothing in
+`src/` reads the register today. Lahman carries no MLBAM ID (`lahman_people` has
+only `playerID`, `bbrefID` and `retroID`), so every Lahman-to-Statcast join
+goes through the register.
 
 | Source | ID column(s) | Joins to the register on |
 |---|---|---|
@@ -43,7 +47,7 @@ through the register.
 | Retrosheet events | `BAT_ID`, `PIT_ID`, `RESP_*`, fielder IDs | `key_retro` |
 | Retrosheet transactions | `player` (an ID or, when there isn't one, a name) | `key_retro` |
 | Lahman | `playerID` | `lahman_people.bbrefID` to `key_bbref`, falling back to `lahman_people.retroID` to `key_retro` |
-| bWAR (`hist.bwar_player_seasons`) | `player_ID` | `key_bbref` |
+| bWAR (`hist.bwar_player_seasons`, a view) | `bref_id`, with `mlb_id` as a cross-check | `key_bbref`; where `mlb_id` is set it must equal the register's `key_mlbam` (C5) |
 
 Objects:
 
@@ -101,7 +105,7 @@ readme, Savant's CSV header), held as column tuples in
 | `people_register` | table | `person_key` | Chadwick Bureau register (ODC-BY). |
 | `team_franchise_seed` | table | `franch_id` | Public seed rows. |
 | `history_known_disagreements` | table | `(season, team_retro)` | The 25 team-seasons from `history_reconcile.py`, each with a `reason` (`forfeit` or `unexplained`). Moving them out of `private/` makes the trap queryable. |
-| `retrosheet_game_logs` | table | `(game_date, h_team, game_number, source_file)` | 161 fields plus `game_date, season, source_file, source`. The key is a candidate until the first typed load proves it unique; a duplicate fails that load. |
+| `retrosheet_game_logs` | table | `(game_date, h_team, game_number, source_file)` | 161 fields plus `game_date, season, source_file, source`. The key has 0 duplicates in today's load, and a duplicate fails a future one. |
 | `retrosheet_events` | table | `(GAME_ID, EVENT_ID)` | 161 columns: the 160 from cwevent plus `season`. |
 | `statcast_all_pitches` | table | `(game_pk, at_bat_number, pitch_number)` | 120 columns (8,565,721 rows today). The DDL keeps the loaded types, BIGINT for IDs and `season`, so v25 needs no cast on reload. |
 | `batting_stance` | table | `(player_id, season, bat_side)` | DDL moves from `stance_load.py` unchanged. |
@@ -148,6 +152,9 @@ Phrasing rules follow from the columns, and the scope guard will enforce them:
 | Value, "all-time", "first Padre ever" | bWAR | Unchanged. The only source that earns those claims. |
 | Transactions | `retrosheet_transactions` up to 2009, `mlb_transactions_league` from 2010 | Unchanged windows. |
 | An event inside a game, 1908-2014 | `retrosheet_events` | Every logged game has events from 1908 on. Statcast takes over in 2015. |
+| Statcast season aggregates (`statcast_batting_expected`, `statcast_batter_percentile_ranks`, `statcast_batter_exitvelo_barrels`) | main | Both databases have these tables. Main is the fresh ingest, and `resolve_table()` already prefers it. hist is a fallback only for a season main lacks, and a claim read from hist names it. |
+| Plate-appearance history (`hist.retrosheet_pa_matchups`, `hist.retrosheet_game_appearances`) | `retrosheet_events` in main | The hist tables are older derivations. A December 10 check (in `private/ideas.md`) found `retrosheet_pa_matchups` covers only 2010-2024 with no batter ID. Appearances and matchups become views over the events. Nothing in `src/` reads the hist copies. |
+| Ballparks (`hist.retrosheet_parks`) | hist, until a park claim needs it | It's the only park table and nothing reads it yet. Load it into main when a view first joins `park_id`. |
 
 ### Migration (sketch, not done here)
 
@@ -193,9 +200,9 @@ logic against small fixtures, because the laptop holds no data.
 |---|---|---|
 | C1 | Every Statcast `batter`, `pitcher`, `fielder_2`..`9` and `batting_stance.player_id` maps to a person | 0 unmapped |
 | C2 | Every Retrosheet game-log and event person ID maps | 0 unmapped (umpires may need an allowlist; measure first) |
-| C3 | Every `lahman_people.playerID` maps | Unmapped count equals a recorded allowlist; a new one fails |
-| C4 | Every bWAR `player_ID` maps | Same rule as C3 |
-| C5 | `xw_ambiguous` | Empty |
+| C3 | Every `lahman_people.playerID` maps (24,270 people: 22,995 with a `bbrefID`, 23,373 with a `retroID`) | Unmapped count equals a recorded allowlist; a new one fails |
+| C4 | Every bWAR `bref_id` maps | Same rule as C3 |
+| C5 | `xw_ambiguous`, including any bWAR `mlb_id` that disagrees with the register | Empty |
 | C6 | `main.standings` 2010-2025 joins `team_seasons` one-to-one through `xw_team_season`, with equal W-L | 480 rows, 0 differences |
 | C7 | Game-log W-L vs Lahman W-L, major leagues | The difference set equals `history_known_disagreements` exactly; a stale entry fails too |
 | C8 | `statcast_thrown_pitches` regular season vs MLB `numberOfPitches` | Equal for 2016-2026; 2015 within the loader's tolerance |
@@ -211,7 +218,7 @@ C8 needs the MLB API, so it runs at load time in the loader, as it does today, a
 
 | Step | Work | Estimate |
 |---|---|---|
-| 1 | `people_register` DDL; private loader from `data/chadwick_register/` | 1 hour |
+| 1 | `people_register` DDL; private loader from the full `people-*.csv` files, then measure how many Lahman and Retrosheet IDs it covers | 1.5 hours |
 | 2 | `team_franchise_seed` rows, `xw_team_season`, C6, and `history_reconcile.py` switched to team-by-team | 2 hours |
 | 3 | v25 typed DDL for the history tables; loaders switched to `INSERT ... BY NAME` | 4 hours of code, then a reload on the iMac. I haven't timed the reload: Statcast and events are the long ones. Plan on an evening. |
 | 4 | `xw_person`, `xw_unmapped`, `xw_ambiguous`, C1-C5; fill the C3/C4 allowlists from the first run | 3 hours |
@@ -225,12 +232,11 @@ each other. Everything after step 4 depends on 1-4.
 
 ## Open before approval
 
-- The first iMac probe settled the team codes, the Lahman and Statcast columns,
-  play-by-play coverage and both `standings` tables. Three questions are still
-  open, and a second read-only probe answers them: the register's column names
-  (the design assumes Chadwick's `key_*` names), the Padres' `franchID` in
-  `lahman_teams` (a lookup on `'SDP'` came back empty), and whether the
-  `retrosheet_game_logs` key is unique.
-- Whether C2 needs an umpire allowlist is measured on the first run of step 4.
+Two iMac probes settled the inputs this design depends on. What's left gets
+measured during the build, not before approval:
+
+- How many Lahman and Retrosheet IDs the full register covers (step 1). That
+  count sets the C3 allowlist.
+- Whether C2 needs an umpire allowlist (step 4).
 - Register license. The Chadwick register is ODC-BY. Credit it next to Lahman's
   CC BY-SA 3.0 note wherever history-backed numbers are published.
