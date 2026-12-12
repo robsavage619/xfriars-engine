@@ -17,6 +17,7 @@ if TYPE_CHECKING:
 TICKER_ROWS = 5
 ROAD_W = 450  # px a zero-based road spans on the breakaway card
 DISK_R = 15  # px radius of one rider disk
+LANE_GAP = 110  # px two disks in one lane must clear, so each name fits left of its own disk
 
 
 def _ordinal(n: int) -> str:
@@ -239,7 +240,7 @@ def breakaway_spec(dataset: ChartDataset) -> dict[str, Any]:
     for i in sorted(range(len(rows)), key=lambda k: -values[k]):
         x = values[i] / top * ROAD_W
         lane = next(
-            (n for n, xs in enumerate(lane_x) if all(abs(x - o) >= 2 * DISK_R + 2 for o in xs)),
+            (n for n, xs in enumerate(lane_x) if all(abs(x - o) >= LANE_GAP for o in xs)),
             len(lane_x),
         )
         if lane == len(lane_x):
