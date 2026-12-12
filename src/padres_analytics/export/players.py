@@ -82,6 +82,8 @@ class Mark(_Strict):
     key: str
     label: str
     percentile: int = Field(ge=0, le=100)
+    ranked: int = Field(ge=1)
+    """How many hitters Savant ranked on this mark that season: the comparison group."""
     gloss: str | None = None
     neutral: bool = False
 
@@ -183,6 +185,15 @@ def _bars(conn: duckdb.DuckDBPyConnection, latest: int) -> dict[int, PlayerBars]
     """Each player's bars from his latest ranked season that has any mark."""
     cols = ", ".join(LABELS)
     out: dict[int, PlayerBars] = {}
+    counts = ", ".join(f"COUNT({k})" for k in LABELS)
+    ranked = {
+        int(year): dict(zip(LABELS, ns, strict=True))
+        for year, *ns in conn.execute(
+            f"SELECT year, {counts} FROM statcast_batter_percentile_ranks"
+            " WHERE year >= ? GROUP BY year",
+            [STATCAST_FIRST_YEAR],
+        ).fetchall()
+    }
     cur = conn.execute(
         f"SELECT player_id, player_name, year, ingested_at, {cols}"
         " FROM statcast_batter_percentile_ranks WHERE year >= ? ORDER BY year",
@@ -194,6 +205,7 @@ def _bars(conn: duckdb.DuckDBPyConnection, latest: int) -> dict[int, PlayerBars]
                 key=k,
                 label=LABELS[k],
                 percentile=_whole(v, f"{name} {year} {k}"),
+                ranked=int(ranked[int(year)][k]),
                 gloss=GLOSSES.get(k),
                 neutral=k in NEUTRAL,
             )

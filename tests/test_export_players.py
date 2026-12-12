@@ -57,6 +57,18 @@ def test_bars_sorted_with_weakest_kept_and_gaps_named(
     assert check_players_dir(tmp_path) == 1
 
 
+def test_ranked_counts_every_hitter_savant_ranked_on_that_mark(
+    padres_db: duckdb.DuckDBPyConnection, tmp_path: Path
+) -> None:
+    _roster(padres_db, 1, "Bat, A")
+    _ranks(padres_db, 1, "Bat, A", xwoba=44.0, chase_percent=9.0)
+    _ranks(padres_db, 7, "Other, D", xwoba=50.0, chase_percent=60.0)
+    _ranks(padres_db, 8, "Slow, E", xwoba=10.0)
+    export_players(padres_db, tmp_path)
+    rec = json.loads((tmp_path / "1.json").read_text())
+    assert {m["key"]: m["ranked"] for m in rec["marks"]} == {"xwoba": 3, "chase_percent": 2}
+
+
 def test_fractional_percentile_is_refused(
     padres_db: duckdb.DuckDBPyConnection, tmp_path: Path
 ) -> None:
