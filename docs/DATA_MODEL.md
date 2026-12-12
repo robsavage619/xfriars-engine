@@ -373,7 +373,7 @@ logic against small fixtures, because the laptop holds no data.
 | # | Check | Pass |
 |---|---|---|
 | C1 | Every Statcast `batter`, `pitcher`, `fielder_2`..`9` and `batting_stance.player_id` maps to a person | 0 unmapped |
-| C2 | Every Retrosheet game-log and event person ID maps | 0 unmapped (umpires may need an allowlist; measure first) |
+| C2 | Every Retrosheet game-log and event person ID maps | Same rule as C3, under allowlist source `retrosheet`. Rob chose it on December 12 after step 4 found 359 unmapped IDs, so "0 unmapped" could not pass. |
 | C3 | Every `lahman_people.playerID` maps (24,270 people: 22,995 with a `bbrefID`, 23,373 with a `retroID`) | Unmapped IDs equal a hand-reviewed allowlist, each entry with a reason; a new one fails. The first run's output is a review list and doesn't become the baseline on its own. |
 | C4 | Every bWAR `bref_id` maps | Same rule as C3 |
 | C5 | `xw_ambiguous`, including any bWAR `mlb_id` that disagrees with the register | Empty |
@@ -430,9 +430,8 @@ a season for 1934-1936. What's left gets measured during the build:
   distinct Retrosheet IDs (75,218 rows), nearly all first seen in the 1920s to
   1950s; only one is an umpire (`hp_umpire_id`, one 1978 game), so C2 needs no
   umpire allowlist. 15 of the 359 appear in `lahman_people.retroID`, so Lahman
-  knows them and the register doesn't. C2 as written ("0 unmapped") cannot pass
-  until someone reviews those 359; the open question is whether C2 takes the
-  C3/C4 allowlist rule. C3 fails on the 828 Lahman IDs, all 1872 to 1900, 799 of
+  knows them and the register doesn't. C2 took the C3/C4 allowlist rule (Rob, December 12),
+  so those 359 are a review list too. C3 fails on the 828 Lahman IDs, all 1872 to 1900, 799 of
   them with neither a `bbrefID` nor a `retroID`. C4 fails on 113 bWAR IDs
   (160 rows, 1872 to 1948). C5 finds no bWAR `mlb_id` that disagrees with the
   register, 4 Lahman players whose `bbrefID` and `retroID` name two different

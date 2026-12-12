@@ -228,14 +228,14 @@ _ALLOWLIST_SQL = """
 SELECT 'not allowlisted' AS problem, u.source_id, u.rows, u.first_season, u.last_season
 FROM (SELECT DISTINCT source_id, sum(rows) AS rows, min(first_season) AS first_season,
              max(last_season) AS last_season
-      FROM xw_unmapped WHERE source = '{source}' GROUP BY source_id) u
+      FROM xw_unmapped WHERE source IN ({sources}) GROUP BY source_id) u
 LEFT JOIN xw_allowlist a ON a.source = '{source}' AND a.source_id = u.source_id
 WHERE a.source_id IS NULL
 UNION ALL
 SELECT 'stale allowlist entry', a.source_id, NULL, NULL, NULL
 FROM xw_allowlist a
 WHERE a.source = '{source}'
-  AND a.source_id NOT IN (SELECT source_id FROM xw_unmapped WHERE source = '{source}')
+  AND a.source_id NOT IN (SELECT source_id FROM xw_unmapped WHERE source IN ({sources}))
 ORDER BY 1, 2
 """
 
@@ -252,25 +252,23 @@ CHECKS: tuple[Check, ...] = (
     ),
     Check(
         "C2",
-        ("xw_unmapped",),
-        "every Retrosheet game-log and event person ID maps to a person",
-        """
-        SELECT source, id_column, source_id, rows, first_season, last_season
-        FROM xw_unmapped WHERE source IN ('retrosheet_game_logs', 'retrosheet_events')
-        ORDER BY rows DESC, source_id
-        """,
+        ("xw_unmapped", "xw_allowlist"),
+        "Retrosheet IDs with no person equal the hand-reviewed allowlist (source 'retrosheet')",
+        _ALLOWLIST_SQL.format(
+            source="retrosheet", sources="'retrosheet_game_logs', 'retrosheet_events'"
+        ),
     ),
     Check(
         "C3",
         ("xw_unmapped", "xw_allowlist"),
         "Lahman IDs with no person equal the hand-reviewed allowlist",
-        _ALLOWLIST_SQL.format(source="lahman_people"),
+        _ALLOWLIST_SQL.format(source="lahman_people", sources="'lahman_people'"),
     ),
     Check(
         "C4",
         ("xw_unmapped", "xw_allowlist", "hist.bwar_player_seasons"),
         "bWAR IDs with no person equal the hand-reviewed allowlist",
-        _ALLOWLIST_SQL.format(source="bwar"),
+        _ALLOWLIST_SQL.format(source="bwar", sources="'bwar'"),
     ),
     Check(
         "C5",

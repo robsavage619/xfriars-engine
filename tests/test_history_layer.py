@@ -125,6 +125,34 @@ def test_statcast_ids_map_through_mlbam_and_an_unknown_one_is_named(
     assert failing(conn, "C1").status == "pass"
 
 
+def test_retrosheet_unmapped_must_equal_the_allowlist_both_ways(
+    conn: duckdb.DuckDBPyConnection,
+) -> None:
+    people(conn, ("p1", 100, "aaaaa001", "aaaaa01"))
+    conn.execute(
+        "INSERT INTO retrosheet_events (GAME_ID, EVENT_ID, BAT_ID, PIT_ID, season) "
+        "VALUES ('A', 1, 'aaaaa001', 'qqqqq111', 1940)"
+    )
+    conn.execute(
+        "INSERT INTO retrosheet_game_logs (game_date, season, source_file, hp_umpire_id) "
+        "VALUES ('1940-04-01', 1940, '1940', 'umpir101')"
+    )
+    new = failing(conn, "C2")
+    assert (new.status, [r[:2] for r in new.sample]) == (
+        "fail",
+        [("not allowlisted", "qqqqq111"), ("not allowlisted", "umpir101")],
+    )
+    conn.execute(
+        "INSERT INTO xw_allowlist (source, source_id, reason) VALUES "
+        "('retrosheet', 'qqqqq111', 'not in the register'), "
+        "('retrosheet', 'umpir101', 'umpire, not a player')"
+    )
+    assert failing(conn, "C2").status == "pass"
+    conn.execute("DELETE FROM retrosheet_events")
+    stale = failing(conn, "C2")
+    assert (stale.status, stale.sample[0][:2]) == ("fail", ("stale allowlist entry", "qqqqq111"))
+
+
 def test_a_missing_or_empty_id_is_not_an_unmapped_person(conn: duckdb.DuckDBPyConnection) -> None:
     people(conn, ("p1", 100, "aaaaa001", "aaaaa01"))
     conn.execute(
@@ -146,8 +174,11 @@ def test_retrosheet_game_log_and_event_ids_are_checked_by_column(
         "INSERT INTO retrosheet_events (GAME_ID, EVENT_ID, BAT_ID, season) "
         "VALUES ('A', 1, 'aaaaa001', 2000), ('A', 2, 'qqqqq111', 2000)"
     )
-    result = failing(conn, "C2")
-    assert sorted((r[0], r[1], r[2]) for r in result.sample) == [
+    create_views(conn, temporary=True)
+    rows = conn.execute(
+        "SELECT source, id_column, source_id FROM xw_unmapped ORDER BY 1"
+    ).fetchall()
+    assert rows == [
         ("retrosheet_events", "BAT_ID", "qqqqq111"),
         ("retrosheet_game_logs", "hp_umpire_id", "zzzzz999"),
     ]
