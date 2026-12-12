@@ -214,13 +214,25 @@ def export_story(
     out_dir: Path,
     *,
     render_fn: Callable[..., Path] | None = None,
+    card: Path | None = None,
 ) -> Path:
-    """Write ``<out_dir>/<candidate_id>.json`` and its card PNG, after every gate passes.
+    """Write ``<out_dir>/<candidate_id>.json`` and its card ``<out_dir>/og/<candidate_id>.png``.
+
+    The gates run first. The ``og/`` path matches the chase record, so one copy of
+    ``out_dir`` onto the site (data into ``src/data/stories``, ``og/`` into ``public``) serves both.
 
     The card is the one the engine rendered for the draft (renders raise on a failed
     layout check, so a PNG on disk has passed it). Drafts still ``pending`` or
     ``rejected`` are refused. With the likeness flag set the stored card is not reused:
     the dataset is re-rendered without headshots or logos.
+
+    Args:
+        conn: Open connection.
+        candidate_id: The candidate to export.
+        out_dir: Directory for the record and ``og/`` card.
+        render_fn: Card renderer, for the likeness re-render.
+        card: The card PNG to use instead of the draft's stored ``media_path``, which is an
+            absolute path on the machine that rendered it.
 
     Raises:
         ExportError: Missing candidate, draft or card, or any failed gate.
@@ -246,9 +258,9 @@ def export_story(
         raise ExportError(f"{candidate_id}: no verified, approved or posted feed draft")
     caption, media_path = draft
 
-    src = Path(media_path) if media_path else None
-    out_dir.mkdir(parents=True, exist_ok=True)
-    dest = out_dir / f"{candidate_id}.png"
+    src = card or (Path(media_path) if media_path else None)
+    dest = out_dir / "og" / f"{candidate_id}.png"
+    dest.parent.mkdir(parents=True, exist_ok=True)
     if likeness_off():
         src = _rerender(facts_json, dest, render_fn)
     if src is None or not src.is_file() or not src.read_bytes()[:8] == _PNG_MAGIC:
@@ -274,7 +286,7 @@ def export_story(
             "sources": [s for s in [facts_json.get("source")] if s],
             "through": as_of,
             "facts": {k: v for k, v in flat.items() if isinstance(v, str | int | float)},
-            "card": {"file": dest.name, "alt": build_alt_text(facts_json)},
+            "card": {"file": f"og/{dest.name}", "alt": build_alt_text(facts_json)},
         }
     )
     gate(record, facts_json, league_source)

@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 import json
+from contextlib import nullcontext
 from pathlib import Path
 
 import duckdb
 import pytest
+from typer.testing import CliRunner
 
+from padres_analytics import cli
 from padres_analytics.export import (
     ExportError,
     build_depths,
@@ -59,8 +62,8 @@ def test_export_writes_record_and_card(
     out = tmp_path / "out"
     path = export_story(padres_db, "c1", out)
     rec = json.loads(path.read_text())
-    assert rec["card"]["file"] == "c1.png" and rec["card"]["alt"]
-    assert (out / "c1.png").read_bytes() == _PNG
+    assert rec["card"]["file"] == "og/c1.png" and rec["card"]["alt"]
+    assert (out / "og" / "c1.png").read_bytes() == _PNG
     assert rec["sources"] == ["Baseball Savant"] and rec["through"] == "2026-06-09"
     assert check_dir(out) == 1
 
@@ -239,3 +242,29 @@ def test_league_reference_prints_only_for_its_own_side(
     depths = build_depths(facts, [{"source_table": table}], "h", league)
     assert (depths["gloss"]["league_average"] is not None) is printed
     assert (depths["league_source"] is not None) is printed
+
+
+def test_export_story_command_writes_the_record_and_refuses_an_unreviewed_draft(
+    padres_db: duckdb.DuckDBPyConnection, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("padres_analytics.storage.db.connect", lambda **k: nullcontext(padres_db))
+    _seed(padres_db, tmp_path, "Tatis barrels 18.2%, 4th in MLB in the Statcast era.")
+    out = tmp_path / "site"
+    ok = CliRunner().invoke(cli.app, ["export-story", "c1", "--out", str(out)])
+    assert ok.exit_code == 0 and (out / "c1.json").is_file() and (out / "og" / "c1.png").is_file()
+    padres_db.execute("UPDATE tweet_drafts SET status = 'pending'")
+    refused = CliRunner().invoke(cli.app, ["export-story", "c1", "--out", str(tmp_path / "x")])
+    assert refused.exit_code == 1 and "no verified, approved or posted feed draft" in refused.output
+
+
+def test_card_override_replaces_a_stored_path_from_another_machine(
+    padres_db: duckdb.DuckDBPyConnection, tmp_path: Path
+) -> None:
+    _seed(padres_db, tmp_path, "Tatis barrels 18.2%, 4th in MLB in the Statcast era.")
+    padres_db.execute("UPDATE tweet_drafts SET media_path = '/Users/elsewhere/cards/c1.png'")
+    with pytest.raises(ExportError, match="no rendered PNG card"):
+        export_story(padres_db, "c1", tmp_path / "a")
+    here = tmp_path / "here.png"
+    here.write_bytes(_PNG)
+    export_story(padres_db, "c1", tmp_path / "b", card=here)
+    assert (tmp_path / "b" / "og" / "c1.png").read_bytes() == _PNG

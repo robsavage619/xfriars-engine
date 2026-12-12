@@ -2503,6 +2503,35 @@ def export_chase_cmd(
     typer.echo(f"wrote {path}")
 
 
+@app.command("export-story")
+def export_story_cmd(
+    candidate_id: str = typer.Argument(
+        ..., help="A candidate with a verified, approved or posted feed draft."
+    ),
+    out: Path = typer.Option(
+        Path("data/site"), "--out", help="Directory for <id>.json and og/<id>.png."
+    ),
+    card: Path = typer.Option(
+        None, "--card", help="Card PNG to use instead of the draft's stored path."
+    ),
+) -> None:
+    """Export one reviewed story record and its card for the public site.
+
+    Refuses, and says why, if the draft is not reviewed, the card is missing, or a gate fails.
+    """
+    configure_logging()
+    from padres_analytics.export import ExportError, export_story
+    from padres_analytics.storage.db import connect
+
+    with connect(read_only=True) as conn:
+        try:
+            path = export_story(conn, candidate_id, out, card=card)
+        except ExportError as exc:
+            typer.echo(f"export refused: {exc}", err=True)
+            raise typer.Exit(code=1) from exc
+    typer.echo(f"wrote {path}")
+
+
 @app.command("export-travel")
 def export_travel_cmd(
     season: int = typer.Option(2024, "--season", help="Season for the leaderboard."),
