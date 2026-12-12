@@ -1,6 +1,6 @@
 # Data modeling layer: design for approval
 
-Status: approved December 11, 2026. Steps 1-2 are built and pass on the iMac (620e2c2). Steps 5-6 were revised after a third referee BLOCK: team results are withheld in the data, not by a caption label. Schema v25.
+Status: approved December 11, 2026. Steps 1-2 are built and pass on the iMac (620e2c2). Steps 5-6 were revised after four referee BLOCKs and a fifth review: team results are withheld in the data, not by a caption label. Schema v25.
 
 The raw history is loaded and reconciled on the iMac. What's missing is the layer
 that joins it safely: shared keys, typed tables and views that encode the traps,
@@ -146,7 +146,7 @@ views are public, and the DDL holds no data.
 | `bat_tracking_coverage` | `statcast_bat_tracking` | Per season: first and last tracked date, swings and a `full_season` flag. 2023 is `false` because Savant started tracking mid-season. A change claim needs a `full_season` baseline, so the earliest baseline is 2024. |
 | `games` | `retrosheet_game_logs` + `xw_team_season` | `game_type` from `source_file` (a four-digit file is regular season; the others are postseason and All-Star), `home_franch`, `visitor_franch`, the winner from scores, and the forfeit winner from `forfeit_info`. |
 | `team_seasons` | `lahman_teams` + `games` + `history_known_disagreements` + `negro_league_teams` | One row per team-season on either list, keyed `(season, team_key)` (D2). Two league flags: `in_retrosheet_major_logs` (`lgID IN ('NA','NL','AL','AA','UA','PL','FL')`) matches the leagues Retrosheet's major-league game logs cover and exists only for the game-log comparison (C7). `mlb_official_major` follows MLB's 2020 definition: NL, AL, AA, UA, PL and FL, plus the Negro Leagues of 1920-1948 (`NNL`, `ECL`, `ANL`, `EWL`, `NSL`, `NN2`, `NAL`), and not the 1871-1875 National Association, which MLB doesn't recognize. Other Lahman leagues (`INT`, `IND` and so on) have both flags false. Then Lahman `W, L` (which leave forfeits out), game-log `gl_w, gl_l`, and `disagreement` (NULL, `forfeit` or `unexplained`). For 1920-1948 the Negro League rows follow both lists: a club MLB lists that Lahman lacks gets an identity-only row (`source = 'mlb_api'`), and a Lahman club MLB doesn't list keeps its row with `mlb_listed = false`, so club counts can follow MLB's 384 and nothing is dropped. A record claim for a flagged season names its source. |
-| `retrosheet_events_by_season` | existing view, extended | Adds `pbp_share = games_with_events / games` and `complete = games_with_events = games`. |
+| `retrosheet_events_by_season` | existing view, extended | `retrosheet_events` is not major-league only. Measured on the iMac (December 12): 2,170 event games from in the 1920s to 1940s have no game-log row (94 in the 1920s, 1,083 in the 1930s, 993 in the 1940s), and their home codes are Negro League clubs (`KCM`, `PH5`, `CAG`, `BLG`, `NW2`, `HOM`, `BIR`); the 1900s, 1910s, 1950s and 1960s add 9, 10, 8 and 1. The view counts `games_with_events` only for event games that match a game-log row (same season, date and home team), adds `other_games_with_events` for the rest, and computes `pbp_share = games_with_events / games` and `complete = games_with_events = games` from the matched count, so Negro League games can't hide missing AL/NL games. |
 
 Phrasing rules follow from the columns, and the scope guard will enforce them:
 
@@ -196,10 +196,13 @@ Phrasing rules follow from the columns, and the scope guard will enforce them:
     its comment says the registry "is ignored as a metric source".
     `load_registry` feeds only `.scan`: `cli.py`, `base.py`, `pitching_change.py`,
     `learn/features.py` and `app/chains.py` read nothing else, and no `src/`
-    reader of `Registry.metrics` exists. What holds the scan engine to the
-    Statcast percentile and expected-stat tables is `discovery.py:148-153`,
-    the fixed tuples `_PERCENTILE_TABLES` and `_EXPECTED_GAPS`. Nothing tests
-    that today. Step 6 adds a test that `discover_metrics` returns metrics from
+    reader of `Registry.metrics` exists. What holds the scan engine to its
+    tables is two fixed sources. `discovery.py:148-153` holds the tuples
+    `_PERCENTILE_TABLES` and `_EXPECTED_GAPS`. `scanner.run` also calls
+    `_scan_aggregates` (`scanner.py:572-605`), which runs `BATTER_AGGS` over
+    `statcast_batter_pitches` (`aggregates.py:114-148`) under literal table
+    names, so a history table added there trips the D4 test. Nothing tests
+    the discovery tuples today. Step 6 adds a test that `discover_metrics` returns metrics from
     those tuples' tables only, so widening discovery to the whole schema fails
     it. The scan engine also skips any metric whose grain isn't
     `player_season` (`scanner.py:189-199`) and applies the Padres focal filter;
@@ -217,8 +220,9 @@ Phrasing rules follow from the columns, and the scope guard will enforce them:
     raw `lahman_teams` and `lahman_pitching` included. A club sum is blocked
     there today only by the fixed `player_id` default and the
     `select`/`from`/`group` keyword ban. `validate.py` gets a deny list for
-    `lahman_*`, `negro_league_*`, `retrosheet_*`, `team_seasons` and `games`,
-    and a team column as `id_col`. Its fragment check already covers
+    `lahman_*`, `negro_league_*`, `retrosheet_*`, `team_seasons` and `games`.
+    `HypothesisSpec` has no `id_col` field (`to_metric_spec()` takes the
+    `player_id` default), so no team-column rule is needed. Its fragment check already covers
     `derived_expr` and `filter_sql`, which is why a subquery fails there.
   - The D4 test, extended. A `src/` module that names a raw history table
     (`lahman_*`, `retrosheet_*`, `negro_league_*`) or a conformed team view
@@ -227,9 +231,15 @@ Phrasing rules follow from the columns, and the scope guard will enforce them:
     `lahman_pitching` also fails if its SQL literals group by a team column
     (`team_id`, `teamID`, `team_key`). Today the only modules that name
     `lahman_*` or `negro_league_*` are `storage/coverage.py`,
-    `storage/schemas.py` and `storage/history.py`, and the one other raw
+    `storage/schemas.py`, `storage/history.py` and `storage/history_tables.py`, and the one other raw
     reader, `detect/offseason.py`, reads `retrosheet_transactions`. The
-    check reads literals only, so SQL assembled from fragments escapes it.
+    check reads literals only, so SQL assembled from fragments escapes it. It
+    matches `team_seasons` and `games` only after `FROM` or `JOIN` in a SQL
+    string, never as a bare word: `team_seasons` is also a Python function name
+    in `study/travel.py` and `export/travel.py`, and `games` is an alias in
+    `detect/park.py` and a word in 35 modules. Today no `src/` module reads
+    either view in SQL, because neither exists yet, so the allowlist starts with
+    the one `retrosheet_transactions` entry.
   - The canary, narrowed. A fixture for every detector's inputs isn't
     feasible: the detectors catch exceptions in 58 `except Exception`
     handlers (48 in `detect/*.py`, 10 in `detect/hypothesis/`), and their input
@@ -384,7 +394,7 @@ still says "2010 to present" and merges into this file later.
 | `STATCAST_HISTORY` | `statcast_thrown_pitches` | 2015-2026 | C8 fails |
 | `SWING_PATH_CHANGE` | `bat_tracking_coverage` | Baseline 2024 on | No `full_season` baseline before the subject season |
 | `BATTING_STANCE` | `batting_stance` | 2023-2026 | Unchanged |
-| `PLAY_BY_PLAY_HISTORY` (shipped in fa811e7) | `retrosheet_events` | 1908-2025 | C11 fails |
+| `PLAY_BY_PLAY_HISTORY` (shipped in fa811e7) | `retrosheet_events` | 1908-2025, for games that match a game-log row; events for other leagues are outside the window and no claim reads them as "major league" | C11 fails |
 | `CROSS_SOURCE_PERSON` (new) | `xw_person` | n/a | C1-C5 fail, or the claim's person is in `xw_unmapped` |
 
 Any claim whose SQL joins two sources on a person also needs `CROSS_SOURCE_PERSON`.
@@ -408,7 +418,7 @@ logic against small fixtures, because the laptop holds no data.
 | C8 | `statcast_thrown_pitches` regular season vs MLB `numberOfPitches` | Equal for 2016-2026; 2015 within the loader's tolerance |
 | C9 | Each per-player view vs the table it replaces, every season | Equal row count per key in both directions, equal values on the columns detectors read |
 | C10 | `hist.game_logs` vs `games`, Padres 1990-2024 | Equal per-season counts and W-L |
-| C11 | `retrosheet_events_by_season` | `games_with_events <= games` every season, and `complete` matches |
+| C11 | `retrosheet_events_by_season` | `games_with_events <= games` every season, counting only event games that match a game-log row, and `complete` matches. Event games with no game-log row are reported in `other_games_with_events`, not checked. |
 | C12 | `bat_tracking_coverage` | 2023 `full_season = false`; 2024 on `true` |
 | C13 | Lahman's 1920-1948 Negro League team-seasons (344) vs `negro_league_teams` (384) | Every club-season on either side maps one-to-one through `negro_league_club_xw(season, mlb_team_id, lahman_team_id, reason)`, a hand-reviewed table. A club-season with no partner (at least 40, since the gap is net) appears there with a NULL partner and a reason. A many-to-one match, or a club-season missing from the table, fails. It covers club identity only; 1920-1948 Negro League team results stay out of every claim before and after it passes (section 3). |
 | C14 | `games` | Every game's two teams join `team_seasons` with `in_retrosheet_major_logs = true`, so no Negro League game reaches `gl_w`, `gl_l` or `GAME_HISTORY` unflagged. |
@@ -424,12 +434,12 @@ C8 needs the MLB API, so it runs at load time in the loader, as it does today, a
 | 2 | `team_franchise_seed` rows, `xw_team_season`, C6, and `history_reconcile.py` switched to team-by-team | 2 hours |
 | 3 | v25 typed DDL for the history tables; the per-loader drift checks in section 2 and the `schema_allowed_gaps` seed; loaders switched to `INSERT ... BY NAME` | 6 hours of code, then a reload on the iMac. I haven't timed the reload: Statcast and events are the long ones. Plan on an evening. |
 | 4 | `xw_person`, `xw_unmapped`, `xw_ambiguous`, C1-C5; a person reviews every C3/C4 allowlist entry by hand, with a reason recorded for each | 3 hours, plus review time that depends on the unmapped count |
-| 5 | Conformed views (section 3), including the `error()` withholding, the `team_key` rows for MLB's extra Negro League clubs and `mlb_listed`; C7, C8, C11, C12, C13 (the `negro_league_club_xw` table, reviewed by hand) and C14; the raw-table test from D4 | 7 hours |
+| 5 | Conformed views (section 3), the events league split (1 hour), including the `error()` withholding, the `team_key` rows for MLB's extra Negro League clubs and `mlb_listed`; C7, C8, C11, C12, C13 (the `negro_league_club_xw` table, reviewed by hand) and C14; the raw-table test from D4 | 8 hours |
 | 6 | The `coverage.py` contract (section 5), `CROSS_SOURCE_PERSON`, `NEGRO_LEAGUE_CLUBS` and the `TEAM_SEASON_HISTORY` move (1 hour); the shared deny list in `validate.py` and the `discover_metrics` table test, with tests (2 hours); the D4 test with its team-column check (2 hours); the canary harness with its proxy connection, history-only fixture and planted values (3 hours); the stale `verify.py` comment and the 2010 window repeats (1 hour) | 9 hours |
 | 7 | Migration 1 (`hist.game_logs`), gated on C10 | 3 hours |
 | 8 | Migration 2: `statcast_tracked_players`, the four ingests write to it, same-population views, gated on C9 and the daily league append | A day, after that append exists |
 
-Steps 1-7 add up to 32 hours of code, four working days at the low end. On top of that come the reload on the iMac (untimed) and two hand
+Steps 1-7 add up to 33 hours of code, four working days at the low end. On top of that come the reload on the iMac (untimed) and two hand
 reviews whose size nobody knows yet: the C3/C4 allowlists and the C13 club
 crosswalk, which has at least 40 unmatched club-seasons. If each review fits
 in a day, the range is four to six working days. If step 1's coverage count
@@ -490,7 +500,10 @@ a season for 1934-1936. What's left gets measured during the build:
   same first five characters and a different suffix (`haywb102` against a
   different Haywood), and 172 have none. 144 first appear in the 1930s and 116
   in the 1940s. Whether a sibling is the same person renumbered or a different
-  one needs names from the mirror's reference files, so no cause is final yet.
+  one needs names from the mirror's reference files, so no cause is final yet. A version gap is ruled out: the register's current head is the
+  pin (836c6e8, December 2) and is newer than the mirror (118094b, August 12), and 0 of the
+  359 map there. The unmapped IDs also fit the events layer holding Negro League and other
+  non-major games (see `retrosheet_events_by_season`), whose players the register may not carry.
 - Settled in step 3: `retrosheet_events` had 192 duplicate `(GAME_ID, EVENT_ID)`
   pairs, from three games (1935 PRG193512012, 1943 CI2194308030, 1945
   NY6194505230). Each game is listed twice in Retrosheet's own `.EVR` file for its
