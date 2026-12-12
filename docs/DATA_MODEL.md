@@ -483,7 +483,14 @@ a season for 1934-1936. What's left gets measured during the build:
   mirror (118094b), or a join defect. The 15 that Lahman's `retroID` knows get a
   byte-for-byte comparison against `people_register.retro_id`, because
   `register_load.py` applies `NULLIF` only, with no trim and no case folding.
-  Nothing has yet shown that the register lacks them.
+  Nothing has yet shown that the register lacks them. First sort (December 12,
+  read-only on the iMac): no ID matches the register after trimming and
+  lowercasing, and none of the 15 Lahman-known IDs matches byte for byte, so
+  trim and case are ruled out. 187 of the 359 have a register sibling with the
+  same first five characters and a different suffix (`haywb102` against a
+  different Haywood), and 172 have none. 144 first appear in the 1930s and 116
+  in the 1940s. Whether a sibling is the same person renumbered or a different
+  one needs names from the mirror's reference files, so no cause is final yet.
 - Settled in step 3: `retrosheet_events` had 192 duplicate `(GAME_ID, EVENT_ID)`
   pairs, from three games (1935 PRG193512012, 1943 CI2194308030, 1945
   NY6194505230). Each game is listed twice in Retrosheet's own `.EVR` file for its
