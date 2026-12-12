@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING, Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from padres_analytics.config import likeness_off
-from padres_analytics.glossary import GLOSSARY, _fmt, explain
+from padres_analytics.glossary import GLOSSARY, explain
 from padres_analytics.tweets.alt_text import build_alt_text
 from padres_analytics.tweets.verify import check_scope_upgrade, digit_audit
 
@@ -144,8 +144,8 @@ def build_depths(
     """Verdict, gloss and proof for one candidate, lifted from its stored facts.
 
     Nothing is computed: the verdict restates the hero or framing, the gloss is the
-    glossary's definition plus its league reference (for a term whose league value comes
-    from the data, the engine's text in ``league`` keyed by slug, else none), and the
+    glossary's definition plus the engine's league reference from ``league`` keyed by slug
+    (none when the engine has no value for it; the glossary's typed anchors never print), and the
     proof copies the sample size, population, source and first provenance query.
     ``league_source`` holds the values the league reference was built from, for the gate.
     """
@@ -164,12 +164,7 @@ def build_depths(
     for label in labels:
         slug = _slug(label) if isinstance(label, str) else ""
         if slug in GLOSSARY and (text := explain(slug)):
-            term = GLOSSARY[slug]
-            if term.show_average:
-                league_source = {"value": _fmt(term.average, term.scale)}
-                average: str | None = f"about {league_source['value']}"
-            else:
-                average, league_source = (league or {}).get(slug, (None, None))
+            average, league_source = (league or {}).get(slug, (None, None))
             gloss = {"text": text, "league_average": average}
             break
     sample = next(
@@ -248,18 +243,10 @@ def export_story(
 
     flat = facts_json.get("facts", facts_json) if facts_json.get("kind") == "dataset" else {}
     headline = facts_json.get("headline") or facts_json.get("title") or ""
-    from padres_analytics.export.league import MIN_PA, league_est_woba
+    from padres_analytics.export.league import league_references
 
     season = as_of.year if isinstance(as_of, date) else int(str(as_of)[:4])
-    lw = league_est_woba(conn, season)
-    league: dict[str, tuple[str, dict[str, Any]]] = {}
-    if lw:
-        value = _fmt(lw[0], "rate3")
-        league["xwoba"] = (
-            f"{value} ({season}, PA-weighted, hitters with {MIN_PA}+ PA)",
-            {"value": value, "season": season, "min_pa": MIN_PA},
-        )
-    depths = build_depths(facts_json, provenance, headline, league)
+    depths = build_depths(facts_json, provenance, headline, league_references(conn, season))
     league_source = depths.pop("league_source")
     record = validate_record(
         {

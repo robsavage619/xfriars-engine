@@ -123,7 +123,7 @@ def test_record_carries_verdict_gloss_and_proof(
     )
     rec = json.loads(export_story(padres_db, "c1", tmp_path / "out").read_text())
     assert rec["verdict"] == "Barrel Rate 18.2%, 4th in MLB"
-    assert rec["gloss"]["text"].startswith("Barrel% is") and rec["gloss"]["league_average"]
+    assert rec["gloss"]["text"].startswith("Barrel% is") and rec["gloss"]["league_average"] is None
     assert rec["proof"] == {
         "sample_size": None,
         "control": None,
@@ -194,3 +194,20 @@ def test_gate_audits_the_league_average_against_its_source() -> None:
     assert rec.gloss is not None
     gloss = rec.gloss.model_copy(update={"league_average": ".350 (2026, PA-weighted, 300+ PA)"})
     gate(rec.model_copy(update={"gloss": gloss}), {}, source)
+
+
+def test_barrel_gloss_prints_the_engine_league_rate_never_the_typed_anchor(
+    padres_db: duckdb.DuckDBPyConnection, tmp_path: Path
+) -> None:
+    """The typed 8% never prints; the 2026 per-batted-ball rate over 300+ PA hitters does."""
+    _seed(padres_db, tmp_path, "Tatis barrels 18.2%, 4th in MLB in the Statcast era.")
+    padres_db.execute(
+        "INSERT INTO statcast_batting_expected (player_id, player_name, year, pa, est_woba)"
+        " VALUES (1, 'P, Q', 2026, 500, .320)"
+    )
+    padres_db.execute(
+        "INSERT INTO statcast_batter_exitvelo_barrels (player_id, player_name, year, attempts,"
+        " barrels) VALUES (1, 'P, Q', 2026, 400, 30)"
+    )
+    rec = json.loads(export_story(padres_db, "c1", tmp_path / "out").read_text())
+    assert rec["gloss"]["league_average"] == "7.5% (2026, per batted ball, hitters with 300+ PA)"

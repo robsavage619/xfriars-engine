@@ -13,17 +13,16 @@ from __future__ import annotations
 import sys
 from datetime import date
 from pathlib import Path
-from typing import TYPE_CHECKING, Literal
+from typing import Any, Literal
 
+import duckdb
 from pydantic import BaseModel, ConfigDict
 
 from padres_analytics.detect.sql import available_roster_ids
 from padres_analytics.export import ExportError
 
-if TYPE_CHECKING:
-    import duckdb
-
 MIN_PA = 300
+MIN_RUNS = 10
 PADRES_TEAM_ID = 135
 
 
@@ -68,6 +67,65 @@ def league_est_woba(conn: duckdb.DuckDBPyConnection, season: int) -> tuple[float
     if row is None or not row[1]:
         return None
     return round(float(row[0]), 3), int(row[1])
+
+
+def _row(conn: duckdb.DuckDBPyConnection, sql: str, params: list[object]) -> tuple[Any, ...] | None:
+    try:
+        row = conn.execute(sql, params).fetchone()
+    except duckdb.CatalogException:
+        return None
+    return row if row and row[0] is not None else None
+
+
+def league_references(
+    conn: duckdb.DuckDBPyConnection, season: int
+) -> dict[str, tuple[str, dict[str, Any]]]:
+    """The league reference text for each glossary slug the engine can compute, with its source.
+
+    Each value is the printed text and the numbers it was built from, which the export gate
+    audits it against. A slug the season's data cannot support is left out, so nothing prints.
+    """
+    refs: dict[str, tuple[str, dict[str, Any]]] = {}
+    if lw := league_est_woba(conn, season):
+        v = f"{lw[0]:.3f}".lstrip("0")
+        refs["xwoba"] = (
+            f"{v} ({season}, PA-weighted, hitters with {MIN_PA}+ PA)",
+            {"value": v, "season": season, "min_pa": MIN_PA},
+        )
+    era = _row(conn, "SELECT lg_era FROM league_pitching_constants WHERE season = ?", [season])
+    if era:
+        v = f"{era[0]:.2f}"
+        refs["era"] = (f"{v} ({season} MLB ERA)", {"value": v, "season": season})
+        refs["fip"] = (
+            f"{v} ({season} MLB ERA, which league FIP equals by construction)",
+            {"value": v, "season": season},
+        )
+    brl = _row(
+        conn,
+        "SELECT SUM(b.barrels) * 100.0 / SUM(b.attempts) FROM statcast_batter_exitvelo_barrels b"
+        " JOIN statcast_batting_expected e ON e.player_id = b.player_id AND e.year = b.year"
+        " WHERE b.year = ? AND e.pa >= ? AND b.attempts > 0",
+        [season, MIN_PA],
+    )
+    if brl:
+        v = f"{brl[0]:.1f}"
+        refs["barrel_pct"] = refs["barrel_rate"] = (
+            f"{v}% ({season}, per batted ball, hitters with {MIN_PA}+ PA)",
+            {"value": v, "season": season, "min_pa": MIN_PA},
+        )
+    spd = _row(
+        conn,
+        "SELECT AVG(sprint_speed) FROM statcast_sprint_speed"
+        " WHERE year = ? AND competitive_runs >= ?",
+        [season, MIN_RUNS],
+    )
+    if spd:
+        v = f"{spd[0]:.1f}"
+        refs["sprint_speed"] = (
+            f"{v} ft/s ({season}, average of runners with {MIN_RUNS}+ competitive runs)",
+            {"value": v, "season": season, "min_runs": MIN_RUNS},
+        )
+    return refs
 
 
 def export_league(

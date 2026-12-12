@@ -6,9 +6,9 @@ truth that turns any stat into *what it means* plus *where this value ranks*, so
 accessibility is enforced by construction rather than re-improvised per card.
 
 The benchmark anchors are standard sabermetric rules of thumb (FanGraphs-style
-reference scales), not tuned thresholds — they describe the league, not the
-account's taste. Where the engine has a live league value (e.g. league xwOBA), a
-caller should prefer that; these are the static fallbacks a casual gloss needs.
+reference scales), not tuned thresholds. They only sort a value into a tier and are
+never printed: a printed league value comes from the engine
+(``export.league.league_references``).
 """
 
 from __future__ import annotations
@@ -23,14 +23,12 @@ class Term:
     Attributes:
         name: Display name (e.g. "xwOBA").
         plain: One sentence a casual fan understands — no jargon inside it.
-        average: League-average reference value.
+        average: League-average rule of thumb, used only to sort tiers; never printed.
         elite: Roughly the value that reads as elite.
         higher_is_better: Direction of "good".
         scale: How the value is written ("rate3" = .371, "pct" = 12%, "runs" = 3.20,
             "speed" = 29.1 ft/s, "gap" = +.025).
         ranked: False for a stat where neither direction is good, such as a luck gap.
-        show_average: False when the league value comes from the data, so the typed
-            ``average`` only sorts tiers and is never printed.
     """
 
     name: str
@@ -40,7 +38,6 @@ class Term:
     higher_is_better: bool
     scale: str = "rate3"
     ranked: bool = True
-    show_average: bool = True
 
 
 # Keyed by a stable metric slug. Anchors are league rules of thumb, not gates.
@@ -52,7 +49,6 @@ GLOSSARY: dict[str, Term] = {
         0.320,
         0.370,
         True,
-        show_average=False,
     ),
     "xwoba": Term(
         "xwOBA",
@@ -61,7 +57,6 @@ GLOSSARY: dict[str, Term] = {
         0.320,
         0.370,
         True,
-        show_average=False,
     ),
     "xwobacon": Term(
         "xwOBA on contact",
@@ -211,13 +206,8 @@ def explain(metric: str, value: float | None = None) -> str | None:
         return f"{term.name} is {term.plain}."
     if not term.ranked:
         return f"{term.name} is {term.plain}. Here it is {_fmt(value, term.scale)}."
-    rank = tier(metric, value)
-    if not term.show_average:
-        return f"{term.name} is {term.plain}. At {_fmt(value, term.scale)} that's {rank}."
-    avg = _fmt(term.average, term.scale)
     return (
-        f"{term.name} is {term.plain}. At {_fmt(value, term.scale)} that's {rank} "
-        f"(league average is about {avg})."
+        f"{term.name} is {term.plain}. At {_fmt(value, term.scale)} that's {tier(metric, value)}."
     )
 
 
