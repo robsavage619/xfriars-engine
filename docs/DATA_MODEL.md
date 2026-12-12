@@ -19,7 +19,7 @@ merge into one file.
 | D1 | The person key is the Chadwick register's `key_person`. Every source ID maps to it through one view, and an ID that doesn't map is listed in `xw_unmapped` instead of falling out of an inner join. |
 | D2 | The team key is Lahman's `(yearID, franchID)`. One small seed table maps MLB API `team_id` and Statcast abbreviations onto it. Retrosheet and Baseball-Reference codes already sit in `lahman_teams`. The one exception is the 1920-1948 Negro League clubs MLB lists and Lahman lacks: they have no `franchID`, so `team_seasons` keys every row on `(season, team_key)`, where `team_key` is Lahman's `teamID` or `'mlb:' || team_id` for those clubs, and their `franch_id` is NULL. |
 | D3 | Every history table gets typed DDL in `storage/schemas.py` (v25). The private loaders keep the download and parse steps but switch from `CREATE OR REPLACE TABLE AS` to `INSERT ... BY NAME` into those tables. That insert fails only on an extra column: it rounds a DOUBLE into BIGINT, casts an INTEGER into VARCHAR and fills a missing column with NULL. Section 2 says how each loader catches drift before it inserts. |
-| D4 | Agents query conformed views, not raw tables. Each trap below becomes a column or a filter in a view. A test enforces it for `src/`: any module outside `storage/` that names a raw history table (`lahman_*`, `retrosheet_*`, `negro_league_*`) fails, unless it's on a short allowlist with a reason. Today that list has one entry: `detect/offseason.py` reads `retrosheet_transactions`, which has no conformed view. Private scripts and ad hoc SQL can still read raw tables, so the binding controls for claims are the withholding view and the canary test (section 3). |
+| D4 | Agents query conformed views, not raw tables. Each trap below becomes a column or a filter in a view. A test enforces it for `src/`: any module outside `storage/` that names a raw history table (`lahman_*`, `retrosheet_*`, `negro_league_*`) fails, unless it's on a short allowlist with a reason. Today that list has one entry: `detect/offseason.py` reads `retrosheet_transactions`, which has no conformed view. It binds `src/` producers only. Ad hoc SQL, such as the deep-dive skill's queries, can still read `lahman_teams` and `lahman_pitching` directly, and no code reaches that path (DuckDB can't revoke a column). Closing it means telling those skills to read `team_seasons`, which is a process control and Rob's to make. |
 | D5 | One source wins per question (table below). `hist.game_logs` and the three per-player Statcast event tables (`statcast_pitches`, `statcast_batter_pitches`, `statcast_batted_balls`) get retired through parity checks, never by a quiet switch. |
 | D6 | Join proofs run as SQL checks inside `pad coverage` on the iMac, and a failed check blocks the capability it backs through `can_support`. |
 
@@ -161,60 +161,88 @@ Phrasing rules follow from the columns, and the scope guard will enforce them:
   L and G for all 344 of its rows (probe 3), but nothing checks them: C6
   covers only 2010-2025, C7 leaves them out, and no MLB team-record source is
   loaded. A Negro League team-result claim waits for one.
-- So does any league-wide team claim whose window touches 1920-1948 ("touches"
-  means any overlap: 1901-2025 touches, 1949-2025 doesn't). That includes
-  "major league", "MLB", "all-time" and "best since 1906" claims. They can't be
-  made at all, with or without a label. That is this design's cost: a
-  question like "the most wins by any team since 1906" goes unanswered.
-  The engine can still answer it for 1949 on, or for one named team in any
-  season, the Padres included.
-- Three earlier versions relied on a caption label ("excluding the Negro
-  Leagues") and failed review each time: the label depended on every
-  producer calling one framing helper, and on a guard that sees only two
-  strings. This version enforces in the data and tests the outcome, and
-  nothing depends on caption wording.
+- A league-wide team claim whose window touches 1920-1948 can't be read
+  through `team_seasons`: the read fails ("touches" means any overlap, so
+  1901-2025 touches and 1949-2025 doesn't). The same question with the
+  withheld rows filtered out is a different claim, an AL/NL one, or one
+  franchise's. Worded "major league", "MLB", "all-time" or "ever" it
+  overstates, because MLB counts the 1920-1948 Negro Leagues as major
+  league. The engine can't see wording, so that case is a review item and
+  not a code control (the hole below). The design's cost: "most wins by any
+  team since 1906" gets answered as an AL/NL claim or from 1949, not as
+  "major league".
+- Earlier versions relied on a caption label and failed review three times:
+  it depended on every producer calling one helper, and on a guard that
+  sees two strings. This version enforces in the data and tests the outcome.
 - The controls, from data to outcome (steps 5 and 6):
   - The withholding view. In `team_seasons`, every column that records a
     result (`G`, `W`, `L`, `Rank`, `DivWin`, `WCWin`, `LgWin`, `WSWin`, `R`,
     `RA`, the batting and pitching totals, `gl_w`, `gl_l`) is written as
-    `CASE WHEN record_withheld THEN error('1920-1948 Negro League team
-    results are withheld') ELSE <column> END`. `record_withheld` is true on
-    every 1920-1948 Negro League row. DuckDB evaluates the projection only on
-    rows that survive the filters, so a query for one team, or for 1949 on,
-    or with an explicit `lg_id IN ('AL', 'NL')` filter, runs. A query whose
-    rows include a withheld one fails with that message: a league-wide
-    ranking over 1901-2025, `max(W)` over all seasons, a Pythagorean record
-    from `R` and `RA`. I checked this against DuckDB on a four-row fixture.
-    Producers needn't declare claim type or window, because the read fails
-    on its own. The capability gate needs no new arguments either, so
-    `can_support`, its 12 call sites in `src/`, `tests/test_coverage.py` and
-    `pad coverage --can` stay as they are.
-  - The one hole the view leaves: a query that filters to AL and NL across
-    1920-1948 runs, and it's a correct AL/NL result. Only the claim's wording
-    could turn it into a "major league" claim. The existing scope-guard rule
-    doesn't cover that, and no code catches it. Step 6 lists every `src/` reader of team
-    results whose window can reach back before 1949 (nobody has counted them
-    yet), and a new one goes through review.
-  - Pitcher decisions summed by club (from `lahman_pitching` or from the
-    pitching rows of `negro_league_season_stats`) rebuild team records, and
-    no view can stop a GROUP BY. Two code controls cover it. First, the scan
-    registry loader rejects any population whose `table` is a `negro_league_*`
-    table or a view over one and whose `id_col` is a team column (`team_id`,
-    `team_name`, `team_key`), so the generic engine can't rank Negro League
-    clubs. Second, a canary test builds a fixture database in which each
-    1920-1948 Negro League club's pitcher decisions sum to a distinctive
-    team total, such as 4,321 wins, that no single player or season holds.
-    It runs every registered detector and the scan engine over it and fails
-    if that total, or the club's summed runs, appears in any candidate's
-    `facts_json`. The test checks what comes out, so it catches a
-    hand-written detector that sums decisions whatever its SQL looks like.
-    A detector that reads a table the fixture
-    doesn't hold fails the test instead of passing on an empty result, so a
-    new detector is covered the day it registers, or it breaks the build.
-  - The existing scope-guard rule for 1920-1948 (`verify.py`, around line
-    376) stays as it is, apart from its comment, which says the engine holds
-    the AL/NL record only from 2010. That's stale once `team_seasons` covers
-    1871-2025, and step 6 fixes it. No label rule gets added.
+    `CASE WHEN withheld THEN error('1920-1948 Negro League team results are
+    withheld') ELSE <column> END`. `withheld` is an internal CTE column, not
+    part of the view's output, so no query can filter on it. DuckDB
+    evaluates the projection only on rows that survive the filters, so a
+    query for one team, for 1949 on, or for `lg_id IN ('AL', 'NL')` runs.
+    A query whose rows include a withheld one fails: `max(W)` over all
+    seasons, a rank over 1901-2025, a Pythagorean record from `R` and `RA`,
+    and `SELECT *` too. I checked this against DuckDB on a four-row fixture.
+    The capability gate needs no new arguments, so `can_support`, its 12
+    call sites in `src/`, `tests/test_coverage.py` and `pad coverage --can`
+    stay as they are.
+  - The scan engine. What blocks a club ranking today is
+    `scanner.py:189-199`, which skips any metric whose grain isn't
+    `player_season`, plus the Padres focal filter. Neither is a control on
+    history tables. The scanner builds its fetch from `metric.table` and
+    `metric.id_col`, so the new rule goes on those: `load_registry` rejects a
+    metric whose `table` starts with `lahman_`, `negro_league_` or
+    `retrosheet_`, or is `team_seasons` or `games`, and one whose `id_col` is a
+    team column. `PopulationSpec` is parsed in `registry.py` and read nowhere
+    else in `src/`, so it gets no rule.
+  - The hypothesis path. A hypothesis spec goes through `to_metric_spec()` and
+    never passes `load_registry`. `validate.py` allowlists any live table,
+    raw `lahman_teams` and `lahman_pitching` included. A club sum is blocked
+    there today only by the fixed `player_id` default and the
+    `select`/`from`/`group` keyword ban. `validate.py` gets the same deny list
+    as the loader, held as one shared constant.
+  - The D4 test, extended. A `src/` module that names a raw history table
+    (`lahman_*`, `retrosheet_*`, `negro_league_*`) must be on an allowlist with a
+    reason, and an entry that names `negro_league_season_stats` or
+    `lahman_pitching` also fails if its SQL literals group by a team column
+    (`team_id`, `teamID`, `team_key`). Today the only modules that name
+    `lahman_*` or `negro_league_*` are `storage/coverage.py`,
+    `storage/schemas.py` and `storage/history.py`, and the one other raw
+    reader, `detect/offseason.py`, reads `retrosheet_transactions`. The
+    check reads literals only, so SQL assembled from fragments escapes it.
+  - The canary, narrowed. A fixture for every detector's inputs isn't
+    feasible: the detectors catch exceptions in 48 `except Exception`
+    handlers, and their input tables number in the dozens. A detector reaches a
+    history table by naming it (the D4 test sees that), through the registry
+    (the loader rule) or through the hypothesis path (the validator rule), so the
+    canary runs only the allowlisted modules, the scan engine on the example
+    registry and the hypothesis validator, over a fixture of history tables.
+    The fixture plants club-level values that come out only from a team sum:
+    a total, a win percentage, a W-L gap and a Pythagorean record built from
+    planted R and RA. The test fails if any appears in a candidate's
+    `facts_json`. It can't recognize a rank, which has no signature; a rank
+    needs a league-wide read, and the view fails that. The test also wraps
+    the connection so any error carrying the withholding message is recorded
+    before a detector's handler swallows it, and a recorded hit fails the
+    test unless the detector is on a short reviewed list that reports the
+    refusal visibly. That tells a swallowed refusal from a clean pass.
+    `private/metrics.toml` is absent on the laptop, so the canary uses the
+    example registry; the loader rule itself runs on whichever file loads,
+    and `pad coverage` on the iMac loads the private one.
+  - The hole that stays. `WHERE lg_id IN ('AL','NL')`, `season >= 1949` and
+    a franchise filter all run, and a 1901-2025 ranking built from one of them
+    silently leaves the Negro Leagues out. `verify.py:375-390` fires only
+    when the framing says "negro league" or "1920-1948", so "most wins since
+    1906" is never caught there, and no code sees claim type. Today no
+    `src/` reader of team results reaches back before 1949. A new one has to
+    join the D4 allowlist, which forces a review. That's a process control,
+    and this design doesn't call it a code one.
+  - The existing 1920-1948 rule in `verify.py` stays as it is, apart from its
+    comment, which says the engine holds the AL/NL record only from 2010.
+    That's stale, and step 6 fixes it. No label rule gets added.
 - Negro League player claims read MLB's official 1920-1948 record in
   `negro_league_*`. C13 lets a claim say which clubs played a major-league
   season; it says nothing about how they did.
@@ -228,14 +256,21 @@ Phrasing rules follow from the columns, and the scope guard will enforce them:
 | A team's season record | `team_seasons.W/L` (Lahman) | The official totals. Game logs are for derivations such as one-run games and streaks. |
 | A pitch, any team, 2015 on | `statcast_thrown_pitches` | League-wide, all columns, count-checked. |
 | A pitch in this season's games, for the players the engine tracks | The per-player event tables, until the league table has a daily append | They're fresher. `statcast_pitches` holds Padres pitchers; `statcast_batter_pitches` and `statcast_batted_balls` hold every qualified hitter (100+ PA, league-wide) through `LEAGUE_GROUPS` in `ingest/statcast_events.py`. Every row must equal the league table's (check C9). |
-| A player's career counting line before 2010 | Lahman | MLB API coverage starts in 2010. |
-| A player's 2010+ season line | `player_season_stats` (MLB API) | The live spine. Lahman cross-checks it. |
+| A player's career counting line where the API has no season | Lahman | The API's windows differ by endpoint. Player season hitting for the Padres reaches back to 1969 (`pad ingest history --start 1969`; step 4 confirms the first season in the data). Transactions and the schedule start in 2010. |
+| A player's season line that `player_season_*` holds | `player_season_stats` (MLB API) | The live spine. Lahman cross-checks it. |
 | Value, "all-time", "first Padre ever" | bWAR | Unchanged. The only source that earns those claims. |
 | Transactions | `retrosheet_transactions` up to 2009, `mlb_transactions_league` from 2010 | Unchanged windows. |
 | An event inside a game, 1908-2014 | `retrosheet_events` | Every logged game has events from 1908 on. Statcast takes over in 2015. |
 | Statcast season aggregates (`statcast_batting_expected`, `statcast_batter_percentile_ranks`, `statcast_batter_exitvelo_barrels`) | main | Both databases have these tables. Main is the fresh ingest. `resolve_table()` (`detect/sql.py`) picks a whole table: main whenever main has any rows, hist only when main is empty. It never falls back season by season, so a season missing from main is missing, and the coverage gate has to catch it. |
 | Plate-appearance history (`hist.retrosheet_pa_matchups`, `hist.retrosheet_game_appearances`) | `retrosheet_events` in main | The hist tables are older derivations. A December 10 check (in `private/ideas.md`) found `retrosheet_pa_matchups` covers only 2010-2024 with no batter ID. Appearances and matchups become views over the events. Nothing in `src/` reads the hist copies. |
 | Ballparks (`hist.retrosheet_parks`) | hist, until a park claim needs it | It's the only park table and nothing reads it yet. Load it into main when a view first joins `park_id`. |
+
+The 2010 window for the API repeats in three more places. The comment at
+`verify.py:375` is fixed in step 6. `tests/test_readme_visuals.py:32-38` pins
+`"api": 2010` and asserts that CLAUDE.md holds "2010+"; both describe the
+endpoints that start in 2010, so the test changes with the wording, in step 6.
+CLAUDE.md's coverage table row for the MLB Stats API needs Rob's own words, so
+it's listed here and not edited.
 
 ### Migration (sketch, not done here)
 
@@ -316,6 +351,7 @@ Phrasing rules follow from the columns, and the scope guard will enforce them:
 | `GAME_HISTORY` | `games` | 1871-2025 | Any regular season missing, or C7 or C14 fails |
 | `ONE_RUN_HISTORY` | `games` (was `hist.game_logs`) | 1969-2025 for the Padres | Migration parity (step 1) fails |
 | `TEAM_SEASON_HISTORY` | `team_seasons` (was `lahman_teams`) | 1871-2025; reads that include a 1920-1948 Negro League row fail in the view (section 3) | C6 or C7 fails |
+| `NEGRO_LEAGUE_HISTORY` (unchanged) | `negro_league_season_stats` | 1920-1948 | Unchanged. It backs player claims. The table also carries `team_id` and pitcher decisions, so a club sum is possible; the controls in section 3 cover that, not this capability. |
 | `NEGRO_LEAGUE_CLUBS` (new) | `team_seasons` identity columns, 1920-1948 Negro League rows | 1920-1948; club identity only, such as which clubs played a season | C13 fails. C13 blocks only this capability, so an unreviewed club crosswalk never blocks a Padres or AL/NL team claim. |
 | `STATCAST_HISTORY` | `statcast_thrown_pitches` | 2015-2026 | C8 fails |
 | `SWING_PATH_CHANGE` | `bat_tracking_coverage` | Baseline 2024 on | No `full_season` baseline before the subject season |
@@ -361,12 +397,11 @@ C8 needs the MLB API, so it runs at load time in the loader, as it does today, a
 | 3 | v25 typed DDL for the history tables; the per-loader drift checks in section 2 and the `schema_allowed_gaps` seed; loaders switched to `INSERT ... BY NAME` | 6 hours of code, then a reload on the iMac. I haven't timed the reload: Statcast and events are the long ones. Plan on an evening. |
 | 4 | `xw_person`, `xw_unmapped`, `xw_ambiguous`, C1-C5; a person reviews every C3/C4 allowlist entry by hand, with a reason recorded for each | 3 hours, plus review time that depends on the unmapped count |
 | 5 | Conformed views (section 3), including the `error()` withholding, the `team_key` rows for MLB's extra Negro League clubs and `mlb_listed`; C7, C8, C11, C12, C13 (the `negro_league_club_xw` table, reviewed by hand) and C14; the raw-table test from D4 | 7 hours |
-| 6 | `coverage.py` contract update (section 5), `CROSS_SOURCE_PERSON` and `NEGRO_LEAGUE_CLUBS`, and the `TEAM_SEASON_HISTORY` move to `team_seasons` (1 hour); the registry loader's team-population rule with its test (1 hour); the canary test, which needs a fixture covering every detector's input tables, so it's the long part (5 hours); the stale comment in `verify.py` and the AL/NL reader list (1 hour) | 8 hours |
+| 6 | The `coverage.py` contract (section 5), `CROSS_SOURCE_PERSON`, `NEGRO_LEAGUE_CLUBS` and the `TEAM_SEASON_HISTORY` move (1 hour); the deny rule in `load_registry` and `validate.py`, with tests (2 hours); the D4 test with its team-column check (2 hours); the canary harness with its history-only fixture and planted values (3 hours); the stale `verify.py` comment and the 2010 window repeats (1 hour) | 9 hours |
 | 7 | Migration 1 (`hist.game_logs`), gated on C10 | 3 hours |
 | 8 | Migration 2: `statcast_tracked_players`, the four ingests write to it, same-population views, gated on C9 and the daily league append | A day, after that append exists |
 
-Steps 1-7 add up to 31 hours of code, about four working days at the low
-end. On top of that come the reload on the iMac (untimed) and two hand
+Steps 1-7 add up to 32 hours of code, four working days at the low end. On top of that come the reload on the iMac (untimed) and two hand
 reviews whose size nobody knows yet: the C3/C4 allowlists and the C13 club
 crosswalk, which has at least 40 unmatched club-seasons. If each review fits
 in a day, the range is four to six working days. If step 1's coverage count
@@ -383,11 +418,18 @@ MLB lists at least 40 more. Seasons differ sharply: 1932 has 20 clubs in MLB's
 list against Lahman's 19 (EWL plus NSL), and MLB lists only 7 or 8 clubs
 a season for 1934-1936. What's left gets measured during the build:
 
-- Whether `data/chadwick_register/` exists on the iMac. Step 1 pins the
-  register to commit `836c6e8` (December 2, 2026) and fetches into
-  `data/chadwick_register/<commit>/`.
-- How many Lahman and Retrosheet IDs the full register covers (step 1). That
-  count sizes the hand review for C3 and C4.
+- Register coverage, measured (step 1, December 11). `people_register` holds
+  528,405 people at commit 836c6e8. Of Lahman's 24,270 players, 23,442 map and
+  828 don't, which sizes the C3 hand review. Of 20,345 Retrosheet event IDs,
+  19,994 map and 351 don't, which is more than expected, since Retrosheet feeds
+  the register. Step 4 breaks that 351 down by season and ID shape before
+  anyone reviews it.
+- `retrosheet_events` has 192 duplicate `(GAME_ID, EVENT_ID)` pairs in today's
+  load, from three games (1935 PRG193512012, 1943 CI2194308030, 1945
+  NY6194505230), so the key this design declares would fail a reload. Step 3
+  finds the cause (two source files for one game, or something else) before
+  writing the DDL, and the key, or the loader's handling, changes to match.
+- Whether the first Padres season in `player_season_batting` is 1969 (step 4).
 - Whether C2 needs an umpire allowlist (step 4).
 - Whether the loaded game logs include any Negro League games. C14 answers it
   in step 5.
