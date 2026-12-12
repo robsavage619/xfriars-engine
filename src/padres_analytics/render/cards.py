@@ -448,7 +448,6 @@ _CARD_TEMPLATES: dict[str, str] = {
     "hero": "card_hero.html.j2",
     "slider": "card_slider.html.j2",
     "scatter": "card_scatter.html.j2",
-    "bar": "card_bar.html.j2",
     "conjunction": "card_conjunction.html.j2",
     "poster": "card_poster.html.j2",
     "nameplates": "card_nameplates.html.j2",
