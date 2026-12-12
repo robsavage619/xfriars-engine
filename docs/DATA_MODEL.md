@@ -18,7 +18,7 @@ merge into one file.
 |---|---|
 | D1 | The person key is the Chadwick register's `key_person`. Every source ID maps to it through one view, and an ID that doesn't map is listed in `xw_unmapped` instead of falling out of an inner join. |
 | D2 | The team key is Lahman's `(yearID, franchID)`. One small seed table maps MLB API `team_id` and Statcast abbreviations onto it. Retrosheet and Baseball-Reference codes already sit in `lahman_teams`. |
-| D3 | Every history table gets typed DDL in `storage/schemas.py` (v25). The private loaders keep the download and parse steps but switch from `CREATE OR REPLACE TABLE AS` to `INSERT ... BY NAME` into those tables. `INSERT ... BY NAME` alone fails only on an extra column: it rounds a DOUBLE into BIGINT, casts an INTEGER into VARCHAR and fills a missing column with NULL. So each loader first compares the source's detected column names and types (`DESCRIBE` on the read) with the DDL and aborts on any missing, extra or differently typed column. |
+| D3 | Every history table gets typed DDL in `storage/schemas.py` (v25). The private loaders keep the download and parse steps but switch from `CREATE OR REPLACE TABLE AS` to `INSERT ... BY NAME` into those tables. That insert fails only on an extra column: it rounds a DOUBLE into BIGINT, casts an INTEGER into VARCHAR and fills a missing column with NULL. Section 2 says how each loader catches drift before it inserts. |
 | D4 | Agents query conformed views, not raw tables. Each trap below becomes a column or a filter in a view. |
 | D5 | One source wins per question (table below). `hist.game_logs` and the three per-player Statcast event tables (`statcast_pitches`, `statcast_batter_pitches`, `statcast_batted_balls`) get retired through parity checks, never by a quiet switch. |
 | D6 | Join proofs run as SQL checks inside `pad coverage` on the iMac, and a failed check blocks the capability it backs through `can_support`. |
@@ -116,6 +116,22 @@ readme, Savant's CSV header), held as column tuples in
 | `statcast_bat_tracking`, `retrosheet_events_by_season` | views | | Move from the loaders into `schemas.py`. |
 | Section 1 and 3 views | views | | `xw_*`, conformed views. |
 
+### Catching source drift before the insert
+
+A schema check on the combined read doesn't work for a multi-file load. With
+`union_by_name=true`, `DESCRIBE` shows only the merged schema: a file missing a
+column comes back as NULL, and a file with a different type is cast to the
+merged one. Each loader gets the check that fits how it reads, and this is
+settled before step 3:
+
+| Loader | Reads | Check |
+|---|---|---|
+| `statcast_history_load.py` | many parquet files, `union_by_name` | Read each file's own schema (`parquet_schema()` per file) and compare it with the DDL. A missing column passes only if it's on `schema_allowed_gaps`, a public seed of `(table, column, last_season_missing, reason)`, for example the bat-tracking columns before mid-2023. Any other missing column, any extra column, or any type that differs fails the load. |
+| `events_load.py` | one CSV per season, `union_by_name` | Each file's header must equal cwevent's fixed field list for `-f 0-96 -x 0-62`, and the read declares every column type, as the game-log loader does, so there's no type sniffing to drift. A value that doesn't parse fails the load. |
+| `gamelogs_load.py` | declared types already | Comparing the DDL with itself proves nothing. The loader's existing guards stay: strict field count, strict parsing, every season present. |
+| `lahman_load.py` | one CSV at a time | `DESCRIBE` on the single read against the DDL works here: any missing, extra or differently typed column fails. |
+| `stance_load.py` | one CSV per season | Already checks the header against a fixed column list and fails on a mismatch. |
+
 The loaders stay in `private/` (open skeleton, closed brain). Only the DDL and
 views are public, and the DDL holds no data.
 
@@ -137,7 +153,12 @@ Phrasing rules follow from the columns, and the scope guard will enforce them:
   in 1900, 1903 and 1905-1907, which are too few to support a claim.
 - A team record from a `disagreement` season cites Lahman and says the game logs
   differ.
-- "Major league" in a claim means `mlb_official_major`. A claim that leans on
+- "Major league" in a claim means `mlb_official_major`. For the 1920-1948
+  Negro Leagues, MLB's official record wins (`negro_league_teams`,
+  `negro_league_season_stats`), not Lahman. Nothing checks Lahman's Negro
+  League team-seasons yet: C6 covers only 2010-2025 and C7 leaves them out. So
+  until C13 passes, a "major league" team claim excludes 1920-1948 Negro League
+  team-seasons and says so, and Negro League team claims read MLB's tables. A claim that leans on
   the game logs, or on Retrosheet's coverage, says so, and its scope is
   `in_retrosheet_major_logs`, which includes the National Association and leaves
   out the Negro Leagues. A Negro League player claim reads MLB's official
@@ -176,20 +197,38 @@ Phrasing rules follow from the columns, and the scope guard will enforce them:
    last. If parity fails, stop and name the games.
 2. Per-player Statcast event tables to views over the league table. 21 modules
    read `statcast_pitches`, `statcast_batter_pitches` or `statcast_batted_balls`.
-   These tables are not Padres-only: the batter tables hold every qualified
-   hitter league-wide, and that population sits behind every split and
-   percentile the engine ranks. First, C9 checks every row in all three tables
-   (not just Padres rows) against `statcast_all_pitches`, on the columns
-   detectors read. Then, once the league table gets a daily append, each table
-   becomes a view of the same name that keeps today's shape and population: it
-   filters to the same rows (Padres pitchers; qualified hitters by the same
-   `qualified_batter_ids(min_pa=100)` rule; balls in play for
-   `statcast_batted_balls`), renames and casts `batter BIGINT` to
-   `batter_id INTEGER`, and adds `batter_name` from the register. None of the
-   21 modules changes. Widening a population to all batters changes every split
-   and percentile, so it's a separate decision for Rob, made explicitly and
-   never as a side effect of this step. This step waits on the daily append,
-   which doesn't exist yet.
+   Four ingests fill them today, and their union is the population:
+   - `ingest_roster_events` (`ingest/statcast_events.py`): every active Padres
+     roster batter and pitcher, at any number of PA;
+   - `ingest/pitch_staff.py`, for the pitching staff;
+   - the single-player ingests in `cli.py`;
+   - the qualified-hitter league fill (`LEAGUE_GROUPS`, 100+ PA), which may be
+     partial for a season.
+
+   `statcast_pitches` holds a rostered pitcher's whole season, March 1 to
+   November 30, including pitches thrown for other clubs. A filter such as
+   `qualified_batter_ids(min_pa=100)` would drop Padres hitters under 100 PA,
+   who are the account's core subjects, so no rule-based filter reproduces this
+   population.
+
+   Decision: a view keeps today's population only through a membership table,
+   `statcast_tracked_players(player_id, season, role, source, display_name)`,
+   written by those same four ingests at fetch time. Each view joins the league
+   table to it, so the ingests stay the one place that decides who is in. Each
+   view keeps today's column names and types: `pitcher_id`/`pitcher_name` for
+   `statcast_pitches`, `batter_id`/`batter_name` for `statcast_batter_pitches`,
+   and `player_id`/`player_name` for `statcast_batted_balls`, with Statcast's
+   BIGINT IDs cast to INTEGER. Names come from `display_name`, the string the
+   ingest stored (Savant's "Last, First" or the roster's form), and not from the
+   register, so no printed name changes. Any filter an ingest applies when it
+   stores rows moves into the view's WHERE clause unchanged.
+
+   C9 proves the views before cutover: for every season, the view and the old
+   table hold the same keys in both directions and equal values on the columns
+   detectors read. Cutover waits on C9 and on the league table's daily append,
+   which doesn't exist yet. Any change to the population, such as widening to
+   all batters, changes every split and percentile, so it's Rob's call, made on
+   its own and never as part of this migration.
 
 ## 5. `can_support` after v25
 
@@ -223,10 +262,11 @@ logic against small fixtures, because the laptop holds no data.
 | C6 | `main.standings` 2010-2025 joins `team_seasons` one-to-one through `xw_team_season`, with equal W-L | 480 rows, 0 differences |
 | C7 | Game-log W-L vs Lahman W-L where `in_retrosheet_major_logs` | The difference set equals `history_known_disagreements` exactly; a stale entry fails too |
 | C8 | `statcast_thrown_pitches` regular season vs MLB `numberOfPitches` | Equal for 2016-2026; 2015 within the loader's tolerance |
-| C9 | Every row of `statcast_pitches`, `statcast_batter_pitches` and `statcast_batted_balls` vs `statcast_all_pitches` | Every key present, values equal on the columns detectors read |
+| C9 | Each per-player view vs the table it replaces, every season | Same keys in both directions, equal values on the columns detectors read |
 | C10 | `hist.game_logs` vs `games`, Padres 1990-2024 | Equal per-season counts and W-L |
 | C11 | `retrosheet_events_by_season` | `games_with_events <= games` every season, and `complete` matches |
 | C12 | `bat_tracking_coverage` | 2023 `full_season = false`; 2024 on `true` |
+| C13 | Lahman's 1920-1948 Negro League team-seasons vs `negro_league_teams` | Every season holds the same set of clubs, matched through a reviewed club crosswalk. Until it passes, those team-seasons stay out of "major league" team claims. |
 
 C8 needs the MLB API, so it runs at load time in the loader, as it does today, and
 `pad coverage` reads the result it recorded in `ingest_runs` rather than calling out.
@@ -237,12 +277,12 @@ C8 needs the MLB API, so it runs at load time in the loader, as it does today, a
 |---|---|---|
 | 1 | Fetch the register on the iMac at a pinned commit; `people_register` DDL; private loader; measure how many Lahman and Retrosheet IDs it covers | 2 hours |
 | 2 | `team_franchise_seed` rows, `xw_team_season`, C6, and `history_reconcile.py` switched to team-by-team | 2 hours |
-| 3 | v25 typed DDL for the history tables; loaders switched to `INSERT ... BY NAME` | 4 hours of code, then a reload on the iMac. I haven't timed the reload: Statcast and events are the long ones. Plan on an evening. |
+| 3 | v25 typed DDL for the history tables; the per-loader drift checks in section 2 and the `schema_allowed_gaps` seed; loaders switched to `INSERT ... BY NAME` | 6 hours of code, then a reload on the iMac. I haven't timed the reload: Statcast and events are the long ones. Plan on an evening. |
 | 4 | `xw_person`, `xw_unmapped`, `xw_ambiguous`, C1-C5; a person reviews every C3/C4 allowlist entry by hand, with a reason recorded for each | 3 hours, plus review time that depends on the unmapped count |
-| 5 | Conformed views (section 3) and C7, C8, C11, C12 | 3 hours |
+| 5 | Conformed views (section 3) and C7, C8, C11, C12, C13 (with the Negro League club crosswalk reviewed by hand) | 4 hours |
 | 6 | `coverage.py` contract update (section 5), new capabilities and tests | 2 hours |
 | 7 | Migration 1 (`hist.game_logs`), gated on C10 | 3 hours |
-| 8 | Migration 2 (per-player Statcast tables to same-population views), gated on C9 and the daily league append | Half a day, after that append exists |
+| 8 | Migration 2: `statcast_tracked_players`, the four ingests write to it, same-population views, gated on C9 and the daily league append | A day, after that append exists |
 
 That's about three working days through step 7. Steps 1-2 and 3 don't depend on
 each other. Everything after step 4 depends on 1-4.
