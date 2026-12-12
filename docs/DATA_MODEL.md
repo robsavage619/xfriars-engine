@@ -216,15 +216,15 @@ Phrasing rules follow from the columns, and the scope guard will enforce them:
    population.
 
    Decision: a view keeps today's population only through a membership table,
-   `statcast_tracked_players(player_id, season, role, sources, display_name)`,
-   written by those same four ingests at fetch time. Each view joins the league
+   `statcast_tracked_players(player_id, season, target_table, sources,
+   display_name)`, written by those same four ingests at fetch time. Each view joins the league
    table to it, so the ingests stay the one place that decides who is in. Each
    view keeps today's column names and types: `pitcher_id`/`pitcher_name` for
    `statcast_pitches`, `batter_id`/`batter_name` for `statcast_batter_pitches`,
    and `player_id`/`player_name` for `statcast_batted_balls`, with Statcast's
-   BIGINT IDs cast to INTEGER. Names come from `display_name`, the string the
-   ingest stored (Savant's "Last, First" or the roster's form), and not from the
-   register, so no printed name changes.
+   BIGINT IDs cast to INTEGER. Names come from that table's `display_name`, the
+   string the ingest stored (Savant's "Last, First" or the roster's form), and
+   not from the register.
 
    The ingests filter rows before storing them, and each view repeats the
    filter in its WHERE clause: `pitch_type IS NOT NULL` for `statcast_pitches`
@@ -232,17 +232,23 @@ Phrasing rules follow from the columns, and the scope guard will enforce them:
    `statcast_batter_pitches` (`ingest_batter_pitches`, line 280), and
    `type = 'X'` (balls in play) for `statcast_batted_balls` (line 90).
 
-   The membership table's primary key is `(player_id, season, role)`, with
-   `role` either `pitcher` or `batter`, so a player can't join twice and double
-   their pitches. A batter who arrives through both the roster ingest and the
-   league fill keeps one row: `sources` is a list of every ingest that fetched
-   him, and `display_name` keeps the roster ingest's string when there is one,
-   otherwise the first ingest's.
+   Membership is tracked per table, because the two batter tables fill
+   separately: each one-player CLI command writes one table (`cli.py` around
+   line 854 for batted balls, 881 for batter pitches), the league fill runs each
+   `LEAGUE_GROUPS` entry as its own pass in `sync.py`, and the tables' first
+   dates already differ (2024-03-03 and 2024-03-20). The primary key is
+   `(player_id, season, target_table)`, so a player-season sits in a view only
+   if it's in that table, and can't join twice and double its rows. `sources`
+   lists every ingest that wrote that player-season to that table.
+   `display_name` is per table too, and each ingest overwrites it when it
+   writes, matching today's behavior: every ingest deletes and reinserts by
+   (player, season), so the stored name is the last writer's.
 
    Today's 2024-2026 rows were fetched before this table existed, so a one-time
-   seed fills it from the current tables: the distinct `(id, season)` of
-   `statcast_pitches` as pitchers, and of the two batter tables as batters, with
-   the stored names and `sources = ['seed']`. C9 runs after the seed.
+   seed fills it from each current table on its own: that table's distinct
+   `(id, season, name)` rows, with `sources = ['seed']` and no precedence across
+   tables. Every view then prints the name its table holds today. C9 runs after
+   the seed.
 
    C9 proves the views before cutover: for every season, the view and the old
    table hold the same row count per key, in both directions, and equal values
@@ -288,7 +294,7 @@ logic against small fixtures, because the laptop holds no data.
 | C10 | `hist.game_logs` vs `games`, Padres 1990-2024 | Equal per-season counts and W-L |
 | C11 | `retrosheet_events_by_season` | `games_with_events <= games` every season, and `complete` matches |
 | C12 | `bat_tracking_coverage` | 2023 `full_season = false`; 2024 on `true` |
-| C13 | Lahman's 1920-1948 Negro League team-seasons vs `negro_league_teams` | Every season holds the same set of clubs, matched through a reviewed club crosswalk. It covers club identity only, not W-L. Until it passes, those team-seasons stay out of "major league" team claims entirely. |
+| C13 | Lahman's 1920-1948 Negro League team-seasons vs `negro_league_teams` | Every season holds the same set of clubs, matched through a reviewed club crosswalk. It covers club identity only. 1920-1948 Negro League team records stay out of every claim before and after it passes (section 3). |
 
 C8 needs the MLB API, so it runs at load time in the loader, as it does today, and
 `pad coverage` reads the result it recorded in `ingest_runs` rather than calling out.
