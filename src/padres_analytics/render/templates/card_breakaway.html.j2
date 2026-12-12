@@ -35,7 +35,7 @@ html, body { width: 540px; height: 675px; overflow: hidden; background: {{ paper
 .chart-area svg { overflow: visible; }
 
 .footer { display: flex; justify-content: space-between; align-items: center; padding: 12px 30px 18px; border-top: 1px solid {{ hairline }}; flex-shrink: 0; gap: 14px; }
-.source { font-size: 15px; color: {{ ink_soft }}; letter-spacing: 0.04em; flex: 1 1 auto; min-width: 0; }
+.source { text-wrap: balance; font-size: 15px; color: {{ ink_soft }}; letter-spacing: 0.04em; flex: 1 1 auto; min-width: 0; }
 .logo-img { height: 28px; width: auto; flex: 0 0 auto; }
 </style>
 </head>
@@ -87,16 +87,25 @@ html, body { width: 540px; height: 675px; overflow: hidden; background: {{ paper
     const svg = mk("svg", { width: W, height: H }, box);
     const rc = rough.svg(svg);
     const sketch = { roughness: 0.8, bowing: 0.6, preserveVertices: true };
-    const R = P.r, x0 = 30, step = 2 * R + 22;
+    const R = P.r, x0 = 30;
     const maxLane = Math.max(...P.rows.map(r => r.lane));
     // Tower above the road, gap slate below it, the whole group centered in the chart area.
-    const slateH = P.slate ? 112 : 24;
+    const slateH = P.slate ? 138 : 40;
+    const step = Math.min(2 * R + 22, (H - slateH - 40) / (maxLane + 1));
     const towerH = (maxLane + 1) * step + R;
     const road = Math.max(14, (H - towerH - slateH) / 2) + towerH;
     const xOf = frac => x0 + frac * P.road;
 
     svg.appendChild(rc.line(x0, road, x0 + P.road + 6, road,
       { ...sketch, stroke: INK, strokeWidth: 2.2, seed: 5 }));
+    // Quiet ticks at each 100 HR so the road reads as a scale (value = frac * max, from zero).
+    const maxHR = Math.max(...P.rows.map(r => r.value.replace(/,/g, "") / r.frac).filter(Number.isFinite));
+    for (let v = 100; v < maxHR; v += 100) {
+      const tx = xOf(v / maxHR);
+      svg.appendChild(rc.line(tx, road, tx, road + 8, { ...sketch, stroke: INK, strokeWidth: 1.6, seed: v }));
+      mk("text", { x: tx, y: road + 24, "text-anchor": "middle", "font-family": "Space Grotesk",
+        "font-size": 14, "font-weight": 700, fill: INK }, svg).textContent = v;
+    }
     mk("text", { x: x0, y: road + 24, "text-anchor": "start", "font-family": "Space Grotesk",
       "font-size": 15, "font-weight": 700, fill: INK }, svg).textContent = "0 " + P.stat;
 
@@ -166,7 +175,7 @@ html, body { width: 540px; height: 675px; overflow: hidden; background: {{ paper
     // The gap, drawn as a bracket on the road with its size on the slate.
     if (P.slate) {
       const a = xOf(Math.min(P.slate.a, P.slate.b)), b = xOf(Math.max(P.slate.a, P.slate.b));
-      const by = road + 16, pen = { ...sketch, roughness: 1, stroke: NOTE, strokeWidth: 2, seed: 9 };
+      const by = road + 42, pen = { ...sketch, roughness: 1, stroke: NOTE, strokeWidth: 2, seed: 9 };
       svg.appendChild(rc.line(a, by, b, by, pen));
       svg.appendChild(rc.line(a, by - 6, a, by + 6, pen));
       svg.appendChild(rc.line(b, by - 6, b, by + 6, pen));

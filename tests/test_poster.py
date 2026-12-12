@@ -265,7 +265,8 @@ def test_breakaway_scale_starts_at_zero_and_ties_share_a_spot() -> None:
     got = {r["label"]: r for r in spec["rows"]}
     assert [r["frac"] for r in spec["rows"]] == [1.0, 0.5, 0.25, 0.25]  # value / max, no offset
     assert got["T"]["frac"] == got["W"]["frac"] and got["T"]["lane"] != got["W"]["lane"]
-    assert got["M"]["lane"] == got["C"]["lane"] == 0  # far apart, same lane
+    assert [got[k]["lane"] for k in "MC"] == [0, 1]  # height is rank: leader on the road
+    assert {got["T"]["lane"], got["W"]["lane"]} == {2, 3}
     assert [r["rank"] for r in spec["rows"]] == ["1", "2", "3", "3"]
     assert spec["slate"]["gap"] == "100" and spec["note"] == "clear of C"
     assert (spec["slate"]["a"], spec["slate"]["b"]) == (0.5, 1.0)

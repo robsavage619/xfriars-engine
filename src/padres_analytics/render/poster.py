@@ -17,7 +17,6 @@ if TYPE_CHECKING:
 TICKER_ROWS = 5
 ROAD_W = 450  # px a zero-based road spans on the breakaway card
 DISK_R = 15  # px radius of one rider disk
-LANE_GAP = 110  # px two disks in one lane must clear, so each name fits left of its own disk
 
 
 def _ordinal(n: int) -> str:
@@ -218,10 +217,11 @@ def poster_spec(dataset: ChartDataset, card: str) -> dict[str, Any]:
 
 
 def breakaway_spec(dataset: ChartDataset) -> dict[str, Any]:
-    """Place each leaderboard row on a zero-based road, stacking disks that would overlap.
+    """Place each leaderboard row on a zero-based road, one row per player.
 
     ``frac`` is value / max, so a disk's distance from the start is its total and nothing
-    is zoomed. Players level on a total share one x and stack in lanes; so do near neighbors.
+    is zoomed. ``lane`` is the player's place in sorted order, so level totals share one x
+    on adjacent rows.
 
     Args:
         dataset: A franchise leaderboard dataset from ``detect/gems.py``.
@@ -235,17 +235,9 @@ def breakaway_spec(dataset: ChartDataset) -> dict[str, Any]:
     top = max(values)
     ranks = str(f.get("row_ranks", "")).split(",")
     hot = {m.row_index for m in dataset.highlight}
-    lane_x: list[list[float]] = []
+    # One row per player, in rank order from the road up, so height reads as rank.
     lanes = [0] * len(rows)
-    for i in sorted(range(len(rows)), key=lambda k: -values[k]):
-        x = values[i] / top * ROAD_W
-        lane = next(
-            (n for n, xs in enumerate(lane_x) if all(abs(x - o) >= LANE_GAP for o in xs)),
-            len(lane_x),
-        )
-        if lane == len(lane_x):
-            lane_x.append([])
-        lane_x[lane].append(x)
+    for lane, i in enumerate(sorted(range(len(rows)), key=lambda k: -values[k])):
         lanes[i] = lane
     spec: dict[str, Any] = {
         "rows": [
