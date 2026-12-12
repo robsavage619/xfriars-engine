@@ -1,0 +1,225 @@
+# Data modeling layer: design for approval
+
+Status: proposed, not built (December 11, 2026). Schema v25.
+
+The raw history is loaded and reconciled on the iMac. What's missing is the layer
+that joins it safely: shared keys, typed tables and views that encode the traps,
+so an agent's cross-source comparison is a SQL join the engine has already
+checked. Claude computes no stats here: the layer decides which rows join and
+which rows count, and SQL does the rest.
+
+[data-model.md](data-model.md) describes the engine tables and coverage windows.
+This file covers the history layer and the joins. Once it ships, the two should
+merge into one file.
+
+## Decisions at a glance
+
+| # | Decision |
+|---|---|
+| D1 | The person key is the Chadwick register's `key_person`. Every source ID maps to it through one view, and an ID that doesn't map is listed in `xw_unmapped` instead of falling out of an inner join. |
+| D2 | The team key is Lahman's `(yearID, franchID)`. One small seed table maps MLB API `team_id` and Statcast abbreviations onto it. Retrosheet and Baseball-Reference codes already sit in `lahman_teams`. |
+| D3 | Every history table gets typed DDL in `storage/schemas.py` (v25). The private loaders keep the download and parse steps but switch from `CREATE OR REPLACE TABLE AS` to `INSERT ... BY NAME` into those tables, so a source column that changes type or appears unannounced fails the load. |
+| D4 | Agents query conformed views, not raw tables. Each trap below becomes a column or a filter in a view. |
+| D5 | One source wins per question (table below). `hist.game_logs` and the Padres-only Statcast tables get retired through parity checks, never by a quiet switch. |
+| D6 | Join proofs run as SQL checks inside `pad coverage` on the iMac, and a failed check blocks the capability it backs through `can_support`. |
+
+## 1. Keys and crosswalks
+
+### People
+
+The register sits at `hist.chadwick_register` in trades.db (`private/hist_status.py`
+reads it there), and the raw CSVs are in `data/chadwick_register/`. Nothing in
+`src/` reads it. v25 loads it into padres.db as its own table, so the main
+database no longer depends on the sibling project for keys.
+
+| Source | ID column(s) | Joins to the register on |
+|---|---|---|
+| Statcast (`statcast_all_pitches`, Padres tables, `batting_stance`) | `batter`, `pitcher`, `fielder_2`..`fielder_9`, `player_id` | `key_mlbam` |
+| MLB API (`player_*`, `standings` rosters, `negro_league_season_stats`) | `player_id` | `key_mlbam` |
+| Retrosheet game logs | `*_id` columns (starters, managers, umpires, lineups) | `key_retro` |
+| Retrosheet events | `BAT_ID`, `PIT_ID`, `RESP_*`, fielder IDs | `key_retro` |
+| Retrosheet transactions | `player` (an ID or, when there isn't one, a name) | `key_retro` |
+| Lahman | `playerID` | `lahman_people.bbrefID` to `key_bbref`, falling back to `lahman_people.retroID` to `key_retro` |
+| bWAR (`hist.bwar_player_seasons`) | `player_ID` | `key_bbref` |
+
+Objects:
+
+- `people_register` (table): `person_key` (PK), `mlbam_id INTEGER`, `retro_id`,
+  `bbref_id`, `fangraphs_id`, name fields, `mlb_played_first/last`.
+- `xw_person` (view): one row per `(source, source_id)` with `person_key`, built
+  as a LEFT JOIN, so an unmapped ID keeps a NULL key and is never filtered out.
+- `xw_unmapped` (view): `source, id_column, source_id, rows, first_season,
+  last_season` for every ID seen in the data that has no `person_key`. This view is
+  the fail-visibly surface. A detector that joins across sources reads it before
+  making a claim about a person on the list.
+- `xw_ambiguous` (view): any source ID that maps to two people, and any person
+  with two IDs in one system. It must be empty.
+
+Retrosheet transaction rows whose `player` is a name rather than an ID
+(Retrosheet had no ID for that player) land in `xw_unmapped` with
+`id_column = 'player_name'`. They are expected and counted.
+
+### Teams
+
+`lahman_teams` already carries `teamID`, `teamIDretro`, `teamIDBR` and `franchID`
+for every season, so Retrosheet and Baseball-Reference codes need no new data.
+The gap is MLB API `team_id` ("Padres" = 135) and Statcast's abbreviations
+("SD"), which Lahman doesn't carry.
+
+- `team_franchise_seed` (table, checked into the public repo as DDL plus about
+  35 INSERT rows): `franch_id, first_season, last_season, mlb_team_id,
+  statcast_abbr`. One row per franchise and code era, so a relocation or rename
+  (Expos to Nationals, the Athletics' 2025 code) is its own row.
+- `xw_team_season` (view): `season, franch_id, lahman_team_id, retro_code,
+  bref_code, lg_id, mlb_team_id, statcast_abbr`, one row per Lahman team-season
+  joined to the seed by `franch_id` and season range.
+
+This closes the reconcile gap. `history_reconcile.py` currently compares MLB
+standings to Lahman by sorted W-L records because it had no team join. With
+`xw_team_season` it compares team by team.
+
+## 2. Schema v25 DDL
+
+The column lists come from the source layouts the loaders already pin
+(`glfields.txt` in `gamelogs_load.py`, cwevent `-f 0-96 -x 0-62`, Lahman's
+readme, Savant's CSV header), held as column tuples in
+`storage/schemas.py` so the long tables don't run to hundreds of lines by hand.
+
+| Object | Kind | Key | Notes |
+|---|---|---|---|
+| `people_register` | table | `person_key` | Chadwick Bureau register (ODC-BY). |
+| `team_franchise_seed` | table | `(franch_id, first_season)` | Public seed rows. |
+| `history_known_disagreements` | table | `(season, team_retro)` | The 25 team-seasons from `history_reconcile.py`, each with a `reason` (`forfeit` or `unexplained`). Moving them out of `private/` makes the trap queryable. |
+| `retrosheet_game_logs` | table | `(game_date, h_team, game_number, source_file)` | 161 fields plus `game_date, season, source_file, source`. The key is a candidate until the first typed load proves it unique; a duplicate fails that load. |
+| `retrosheet_events` | table | `(GAME_ID, EVENT_ID)` | 160 cwevent columns plus `season`. |
+| `statcast_all_pitches` | table | `(game_pk, at_bat_number, pitch_number)` | Every Savant column plus `season`, typed. |
+| `batting_stance` | table | `(player_id, season, bat_side)` | DDL moves from `stance_load.py` unchanged. |
+| `lahman_*` (27) | tables | natural keys, e.g. `lahman_people(playerID)`, `lahman_teams(yearID, teamID)`, `lahman_batting(playerID, yearID, stint)` | Column names stay Lahman's so the readme still applies. |
+| `statcast_bat_tracking`, `retrosheet_events_by_season` | views | | Move from the loaders into `schemas.py`. |
+| Section 1 and 3 views | views | | `xw_*`, conformed views. |
+
+The loaders stay in `private/` (open skeleton, closed brain). Only the DDL and
+views are public, and the DDL holds no data.
+
+## 3. Conformed views: where the traps live
+
+| View | Built on | Trap it encodes |
+|---|---|---|
+| `statcast_pitch_events` | `statcast_all_pitches` + `xw_person` | Adds `is_automatic` (`description IN ('automatic_ball', 'automatic_strike')`), `batter_key`, `pitcher_key`. Keeps every row. |
+| `statcast_thrown_pitches` | `statcast_pitch_events WHERE NOT is_automatic` | Automatic balls and strikes (no-pitch IBB from 2017, pitch-clock calls from 2023) aren't thrown pitches. With them excluded, regular-season counts match MLB's `numberOfPitches` exactly for 2016-2026. Pitch counts, rates and "pitches thrown" claims read this view only. |
+| `bat_tracking_coverage` | `statcast_bat_tracking` | Per season: first and last tracked date, swings and a `full_season` flag. 2023 is `false` because Savant started tracking mid-season. A change claim needs a `full_season` baseline, so the earliest baseline is 2024. |
+| `games` | `retrosheet_game_logs` + `xw_team_season` | `game_type` from `source_file` (a four-digit file is regular season; the others are postseason and All-Star), `home_franch`, `visitor_franch`, the winner from scores, and the forfeit winner from `forfeit_info`. |
+| `team_seasons` | `lahman_teams` + `games` + `history_known_disagreements` | `is_major` (`lgID IN ('NA','NL','AL','AA','UA','PL','FL')`, so Negro League clubs are excluded by default but still present), Lahman `W, L` (which leave forfeits out), game-log `gl_w, gl_l`, and `disagreement` (NULL, `forfeit` or `unexplained`). A record claim for a flagged season names its source. |
+| `retrosheet_events_by_season` | existing view, extended | Adds `pbp_share = games_with_events / games` and `complete = games_with_events = games`. |
+
+Phrasing rules follow from the columns, and the scope guard will enforce them:
+
+- A play-by-play claim for a season where `complete = false` is phrased as "in
+  games with play-by-play" and carries the game count.
+- A team record from a `disagreement` season cites Lahman and says the game logs
+  differ.
+- Negro League team-seasons join only when a query asks for them by name
+  (`is_major = false`). MLB's 1920-1948 record stays in `negro_league_*`.
+
+## 4. Which source wins
+
+| Question | Winner | Why |
+|---|---|---|
+| A game's result, 1871-2025 | `games` (Retrosheet) | Complete through 2025 and reconciled to Lahman, apart from 25 known seasons. |
+| A game's result, current season | `game_schedule` / `game_box` (MLB API) | The only fresh source. It carries `game_pk` for joining to Statcast. |
+| A team's season record | `team_seasons.W/L` (Lahman) | The official totals. Game logs are for derivations such as one-run games and streaks. |
+| A pitch, any team, 2015 on | `statcast_thrown_pitches` | League-wide, all columns, count-checked. |
+| A Padres pitch, today's games | Padres-only tables, until the league table has a daily append | They're fresher. Their rows must equal the league table's for the overlap (check C9). |
+| A player's career counting line before 2010 | Lahman | MLB API coverage starts in 2010. |
+| A player's 2010+ season line | `player_season_stats` (MLB API) | The live spine. Lahman cross-checks it. |
+| Value, "all-time", "first Padre ever" | bWAR | Unchanged. The only source that earns those claims. |
+| Transactions | `retrosheet_transactions` up to 2009, `mlb_transactions_league` from 2010 | Unchanged windows. |
+| An event inside a game, before 2015 | `retrosheet_events`, complete seasons only | Partial seasons are phrased as above. |
+
+### Migration (sketch, not done here)
+
+1. `hist.game_logs` to `games`. It has three readers today: `detect/historical.py`,
+   `detect/drought.py` and `detect/offseason.py`, plus a `coverage.py` DomainSpec
+   behind `ONE_RUN_HISTORY`. First, a parity check: Padres games 1990-2024 in both,
+   with equal per-season counts and W-L (`SDP` in hist, `SDN` through the team
+   crosswalk). Then repoint the three modules and the DomainSpec in one commit.
+   `ONE_RUN_HISTORY`'s window widens from 1990 to 1969. Remove the hist reads
+   last. If parity fails, stop and name the games.
+2. Padres-only Statcast to views over the league table. 21 modules read
+   `statcast_pitches`, `statcast_batter_pitches` or `statcast_batted_balls`. First,
+   a key-by-key check that every Padres row in 2024-2026 exists in
+   `statcast_all_pitches` with equal values on the columns detectors read. Then,
+   once the league table gets a daily append, replace each table with a view of
+   the same name, so none of the 21 modules changes. This step waits on that
+   daily append, which doesn't exist yet.
+
+## 5. `can_support` after v25
+
+| Capability | Backed by | Window | Blocked when |
+|---|---|---|---|
+| `GAME_HISTORY` | `games` | 1871-2025 | Any regular season missing, or C7 fails |
+| `ONE_RUN_HISTORY` | `games` (was `hist.game_logs`) | 1969-2025 for the Padres | Migration parity (step 1) fails |
+| `TEAM_SEASON_HISTORY` | `team_seasons` | 1871-2025 | C6 or C7 fails |
+| `STATCAST_HISTORY` | `statcast_thrown_pitches` | 2015-2026 | C8 fails |
+| `SWING_PATH_CHANGE` | `bat_tracking_coverage` | Baseline 2024 on | No `full_season` baseline before the subject season |
+| `BATTING_STANCE` | `batting_stance` | 2023-2026 | Unchanged |
+| `PLAY_BY_PLAY_HISTORY` (new) | `retrosheet_events` | Seasons with `complete = true`; partial seasons only with the phrasing rule | C11 fails |
+| `CROSS_SOURCE_PERSON` (new) | `xw_person` | n/a | C1-C5 fail, or the claim's person is in `xw_unmapped` |
+
+Any claim whose SQL joins two sources on a person also needs `CROSS_SOURCE_PERSON`.
+That covers a Retrosheet line next to a Statcast line, or Lahman next to bWAR.
+
+## 6. Checks that prove each join
+
+Each check is a SQL query that returns failing rows, so an empty result is a
+pass. They run in `pad coverage` on the iMac. Tests on the laptop cover the view
+logic against small fixtures, because the laptop holds no data.
+
+| # | Check | Pass |
+|---|---|---|
+| C1 | Every Statcast `batter`, `pitcher`, `fielder_2`..`9` and `batting_stance.player_id` maps to a person | 0 unmapped |
+| C2 | Every Retrosheet game-log and event person ID maps | 0 unmapped (umpires may need an allowlist; measure first) |
+| C3 | Every `lahman_people.playerID` maps | Unmapped count equals a recorded allowlist; a new one fails |
+| C4 | Every bWAR `player_ID` maps | Same rule as C3 |
+| C5 | `xw_ambiguous` | Empty |
+| C6 | `standings` 2010-2025 joins `team_seasons` one-to-one through `xw_team_season`, with equal W-L | 480 rows, 0 differences |
+| C7 | Game-log W-L vs Lahman W-L, major leagues | The difference set equals `history_known_disagreements` exactly; a stale entry fails too |
+| C8 | `statcast_thrown_pitches` regular season vs MLB `numberOfPitches` | Equal for 2016-2026; 2015 within the loader's tolerance |
+| C9 | Padres-only Statcast rows vs `statcast_all_pitches` | Every key present, values equal |
+| C10 | `hist.game_logs` vs `games`, Padres 1990-2024 | Equal per-season counts and W-L |
+| C11 | `retrosheet_events_by_season` | `games_with_events <= games` every season, and `complete` matches |
+| C12 | `bat_tracking_coverage` | 2023 `full_season = false`; 2024 on `true` |
+
+C8 needs the MLB API, so it runs at load time in the loader, as it does today, and
+`pad coverage` reads the result it recorded in `ingest_runs` rather than calling out.
+
+## 7. Build plan
+
+| Step | Work | Estimate |
+|---|---|---|
+| 1 | `people_register` DDL; private loader from `data/chadwick_register/` | 1 hour |
+| 2 | `team_franchise_seed` rows, `xw_team_season`, C6, and `history_reconcile.py` switched to team-by-team | 2 hours |
+| 3 | v25 typed DDL for the history tables; loaders switched to `INSERT ... BY NAME` | 4 hours of code, then a reload on the iMac. I haven't timed the reload: Statcast and events are the long ones. Plan on an evening. |
+| 4 | `xw_person`, `xw_unmapped`, `xw_ambiguous`, C1-C5; fill the C3/C4 allowlists from the first run | 3 hours |
+| 5 | Conformed views (section 3) and C7, C8, C11, C12 | 3 hours |
+| 6 | `coverage.py` contract update (section 5), new capabilities and tests | 2 hours |
+| 7 | Migration 1 (`hist.game_logs`), gated on C10 | 3 hours |
+| 8 | Migration 2 (Padres Statcast to views), gated on C9 and the daily league append | Half a day, after that append exists |
+
+That's about three working days through step 7. Steps 1-2 and 3 don't depend on
+each other. Everything after step 4 depends on 1-4.
+
+## Open before approval
+
+- Not inspected live. This design comes from the loaders, the reconcile
+  script and `src/`. The read-only probe of the iMac tables
+  (register columns, Statcast team codes, events coverage by season, the
+  Padres-only spans) didn't run, because ssh to the iMac is blocked from this
+  session's sandbox. The things it would settle are the exact register column
+  names, the Statcast abbreviation eras for the seed table, and whether C2 needs
+  an umpire allowlist.
+- Detector count. The brief counts 10 detectors on `hist.game_logs`. A grep
+  of `src/` finds three modules (`historical.py`, `drought.py`, `offseason.py`)
+  plus one coverage entry. The migration step uses the grep.
+- Register license. The Chadwick register is ODC-BY. Credit it next to Lahman's
+  CC BY-SA 3.0 note wherever history-backed numbers are published.
