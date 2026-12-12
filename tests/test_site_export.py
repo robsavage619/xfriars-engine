@@ -8,7 +8,14 @@ from pathlib import Path
 import duckdb
 import pytest
 
-from padres_analytics.export import ExportError, check_dir, export_story, gate, validate_record
+from padres_analytics.export import (
+    ExportError,
+    build_depths,
+    check_dir,
+    export_story,
+    gate,
+    validate_record,
+)
 
 _PNG = b"\x89PNG\r\n\x1a\n" + b"0" * 64
 _FACTS = {
@@ -211,3 +218,24 @@ def test_barrel_gloss_prints_the_engine_league_rate_never_the_typed_anchor(
     )
     rec = json.loads(export_story(padres_db, "c1", tmp_path / "out").read_text())
     assert rec["gloss"]["league_average"] == "7.5% (2026, per batted ball, hitters with 300+ PA)"
+
+
+@pytest.mark.parametrize(
+    ("label", "table", "printed"),
+    [
+        ("xwOBA", "statcast_batting_expected", True),
+        ("xwOBA", "statcast_pitcher_percentile_ranks", False),
+        ("xwOBA", "statcast_pitching_expected", False),
+        ("ERA", "player_season_pitching", True),
+        ("ERA", "player_season_batting", False),
+    ],
+)
+def test_league_reference_prints_only_for_its_own_side(
+    label: str, table: str, printed: bool
+) -> None:
+    """Hitter cohorts never print beside a pitcher story, nor league ERA beside a hitter's."""
+    facts = {"hero": {"value": "1", "label": label, "context": "c"}}
+    league = {"xwoba": ("hitters", {}), "era": ("pitchers", {})}
+    depths = build_depths(facts, [{"source_table": table}], "h", league)
+    assert (depths["gloss"]["league_average"] is not None) is printed
+    assert (depths["league_source"] is not None) is printed

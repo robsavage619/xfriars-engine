@@ -135,6 +135,11 @@ def _slug(label: str) -> str:
     return re.sub(r"\W+", "_", label.lower().replace("%", "_pct")).strip("_")
 
 
+# League references drawn from pitchers; every other reference is a hitter cohort.
+_PITCHER_REFS = frozenset({"era", "fip"})
+_PITCHER_TABLE = re.compile(r"pitcher|pitching")
+
+
 def build_depths(
     facts_json: dict[str, Any],
     provenance: list[dict[str, Any]],
@@ -148,6 +153,8 @@ def build_depths(
     (none when the engine has no value for it; the glossary's typed anchors never print), and the
     proof copies the sample size, population, source and first provenance query.
     ``league_source`` holds the values the league reference was built from, for the gate.
+    A reference prints only beside a story from its own side: a candidate whose provenance
+    names a pitcher table gets only pitcher references, any other only hitter ones.
     """
     hero = facts_json.get("hero") or {}
     if all(hero.get(k) for k in ("label", "value", "context")):
@@ -159,12 +166,18 @@ def build_depths(
     labels = [facts_json.get(k) for k in ("metric", "metric_key", "stat", "stat_key")]
     labels += [hero.get("label")]
     labels += [c.get("label") for c in facts_json.get("columns", []) if c.get("role") == "measure"]
+    pitcher = any(
+        _PITCHER_TABLE.search(str(p.get("source_table") or p.get("sql") or "")) for p in provenance
+    )
     gloss = None
     league_source: dict[str, Any] | None = None
     for label in labels:
         slug = _slug(label) if isinstance(label, str) else ""
         if slug in GLOSSARY and (text := explain(slug)):
-            average, league_source = (league or {}).get(slug, (None, None))
+            if (slug in _PITCHER_REFS) == pitcher:
+                average, league_source = (league or {}).get(slug, (None, None))
+            else:
+                average, league_source = None, None
             gloss = {"text": text, "league_average": average}
             break
     sample = next(
