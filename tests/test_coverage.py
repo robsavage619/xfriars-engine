@@ -15,6 +15,7 @@ from padres_analytics.storage.coverage import (
     HISTORICAL_TRANSACTIONS,
     LEAGUE_TRANSACTIONS,
     NEGRO_LEAGUE_HISTORY,
+    PLAY_BY_PLAY_HISTORY,
     SEASON_LUCK,
     STATCAST_HISTORY,
     SWING_PATH_CHANGE,
@@ -239,6 +240,7 @@ def test_retrosheet_transactions_back_history_only_when_1880_to_2009_is_in(
         ("statcast_all_pitches", "season", 2015, 2026, STATCAST_HISTORY),
         ("statcast_bat_tracking", "season", 2023, 2026, SWING_PATH_CHANGE),
         ("lahman_teams", "yearID", 1871, 2025, TEAM_SEASON_HISTORY),
+        ("retrosheet_events", "season", 1908, 2025, PLAY_BY_PLAY_HISTORY),
     ],
 )
 def test_history_tables_back_their_capability_only_when_every_season_is_in(

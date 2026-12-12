@@ -77,6 +77,7 @@ GAME_HISTORY = "game-history"  # every MLB game's result and box line, 1871-2025
 STATCAST_HISTORY = "statcast-history"  # every league pitch, all Statcast columns, 2015 on
 BATTING_STANCE = "batting-stance"  # Savant stance and intercept point by hitter-season, 2023 on
 TEAM_SEASON_HISTORY = "team-season-history"  # every club's season record, 1871-2025 (Lahman)
+PLAY_BY_PLAY_HISTORY = "play-by-play-history"  # every plate appearance, 1908-2025 (Retrosheet)
 
 # What each story lens (detect.angles) must have before its claim can be made.
 LENS_NEEDS: dict[str, tuple[str, ...]] = {
@@ -347,6 +348,18 @@ CONTRACT: tuple[DomainSpec, ...] = (
         min_players=0,
         supports=(TEAM_SEASON_HISTORY,),
         window=(1871, 2025),
+    ),
+    DomainSpec(
+        # Retrosheet has play-by-play for every logged game from 1908; before that only a
+        # few games a season, so the window starts at 1908 and earlier years stay game logs.
+        "Play-by-play (Retrosheet events)",
+        "retrosheet_events",
+        "event",
+        needs_current=False,
+        needs_baseline=False,
+        min_players=0,
+        supports=(PLAY_BY_PLAY_HISTORY,),
+        window=(1908, 2025),
     ),
 )
 
