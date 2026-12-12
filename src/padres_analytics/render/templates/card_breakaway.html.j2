@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<script src="file://{{ roughjs }}"></script>
+{% include "_pen.html.j2" %}
+<style>
+@font-face {
+  font-family: "Big Shoulders Display";
+  src: url("file://{{ big_shoulders_ttf }}") format("truetype");
+  font-weight: 400 900;
+}
+@font-face {
+  font-family: "Space Grotesk";
+  src: url("file://{{ space_grotesk_ttf }}") format("truetype");
+  font-weight: 100 900;
+}
+
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+html, body { width: 540px; height: 675px; overflow: hidden; background: {{ paper }}; }
+
+.paper { position: absolute; inset: 0; z-index: -1; pointer-events: none; mix-blend-mode: overlay;
+  background: url("file://{{ paper_grain }}") 0 0/512px 512px; }
+.card { position: relative; isolation: isolate; width: 540px; height: 675px; display: flex; flex-direction: column; background: {{ paper }}; font-family: "Space Grotesk", sans-serif; color: {{ ink }}; }
+.top-rule { height: 4px; background: {{ brown }}; flex-shrink: 0; }
+
+.header { padding: 22px 30px 0; display: flex; align-items: flex-start; justify-content: space-between; gap: 18px; flex-shrink: 0; }
+.header-left { flex: 1 1 auto; min-width: 0; }
+.kicker { font-weight: 600; font-size: 12px; color: {{ brown_dim }}; letter-spacing: 0.24em; text-transform: uppercase; margin-bottom: 8px; }
+.title { font-family: "Big Shoulders Display", sans-serif; font-weight: 800; font-size: 46px; line-height: 0.92; color: {{ ink }}; letter-spacing: 0.01em; text-transform: uppercase; white-space: nowrap; }
+.deck { font-size: 14px; font-weight: 500; line-height: 1.35; color: {{ ink }}; margin-top: 10px; padding-top: 9px; border-top: 2px solid {{ ink }}; }
+
+.chart-area { flex: 1; overflow: visible; position: relative; margin-top: 4px; }
+.chart-area svg { overflow: visible; }
+
+.footer { display: flex; justify-content: space-between; align-items: center; padding: 12px 30px 18px; border-top: 1px solid {{ hairline }}; flex-shrink: 0; gap: 14px; }
+.source { font-size: 15px; color: {{ ink_soft }}; letter-spacing: 0.04em; flex: 1 1 auto; min-width: 0; }
+.logo-img { height: 28px; width: auto; flex: 0 0 auto; }
+</style>
+</head>
+<body>
+<div class="card">
+  <div class="paper"></div>
+  <div class="top-rule"></div>
+
+  <div class="header">
+    <div class="header-left">
+      <div class="kicker">San Diego Padres</div>
+      <div class="title">{{ title }}</div>
+      {% if subtitle %}<div class="deck">{{ subtitle }}</div>{% endif %}
+    </div>
+  </div>
+
+  <div class="chart-area" id="chart-area"></div>
+
+  <div class="footer">
+    <span class="source">Source: {{ source }}</span>
+    <img class="logo-img" src="file://{{ xfriars_logo }}" alt="xFriars">
+  </div>
+</div>
+
+<div id="chart-ready" style="display:none"></div>
+
+<script>
+(function() {
+  // A road counted from zero: each Padre is a numbered disk at his career total.
+  // Positions come from the spec (value / max); this file only draws them.
+  const P = {{ poster | safe }};
+  const INK = "{{ ink }}", GOLD = "{{ gold }}", PAPER = "{{ paper_panel }}", SOFT = "{{ ink_soft }}";
+  const NOTE = "#7A5206";
+  const NS = "http://www.w3.org/2000/svg";
+  const mk = (tag, attrs, parent) => {
+    const n = document.createElementNS(NS, tag);
+    for (const k in attrs) n.setAttribute(k, attrs[k]);
+    if (parent) parent.appendChild(n);
+    return n;
+  };
+
+  function draw() {
+    const ttl = document.querySelector(".title");
+    let size = parseFloat(getComputedStyle(ttl).fontSize);
+    while (ttl.scrollWidth > ttl.parentElement.clientWidth && size > 24) ttl.style.fontSize = --size + "px";
+
+    const box = document.getElementById("chart-area");
+    const W = box.offsetWidth, H = box.offsetHeight;
+    const svg = mk("svg", { width: W, height: H }, box);
+    const rc = rough.svg(svg);
+    const sketch = { roughness: 0.8, bowing: 0.6, preserveVertices: true };
+    const R = P.r, x0 = 30, step = 2 * R + 22;
+    const maxLane = Math.max(...P.rows.map(r => r.lane));
+    // Tower above the road, gap slate below it, the whole group centered in the chart area.
+    const slateH = P.slate ? 112 : 24;
+    const towerH = (maxLane + 1) * step + R;
+    const road = Math.max(14, (H - towerH - slateH) / 2) + towerH;
+    const xOf = frac => x0 + frac * P.road;
+
+    svg.appendChild(rc.line(x0, road, x0 + P.road + 6, road,
+      { ...sketch, stroke: INK, strokeWidth: 2.2, seed: 5 }));
+    mk("text", { x: x0, y: road + 18, "text-anchor": "middle", "font-family": "Space Grotesk",
+      "font-size": 12, "font-weight": 600, fill: SOFT }, svg).textContent = "0";
+
+    // Riders. Lane 0 sits on the road; level totals and near neighbors stack above it.
+    const SUFFIX = /^(jr|sr|ii|iii|iv)\.?$/i;
+    const surname = full => {
+      const parts = full.trim().split(/\s+/);
+      while (parts.length > 1 && SUFFIX.test(parts[parts.length - 1])) parts.pop();
+      return parts[parts.length - 1];
+    };
+    const disks = P.rows.map(r => {
+      const cx = xOf(r.frac), cy = road - R - 3 - r.lane * step;
+      const g = mk("g", { "data-expect": cx + "," + cy }, svg);
+      mk("circle", { cx, cy, r: R + (r.hot ? 3 : 0), fill: r.hot ? GOLD : PAPER, stroke: INK,
+        "stroke-width": r.hot ? 2.4 : 1.4 }, g);
+      return { r, cx, cy, rad: R + (r.hot ? 3 : 0) };
+    });
+
+    // Direct labels: left of the disk, else right, else (the leader) above. A spot is taken only
+    // if it crosses no disk and no earlier label, so a name never lands on a rider.
+    const taken = [];
+    const hits = (b, o) => b.x < o.x + o.w && o.x < b.x + b.w && b.y < o.y + o.h && o.y < b.y + b.h;
+    const diskBox = d => ({ x: d.cx - d.rad, y: d.cy - d.rad, w: 2 * d.rad, h: 2 * d.rad });
+    disks.forEach(d => {
+      const t = mk("text", { "dominant-baseline": "central", fill: INK, "font-size": d.r.hot ? 18 : 16 }, svg);
+      const nm = mk("tspan", { "font-family": "Space Grotesk", "font-weight": 700 }, t);
+      nm.textContent = surname(d.r.label) + " ";
+      const v = mk("tspan", { "font-family": "Big Shoulders Display", "font-weight": 800, "font-size": d.r.hot ? 22 : 19 }, t);
+      v.textContent = d.r.value;
+      const h = 22, fits = s => {
+        const b = { x: s.x, y: s.y, w: s.w, h };
+        return s.x >= 12 && s.x + s.w <= W - 24 &&
+          !disks.some(o => o !== d && hits(b, diskBox(o))) && !taken.some(o => hits(b, o));
+      };
+      // Full size beside the disk first, then one step smaller, and only then below the road.
+      let spot = null, w = 0;
+      for (const [k, n] of [[1, 3], [0.86, 3], [0.86, 4]]) {
+        const base = parseFloat(t.getAttribute("font-size")) * k;
+        t.setAttribute("font-size", base);
+        nm.setAttribute("font-size", base); v.setAttribute("font-size", base * (d.r.hot ? 1.22 : 1.19));
+        w = t.getComputedTextLength();
+        const spots = [
+          { x: d.cx - d.rad - 8 - w, y: d.cy - h / 2, w },
+          { x: d.cx + d.rad + 8, y: d.cy - h / 2, w },
+          { x: Math.min(d.cx - w / 2, W - 30 - w), y: d.cy - d.rad - 8 - h, w },
+          { x: d.cx - w - 12, y: road + 7, w },
+        ];
+        spot = spots.slice(0, n).find(fits);
+        if (spot) break;
+      }
+      spot = spot || { x: d.cx - d.rad - 8 - w, y: d.cy - h / 2, w };
+      t.setAttribute("x", spot.x); t.setAttribute("y", spot.y + h / 2);
+      taken.push({ x: spot.x, y: spot.y, w, h });
+    });
+
+    // Players level on a total share one spot; say so beside the stack, in pen.
+    const groups = {};
+    disks.forEach(d => (groups[d.r.frac] = groups[d.r.frac] || []).push(d));
+    Object.values(groups).filter(g => g.length > 1).forEach(g => {
+      const cy = g.reduce((t, d) => t + d.cy, 0) / g.length;
+      const t = mk("text", { x: g[0].cx + g[0].rad + 10, y: cy, "dominant-baseline": "central",
+        "font-family": "Pen", "font-weight": 700, "font-size": 22, fill: NOTE }, svg);
+      t.textContent = "tied";
+    });
+
+    // The gap, drawn as a bracket on the road with its size on the slate.
+    if (P.slate) {
+      const a = xOf(Math.min(P.slate.a, P.slate.b)), b = xOf(Math.max(P.slate.a, P.slate.b));
+      const by = road + 16, pen = { ...sketch, roughness: 1, stroke: NOTE, strokeWidth: 2, seed: 9 };
+      svg.appendChild(rc.line(a, by, b, by, pen));
+      svg.appendChild(rc.line(a, by - 6, a, by + 6, pen));
+      svg.appendChild(rc.line(b, by - 6, b, by + 6, pen));
+      const mid = (a + b) / 2;
+      mk("text", { x: mid, y: by + 52, "text-anchor": "middle", "font-family": "Big Shoulders Display",
+        "font-weight": 800, "font-size": 56, fill: NOTE }, svg)
+        .textContent = (P.slate.ahead ? "+" : "\u2212") + P.slate.gap + " " + P.slate.stat;
+      const note = mk("text", { x: mid, y: by + 82, "text-anchor": "middle", "font-family": "Pen",
+        "font-weight": 700, "font-size": 20, fill: NOTE }, svg);
+      note.textContent = P.note;
+      const bb = note.getBBox();
+      if (bb.x < 30) note.setAttribute("x", mid + (30 - bb.x));
+      if (bb.x + bb.width > W - 30) note.setAttribute("x", mid - (bb.x + bb.width - (W - 30)));
+    }
+
+    document.getElementById("chart-ready").style.display = "block";
+  }
+
+  Promise.all(['800 20px "Big Shoulders Display"', '700 15px "Pen"', '500 12px "Space Grotesk"']
+    .map(f => document.fonts.load(f, "0$ a"))).then(draw);
+})();
+</script>
+</body>
+</html>

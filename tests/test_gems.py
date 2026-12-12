@@ -65,7 +65,7 @@ def test_active_player_highlighted_on_card() -> None:
         if c.facts_json["facts"]["stat"] == "HR"
     )
     assert any(m["label"] == "Active Star" for m in hr.facts_json["highlight"])
-    assert hr.facts_json["card_hint"] == "poster"
+    assert hr.facts_json["card_hint"] == "breakaway"
 
 
 def test_every_ranked_active_padre_gets_a_card_and_ties_share_a_place() -> None:

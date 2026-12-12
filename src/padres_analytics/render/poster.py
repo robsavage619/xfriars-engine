@@ -15,6 +15,8 @@ if TYPE_CHECKING:
     from padres_analytics.detect.candidates import ChartDataset
 
 TICKER_ROWS = 5
+ROAD_W = 450  # px a zero-based road spans on the breakaway card
+DISK_R = 15  # px radius of one rider disk
 
 
 def _ordinal(n: int) -> str:
@@ -212,3 +214,64 @@ def poster_spec(dataset: ChartDataset, card: str) -> dict[str, Any]:
     if card in ("slider", "conjunction"):
         return _from_percentiles(dataset)
     return _from_bar(dataset)
+
+
+def breakaway_spec(dataset: ChartDataset) -> dict[str, Any]:
+    """Place each leaderboard row on a zero-based road, stacking disks that would overlap.
+
+    ``frac`` is value / max, so a disk's distance from the start is its total and nothing
+    is zoomed. Players level on a total share one x and stack in lanes; so do near neighbors.
+
+    Args:
+        dataset: A franchise leaderboard dataset from ``detect/gems.py``.
+
+    Returns:
+        Rows with rank, label, value, frac, lane and hot, plus the gap slate and pen note.
+    """
+    f = dataset.facts
+    rows = [r for r in dataset.rows if r[1] is not None]
+    values = [float(r[1]) for r in rows]  # type: ignore[arg-type]
+    top = max(values)
+    ranks = str(f.get("row_ranks", "")).split(",")
+    hot = {m.row_index for m in dataset.highlight}
+    lane_x: list[list[float]] = []
+    lanes = [0] * len(rows)
+    for i in sorted(range(len(rows)), key=lambda k: -values[k]):
+        x = values[i] / top * ROAD_W
+        lane = next(
+            (n for n, xs in enumerate(lane_x) if all(abs(x - o) >= 2 * DISK_R + 2 for o in xs)),
+            len(lane_x),
+        )
+        if lane == len(lane_x):
+            lane_x.append([])
+        lane_x[lane].append(x)
+        lanes[i] = lane
+    spec: dict[str, Any] = {
+        "rows": [
+            {
+                "rank": ranks[i] if len(ranks) == len(rows) else str(i + 1),
+                "label": str(r[0]),
+                "value": _num(values[i], "d"),
+                "frac": values[i] / top,
+                "lane": lanes[i],
+                "hot": i in hot,
+            }
+            for i, r in enumerate(rows)
+        ],
+        "road": ROAD_W,
+        "r": DISK_R,
+        "slate": None,
+        "note": None,
+    }
+    if "rival_name" in f and "gap" in f:
+        ahead = f.get("relation") == "ahead"
+        gap, rival = f["gap"], f["rival_name"]
+        spec["slate"] = {
+            "gap": str(gap),
+            "ahead": ahead,
+            "stat": str(f.get("stat", "")),
+            "a": float(f["rival_total"]) / top,  # type: ignore[arg-type]
+            "b": float(f["career_total"]) / top,  # type: ignore[arg-type]
+        }
+        spec["note"] = f"clear of {rival}" if ahead else f"behind {rival}"
+    return spec

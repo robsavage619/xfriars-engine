@@ -215,7 +215,7 @@ def _build_chase_card(
         headline=headline,
         claim_scope="franchise_1969",
         population_label=f"Padres franchise, 1969-{as_of.year}",
-        card_hint="poster",
+        card_hint="breakaway",
         facts=facts,
     )
 

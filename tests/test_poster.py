@@ -231,3 +231,41 @@ def test_glosses_carry_no_digits_so_the_digit_audit_has_nothing_to_flag() -> Non
     from padres_analytics.glossary import SHORT_GLOSS
 
     assert not any(ch.isdigit() for g in SHORT_GLOSS.values() for ch in g)
+
+
+def _gem(rows: list[list[object]], ranks: str, hot: int, **facts: object) -> ChartDataset:
+    cols = [
+        Column(key="player", label="Player", role="dimension"),
+        Column(key="hr", label="HR", role="measure", format="d"),
+    ]
+    return _ds(
+        columns=cols,
+        rows=rows,
+        highlight=[{"row_index": hot, "label": "x"}],
+        facts={"row_ranks": ranks, "stat": "HR", **facts},
+    )
+
+
+def test_breakaway_scale_starts_at_zero_and_ties_share_a_spot() -> None:
+    from padres_analytics.render.poster import breakaway_spec
+
+    rows: list[list[object]] = [["M", 200], ["C", 100], ["T", 50], ["W", 50]]
+    spec = breakaway_spec(
+        _gem(
+            rows,
+            "1,2,3,3",
+            0,
+            gap=100,
+            rival_name="C",
+            rival_total=100,
+            career_total=200,
+            relation="ahead",
+        )
+    )
+    got = {r["label"]: r for r in spec["rows"]}
+    assert [r["frac"] for r in spec["rows"]] == [1.0, 0.5, 0.25, 0.25]  # value / max, no offset
+    assert got["T"]["frac"] == got["W"]["frac"] and got["T"]["lane"] != got["W"]["lane"]
+    assert got["M"]["lane"] == got["C"]["lane"] == 0  # far apart, same lane
+    assert [r["rank"] for r in spec["rows"]] == ["1", "2", "3", "3"]
+    assert spec["slate"]["gap"] == "100" and spec["note"] == "clear of C"
+    assert (spec["slate"]["a"], spec["slate"]["b"]) == (0.5, 1.0)

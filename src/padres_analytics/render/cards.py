@@ -21,7 +21,7 @@ from padres_analytics.detect.candidates import (
     TablePayload,
 )
 from padres_analytics.render.framing import face_box, fit_pos_y, measure
-from padres_analytics.render.poster import poster_spec
+from padres_analytics.render.poster import breakaway_spec, poster_spec
 from padres_analytics.render.select import IMPLEMENTED_CARDS, select_card
 from padres_analytics.render.tokens import (
     ASSETS_DIR,
@@ -453,6 +453,7 @@ _CARD_TEMPLATES: dict[str, str] = {
     "nameplates": "card_nameplates.html.j2",
     "pricefan": "card_pricefan.html.j2",
     "bump": "card_bump.html.j2",
+    "breakaway": "card_breakaway.html.j2",
 }
 
 # Number-and-name cards share one poster layout, fed by render/poster.py.
@@ -559,9 +560,12 @@ def _render_dataset(
     template = _JINJA_ENV.get_template(
         _CARD_TEMPLATES["poster"] if chosen in _POSTER_CARDS else _CARD_TEMPLATES[chosen]
     )
-    poster = (
-        json.dumps(poster_spec(dataset, chosen), default=str) if chosen in _POSTER_CARDS else "null"
-    )
+    if chosen == "breakaway":
+        poster = json.dumps(breakaway_spec(dataset), default=str)
+    elif chosen in _POSTER_CARDS:
+        poster = json.dumps(poster_spec(dataset, chosen), default=str)
+    else:
+        poster = "null"
     html = template.render(
         poster=poster,
         edge=POSTER_EDGE,
@@ -585,6 +589,8 @@ def _render_dataset(
         check = f"() => [...({check or '() => []'})(), ...({TICKER_CHECK})()]"
     if chosen == "nameplates":
         check = NAMEPLATE_CHECK
+    if chosen == "breakaway":
+        check = DRIFT_CHECK
     if chosen in {"pricefan", "bump"}:
         check = LAYOUT_CHECK
     framing = (lambda page: _frame_photo(page, photo)) if chosen in _POSTER_CARDS else None
