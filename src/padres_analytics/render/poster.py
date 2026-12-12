@@ -261,6 +261,7 @@ def breakaway_spec(dataset: ChartDataset) -> dict[str, Any]:
         ],
         "road": ROAD_W,
         "r": DISK_R,
+        "stat": str(f.get("stat", "")),
         "slate": None,
         "note": None,
     }

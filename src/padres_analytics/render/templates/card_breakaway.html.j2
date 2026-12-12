@@ -97,8 +97,8 @@ html, body { width: 540px; height: 675px; overflow: hidden; background: {{ paper
 
     svg.appendChild(rc.line(x0, road, x0 + P.road + 6, road,
       { ...sketch, stroke: INK, strokeWidth: 2.2, seed: 5 }));
-    mk("text", { x: x0, y: road + 18, "text-anchor": "middle", "font-family": "Space Grotesk",
-      "font-size": 12, "font-weight": 600, fill: SOFT }, svg).textContent = "0";
+    mk("text", { x: x0, y: road + 24, "text-anchor": "start", "font-family": "Space Grotesk",
+      "font-size": 15, "font-weight": 700, fill: INK }, svg).textContent = "0 " + P.stat;
 
     // Riders. Lane 0 sits on the road; level totals and near neighbors stack above it.
     const SUFFIX = /^(jr|sr|ii|iii|iv)\.?$/i;
@@ -156,10 +156,11 @@ html, body { width: 540px; height: 675px; overflow: hidden; background: {{ paper
     const groups = {};
     disks.forEach(d => (groups[d.r.frac] = groups[d.r.frac] || []).push(d));
     Object.values(groups).filter(g => g.length > 1).forEach(g => {
-      const cy = g.reduce((t, d) => t + d.cy, 0) / g.length;
-      const t = mk("text", { x: g[0].cx + g[0].rad + 10, y: cy, "dominant-baseline": "central",
-        "font-family": "Pen", "font-weight": 700, "font-size": 22, fill: NOTE }, svg);
-      t.textContent = "tied";
+      const ys = g.map(d => d.cy), top = Math.min(...ys) - 4, bot = Math.max(...ys) + 4;
+      const bx = g[0].cx + g[0].rad + 8, pen = { ...sketch, roughness: 1, stroke: NOTE, strokeWidth: 2, seed: 13 };
+      svg.appendChild(rc.curve([[bx, top], [bx + 9, (top + bot) / 2 - 8], [bx + 9, (top + bot) / 2 + 8], [bx, bot]], pen));
+      mk("text", { x: bx + 18, y: (top + bot) / 2, "dominant-baseline": "central", "font-family": "Pen",
+        "font-weight": 700, "font-size": 22, fill: NOTE }, svg).textContent = "tied";
     });
 
     // The gap, drawn as a bracket on the road with its size on the slate.
