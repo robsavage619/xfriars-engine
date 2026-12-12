@@ -14,7 +14,7 @@ Engine behind @xFriars. Deterministic SQL-first stat detection, rendered as narr
 
 | Source | Window |
 |---|---|
-| MLB Stats API | 2010+ |
+| MLB Stats API | 2010+ (Padres player seasons from 1969) |
 | Statcast / Baseball Savant | 2015+ |
 | bWAR (Baseball Reference) | 1871+ |
 | Retrosheet transactions | 1880 to 2009 |

@@ -269,8 +269,10 @@ The 2010 window for the API repeats in three more places. The comment at
 `verify.py:375` is fixed in step 6. `tests/test_readme_visuals.py:32-38` pins
 `"api": 2010` and asserts that CLAUDE.md holds "2010+"; both describe the
 endpoints that start in 2010, so the test changes with the wording, in step 6.
-CLAUDE.md's coverage table row for the MLB Stats API needs Rob's own words, so
-it's listed here and not edited.
+CLAUDE.md's coverage row now reads "2010+ (Padres player seasons from 1969)", edited
+with Rob's go-ahead after an iMac check: Padres hitting and pitching start in 1969,
+the other 29 teams in 2010, and standings and the schedule in 2010. `docs/data-model.md:12`
+still says "2010 to present" and merges into this file later.
 
 ### Migration (sketch, not done here)
 
@@ -429,7 +431,6 @@ a season for 1934-1936. What's left gets measured during the build:
   NY6194505230), so the key this design declares would fail a reload. Step 3
   finds the cause (two source files for one game, or something else) before
   writing the DDL, and the key, or the loader's handling, changes to match.
-- Whether the first Padres season in `player_season_batting` is 1969 (step 4).
 - Whether C2 needs an umpire allowlist (step 4).
 - Whether the loaded game logs include any Negro League games. C14 answers it
   in step 5.
