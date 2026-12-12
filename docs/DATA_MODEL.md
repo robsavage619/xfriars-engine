@@ -164,6 +164,22 @@ Phrasing rules follow from the columns, and the scope guard will enforce them:
   (`negro_league_teams` has no W-L, and `negro_league_season_stats` is per
   player). No loaded source can answer one today, so a Negro League W-L claim
   waits for an MLB team-record source and a check against it.
+- A "major league" team-record claim whose window touches 1920-1948 prints
+  "excluding the Negro Leagues". Without those words the claim covers fewer
+  teams than its label says, and the scope guard blocks it.
+- Code enforces these rules, so they don't depend on a writer remembering
+  them (step 6):
+  - `team_seasons` returns `W` and `L` as NULL for 1920-1948 Negro League
+    rows and sets `record_withheld = true`, so no query can read a record the
+    engine can't vouch for.
+  - The `TEAM_SEASON_HISTORY` DomainSpec moves from `lahman_teams` to
+    `team_seasons`. Today it backs team records for 1871-2025 without looking
+    at the league, so `can_support()` would approve a 1930 NNL record.
+  - `tweets/verify.py` gets a scope-guard rule: a team-record claim with a
+    window inside 1920-1948 and the words "major league" must also contain
+    "excluding the Negro Leagues". The existing rules ban phrases given a
+    trigger. If that trigger-and-ban shape can't express "must also contain",
+    the guard gets a rule type that can.
 - Negro League player claims read MLB's official 1920-1948 record in
   `negro_league_*`. C13 lets a claim say which clubs played a major-league
   season; it says nothing about how they did.
@@ -264,7 +280,7 @@ Phrasing rules follow from the columns, and the scope guard will enforce them:
 |---|---|---|---|
 | `GAME_HISTORY` | `games` | 1871-2025 | Any regular season missing, or C7 fails |
 | `ONE_RUN_HISTORY` | `games` (was `hist.game_logs`) | 1969-2025 for the Padres | Migration parity (step 1) fails |
-| `TEAM_SEASON_HISTORY` | `team_seasons` | 1871-2025 | C6 or C7 fails |
+| `TEAM_SEASON_HISTORY` | `team_seasons` (was `lahman_teams`) | 1871-2025, with 1920-1948 Negro League records withheld | C6 or C7 fails |
 | `STATCAST_HISTORY` | `statcast_thrown_pitches` | 2015-2026 | C8 fails |
 | `SWING_PATH_CHANGE` | `bat_tracking_coverage` | Baseline 2024 on | No `full_season` baseline before the subject season |
 | `BATTING_STANCE` | `batting_stance` | 2023-2026 | Unchanged |
@@ -308,11 +324,11 @@ C8 needs the MLB API, so it runs at load time in the loader, as it does today, a
 | 3 | v25 typed DDL for the history tables; the per-loader drift checks in section 2 and the `schema_allowed_gaps` seed; loaders switched to `INSERT ... BY NAME` | 6 hours of code, then a reload on the iMac. I haven't timed the reload: Statcast and events are the long ones. Plan on an evening. |
 | 4 | `xw_person`, `xw_unmapped`, `xw_ambiguous`, C1-C5; a person reviews every C3/C4 allowlist entry by hand, with a reason recorded for each | 3 hours, plus review time that depends on the unmapped count |
 | 5 | Conformed views (section 3) and C7, C8, C11, C12, C13 (with the Negro League club crosswalk reviewed by hand) | 4 hours |
-| 6 | `coverage.py` contract update (section 5), new capabilities and tests | 2 hours |
+| 6 | `coverage.py` contract update (section 5), new capabilities, the `TEAM_SEASON_HISTORY` move to `team_seasons`, the Negro League scope-guard rule in `tweets/verify.py`, and tests | 4 hours |
 | 7 | Migration 1 (`hist.game_logs`), gated on C10 | 3 hours |
 | 8 | Migration 2: `statcast_tracked_players`, the four ingests write to it, same-population views, gated on C9 and the daily league append | A day, after that append exists |
 
-Steps 1-7 add up to 22 hours of code, which is three working days at the
+Steps 1-7 add up to 24 hours of code, which is three working days at the
 low end. On top of that come the reload on the iMac (untimed) and two hand
 reviews whose size nobody knows yet: the C3/C4 allowlists and the C13 club
 crosswalk. If each review fits in a day, the range is three to five working
@@ -326,6 +342,11 @@ Steps 1-2 and 3 don't depend on each other. Everything after step 4 depends on 1
 Two iMac probes settled the inputs this design depends on. What's left gets
 measured during the build, not before approval:
 
+- Whether `lahman_teams` holds W and L for its 344 Negro League team-seasons
+  (NNL, ECL, ANL, EWL, NSL, NN2 and NAL, 1920-1948). The first probe counted
+  the rows but didn't check the columns. `data_model_probe3.py` in the session
+  notes checks them read-only, and the answer is needed before step 5 builds
+  `team_seasons`.
 - Whether `data/chadwick_register/` exists on the iMac, and which register
   commit to pin (step 1).
 - How many Lahman and Retrosheet IDs the full register covers (step 1). That
