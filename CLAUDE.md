@@ -34,7 +34,6 @@ For a new story, chart, card or page, start with [ART_DIRECTION](docs/ART_DIRECT
 
 Keep the current social card defaults. Historical cards and web features can change type, palette, structure and motion to fit their subject and medium. Keep the homepage field and featured story together. These are Rob’s December 11, 2026 decisions.
 
-
 Every new or changed visual is reviewed by the `dataviz-designer` agent (`.claude/agents/dataviz-designer.md`) on the rendered PNG before it is called done. Three calls: `CONCEPT` before a new visual is built (claim and data in, three forms and a pick out); `READBACK` with only the PNG path (a stranger's two-second takeaway); then `REVIEW` with the PNG, the intended claim and that readback. Rob's accept and reject calls go in `private/visual_taste_ledger.md`, when available. Use the shared art guide on fresh checkouts. Keep READBACK blind. For moving work, review the actual interaction as well as the stills.
 
 ## Number validation

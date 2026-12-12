@@ -94,7 +94,7 @@ Patterns in their work that travel to a 1080 by 1350 card. Where `private/visual
 - A restrained palette on a quiet ground, with one color doing the pointing. We already do this with paper, ink and gold.
 - A form that can be refilled. The Billion Dollar Gram has kept the same layout from 2008 to 2026 with new numbers. Prefer card forms we could rerun every season.
 
-Annotation carries the story. The case study's strongest step is the last one: after stripping the chart down, add the one piece of context that says what happened. On our cards that is the Caveat pen note and the benchmark beside the hero number.
+Annotation carries the story. The case study's strongest step is the last one: after stripping the chart down, add the one piece of context that says what happened. On our cards that is the Rock Salt pen note and the benchmark beside the hero number.
 
 ## How the agent uses this
 
