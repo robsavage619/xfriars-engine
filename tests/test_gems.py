@@ -44,6 +44,7 @@ def test_franchise_leader_gem() -> None:
     assert hr.facts_json["facts"]["tier"] == "franchise_record"
     assert "all-time home run leader" in hr.facts_json["headline"]
     assert hr.facts_json["facts"]["franchise_rank"] == 1
+    assert hr.facts_json["source"] == "MLB Stats API season totals, 1969-2026"
 
 
 def test_chase_gem_names_the_legend() -> None:

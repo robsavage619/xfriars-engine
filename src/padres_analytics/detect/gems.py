@@ -31,6 +31,12 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
+
+def _season_source(as_of: date) -> str:
+    """Source line for franchise totals: the season tables hold every year since 1969."""
+    return f"MLB Stats API season totals, 1969-{as_of.year}"
+
+
 # (column, singular noun, abbreviation, "close chase" gap threshold)
 _STATS: tuple[tuple[str, str, str, int], ...] = (
     ("hr", "home run", "HR", 6),
@@ -211,7 +217,7 @@ def _build_chase_card(
         rows=rows,
         highlight=highlight,
         framing=headline,
-        source="MLB Stats API",
+        source=_season_source(as_of),
         headline=headline,
         claim_scope="franchise_1969",
         population_label=f"Padres franchise, 1969-{as_of.year}",
@@ -411,7 +417,7 @@ class MilestoneClubDetector:
                     },
                 },
                 framing=headline,
-                source="MLB Stats API",
+                source=_season_source(as_of),
                 headline=headline,
                 claim_scope="franchise_1969",
                 card_hint="hero",
@@ -676,7 +682,7 @@ class CareerConjunctionDetector:
                     "context": f"{pname}: {val_a} {label_a}, {val_b} {label_b}",
                 },
                 framing=headline,
-                source="MLB Stats API",
+                source=_season_source(as_of),
                 headline=headline,
                 claim_scope="franchise_1969",
                 card_hint="hero",
