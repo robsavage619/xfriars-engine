@@ -35,8 +35,10 @@ so building on it would push those pre-modern people into `xw_unmapped`. v25
 loads the full register from the raw `people-*.csv` files instead, keyed on
 Chadwick's own `key_person`. Those files have to be fetched on the iMac into
 `data/chadwick_register/`; no probe has confirmed they're there yet. The fetch
-gets pinned to one register commit, the way `events_load.py` pins the
-Retrosheet mirror. `private/imac_queue.py` pulls an unpinned `master` today. That
+gets pinned to one register commit. `events_load.py` does not pin the
+Retrosheet mirror today: `data/retrosheet_chadwick` was at commit 118094b on
+December 12, and nothing records it. The register sits at 836c6e8, so the two
+can be out of step. `private/imac_queue.py` pulls an unpinned `master` today. That
 also ends padres.db's dependence on the sibling project for keys. Nothing in
 `src/` reads the register today. Lahman carries no MLBAM ID (`lahman_people` has
 only `playerID`, `bbrefID` and `retroID`), so every Lahman-to-Statcast join
@@ -437,10 +439,27 @@ a season for 1934-1936. What's left gets measured during the build:
   register, 4 Lahman players whose `bbrefID` and `retroID` name two different
   people, and 21 people carrying two Lahman `playerID`s. Those 25 are a
   hand-review list. `BAT_LAST_ID` is a 0/1 flag, not a person, so it is not in
-  the scan. Reading `xw_ids_seen` once takes about 160 seconds (it scans 16.5
-  million event rows across 28 columns), too slow for a detector to read before
-  each claim; the fix is a table the loaders refresh, not a faster view, and it
-  waits for a decision.
+  the scan. Reading `xw_ids_seen` once takes about 160 seconds. It scans 24 ID
+  columns of 16.5 million event rows, plus Statcast (10 ID columns), game logs
+  (32), Lahman and bWAR. `run_checks` rebuilds the view for every check and C5
+  reads it twice, so a full check run costs several of those reads. That is a
+  full read, not the per-claim lookup, which nobody has timed. A loader-refreshed
+  table is not built: `hist.bwar_player_seasons` is written by another repo and
+  attached read-only, so no padres loader could notice when it changes and the
+  table would go stale unseen. Revisit after step 6 exists: time the real access
+  pattern against the view, and if a table is still needed, give it a freshness
+  guard that fails visibly when any source changes, `hist` included.
+- Ordering rule for the allowlists. No C2, C3 or C4 allowlist entry is written
+  until the per-claim `xw_unmapped` lookup is wired into `can_support`. Today
+  nothing reads `xw_unmapped`, and `coverage.audit` and `can_support` never call
+  `run_checks`, so an allowlisted ID would open `CROSS_SOURCE_PERSON` with no
+  per-person guard.
+- Before any C2 reason is written, each of the 359 gets a cause: missing from
+  the register, a version gap between the register (836c6e8) and the Retrosheet
+  mirror (118094b), or a join defect. The 15 that Lahman's `retroID` knows get a
+  byte-for-byte comparison against `people_register.retro_id`, because
+  `register_load.py` applies `NULLIF` only, with no trim and no case folding.
+  Nothing has yet shown that the register lacks them.
 - Settled in step 3: `retrosheet_events` had 192 duplicate `(GAME_ID, EVENT_ID)`
   pairs, from three games (1935 PRG193512012, 1943 CI2194308030, 1945
   NY6194505230). Each game is listed twice in Retrosheet's own `.EVR` file for its
