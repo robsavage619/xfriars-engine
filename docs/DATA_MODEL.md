@@ -424,8 +424,24 @@ a season for 1934-1936. What's left gets measured during the build:
   528,405 people at commit 836c6e8. Of Lahman's 24,270 players, 23,442 map and
   828 don't, which sizes the C3 hand review. Of 20,345 Retrosheet event IDs,
   19,994 map and 351 don't, which is more than expected, since Retrosheet feeds
-  the register. Step 4 breaks that 351 down by season and ID shape before
-  anyone reviews it.
+  the register. Step 4 broke it down (below).
+- Measured in step 4 (December 12), on the real database with `hist` attached:
+  C1 passes, so every Statcast and batting-stance ID maps. C2 fails on 359
+  distinct Retrosheet IDs (75,218 rows), nearly all first seen in the 1920s to
+  1950s; only one is an umpire (`hp_umpire_id`, one 1978 game), so C2 needs no
+  umpire allowlist. 15 of the 359 appear in `lahman_people.retroID`, so Lahman
+  knows them and the register doesn't. C2 as written ("0 unmapped") cannot pass
+  until someone reviews those 359; the open question is whether C2 takes the
+  C3/C4 allowlist rule. C3 fails on the 828 Lahman IDs, all 1872 to 1900, 799 of
+  them with neither a `bbrefID` nor a `retroID`. C4 fails on 113 bWAR IDs
+  (160 rows, 1872 to 1948). C5 finds no bWAR `mlb_id` that disagrees with the
+  register, 4 Lahman players whose `bbrefID` and `retroID` name two different
+  people, and 21 people carrying two Lahman `playerID`s. Those 25 are a
+  hand-review list. `BAT_LAST_ID` is a 0/1 flag, not a person, so it is not in
+  the scan. Reading `xw_ids_seen` once takes about 160 seconds (it scans 16.5
+  million event rows across 28 columns), too slow for a detector to read before
+  each claim; the fix is a table the loaders refresh, not a faster view, and it
+  waits for a decision.
 - Settled in step 3: `retrosheet_events` had 192 duplicate `(GAME_ID, EVENT_ID)`
   pairs, from three games (1935 PRG193512012, 1943 CI2194308030, 1945
   NY6194505230). Each game is listed twice in Retrosheet's own `.EVR` file for its
@@ -434,7 +450,6 @@ a season for 1934-1936. What's left gets measured during the build:
   copy and logs the count. The 1935 copies disagree on 90 of the columns across 37
   rows, so the loader leaves that game out (`EVENTS_EXCLUDED_GAMES`, with the reason)
   until someone decides which copy is right. Any other duplicate key fails the load.
-- Whether C2 needs an umpire allowlist (step 4).
 - Whether the loaded game logs include any Negro League games. C14 answers it
   in step 5.
 - Register license. The Chadwick register is ODC-BY. Credit it next to Lahman's

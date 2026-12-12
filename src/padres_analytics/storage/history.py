@@ -10,6 +10,7 @@ missing is ``not_run``, which never counts as a pass.
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Literal
 
@@ -24,7 +25,7 @@ class View:
 
     name: str
     needs: tuple[str, ...]
-    sql: str
+    sql: str | Callable[[set[str]], str]
 
 
 @dataclass(frozen=True)
@@ -50,6 +51,132 @@ class CheckResult:
 
 SAMPLE = 20
 
+
+def _scan(
+    source: str, table: str, columns: tuple[str, ...], kind: str, season: str = "season"
+) -> str:
+    """One SELECT per ID column: each distinct ID, how often it appears, which seasons."""
+    return "\nUNION ALL\n".join(
+        f"SELECT '{source}' AS source, '{c}' AS id_column, '{kind}' AS key_kind, "
+        f'CAST("{c}" AS VARCHAR) AS source_id, count(*) AS rows, '
+        f"min({season}) AS first_season, max({season}) AS last_season, "
+        f"CAST(NULL AS VARCHAR) AS person_key FROM {table} "
+        f'WHERE "{c}" IS NOT NULL AND CAST("{c}" AS VARCHAR) <> \'\' GROUP BY 4'
+        for c in columns
+    )
+
+
+_STATCAST_IDS = ("batter", "pitcher", *(f"fielder_{n}" for n in range(2, 10)))
+_GAMELOG_IDS = (
+    "hp_umpire_id", "1b_umpire_id", "2b_umpire_id", "3b_umpire_id", "lf_umpire_id",
+    "rf_umpire_id", "v_manager_id", "h_manager_id", "winning_pitcher_id",
+    "losing_pitcher_id", "saving_pitcher_id", "game_winning_rbi_id",
+    "v_starting_pitcher_id", "h_starting_pitcher_id",
+    *(f"{side}_bat{n}_id" for side in ("v", "h") for n in range(1, 10)),
+)  # fmt: skip
+_EVENT_IDS = (
+    "BAT_ID", "RESP_BAT_ID", "PIT_ID", "RESP_PIT_ID",
+    *(f"POS{n}_FLD_ID" for n in range(2, 10)),
+    "BASE1_RUN_ID", "BASE2_RUN_ID", "BASE3_RUN_ID",
+    "RUN1_RESP_PIT_ID", "RUN2_RESP_PIT_ID", "RUN3_RESP_PIT_ID",
+    "REMOVED_FOR_PR_RUN1_ID", "REMOVED_FOR_PR_RUN2_ID", "REMOVED_FOR_PR_RUN3_ID",
+    "REMOVED_FOR_PH_BAT_ID", "BAT_ON_DECK_ID", "BAT_IN_HOLD_ID",
+)  # fmt: skip
+
+_LAHMAN_IDS = """
+WITH cand AS (
+    SELECT p.playerID, p.debut, p."finalGame" AS final_game,
+           r1.person_key AS k_bbref, r2.person_key AS k_retro
+    FROM lahman_people p
+    LEFT JOIN people_register r1 ON r1.bbref_id = p.bbrefID
+    LEFT JOIN people_register r2 ON r2.retro_id = p.retroID
+), pairs AS (
+    SELECT playerID, debut, final_game, k_bbref AS person_key FROM cand WHERE k_bbref IS NOT NULL
+    UNION
+    SELECT playerID, debut, final_game, k_retro FROM cand
+    WHERE k_bbref IS NULL AND k_retro IS NOT NULL
+    UNION
+    SELECT playerID, debut, final_game, NULL FROM cand WHERE k_bbref IS NULL AND k_retro IS NULL
+)
+SELECT 'lahman_people' AS source, 'playerID' AS id_column, 'lahman' AS key_kind,
+       playerID AS source_id, 1 AS rows, year(debut) AS first_season,
+       year(final_game) AS last_season, person_key
+FROM pairs
+"""
+
+_BWAR_IDS = """
+SELECT 'bwar' AS source, 'bref_id' AS id_column, 'bbref' AS key_kind,
+       CAST(bref_id AS VARCHAR) AS source_id, count(*) AS rows,
+       min(year_id) AS first_season, max(year_id) AS last_season,
+       CAST(NULL AS VARCHAR) AS person_key
+FROM hist.bwar_player_seasons WHERE bref_id IS NOT NULL GROUP BY 4
+"""
+
+# (needs, sql) per source; a source whose tables are missing is left out of xw_ids_seen
+# and named in the skipped list, so a partial database never looks complete.
+_ID_SOURCES: tuple[tuple[tuple[str, ...], str], ...] = (
+    (("statcast_all_pitches",), _scan("statcast", "statcast_all_pitches", _STATCAST_IDS, "mlbam")),
+    (("batting_stance",), _scan("batting_stance", "batting_stance", ("player_id",), "mlbam")),
+    (
+        ("retrosheet_game_logs",),
+        _scan("retrosheet_game_logs", "retrosheet_game_logs", _GAMELOG_IDS, "retro"),
+    ),
+    (("retrosheet_events",), _scan("retrosheet_events", "retrosheet_events", _EVENT_IDS, "retro")),
+    (("lahman_people", "people_register"), _LAHMAN_IDS),
+    (("hist.bwar_player_seasons",), _BWAR_IDS),
+)
+
+
+def _ids_seen_sql(present: set[str]) -> str:
+    parts = [
+        f"SELECT * FROM ({sql})" for needs, sql in _ID_SOURCES if all(n in present for n in needs)
+    ]
+    seen = "\nUNION ALL\n".join(parts)
+    return f"""
+    WITH seen AS ({seen})
+    SELECT s.source, s.id_column, s.source_id, s.rows, s.first_season, s.last_season,
+           coalesce(s.person_key, m.person_key) AS person_key
+    FROM seen s
+    LEFT JOIN xw_register_ids m ON m.key_kind = s.key_kind AND m.key_value = s.source_id
+    """
+
+
+_BWAR_MLB = """
+UNION ALL
+SELECT 'bwar_mlb_id_disagrees', 'bwar', b.bref_id,
+       format('bWAR mlb_id {} vs register {}', b.mlb_id, r.mlbam_id)
+FROM (SELECT DISTINCT bref_id, mlb_id FROM hist.bwar_player_seasons WHERE mlb_id IS NOT NULL) b
+JOIN people_register r ON r.bbref_id = b.bref_id
+WHERE r.mlbam_id IS NOT NULL AND r.mlbam_id <> b.mlb_id
+"""
+
+
+def _ambiguous_sql(present: set[str]) -> str:
+    extra = _BWAR_MLB if "hist.bwar_player_seasons" in present else ""
+    return f"""
+    SELECT 'source_id_maps_to_many_people' AS kind, source, source_id,
+           count(DISTINCT person_key)::VARCHAR AS detail
+    FROM xw_ids_seen WHERE person_key IS NOT NULL
+    GROUP BY source, source_id HAVING count(DISTINCT person_key) > 1
+    UNION ALL
+    SELECT 'person_has_many_ids_in_source', source, person_key,
+           count(DISTINCT source_id)::VARCHAR
+    FROM xw_ids_seen WHERE person_key IS NOT NULL AND source IN ('lahman_people', 'bwar')
+    GROUP BY source, person_key HAVING count(DISTINCT source_id) > 1
+    UNION ALL
+    SELECT 'register_id_shared', key_kind, key_value, count(*)::VARCHAR
+    FROM xw_register_ids GROUP BY key_kind, key_value HAVING count(*) > 1
+    UNION ALL
+    SELECT 'lahman_bbref_retro_disagree', 'lahman_people', p.playerID,
+           'bbref -> ' || r1.person_key || ', retro -> ' || r2.person_key
+    FROM lahman_people p
+    JOIN people_register r1 ON r1.bbref_id = p.bbrefID
+    JOIN people_register r2 ON r2.retro_id = p.retroID
+    WHERE r1.person_key <> r2.person_key
+    {extra}
+    """
+
+
 VIEWS: tuple[View, ...] = (
     View(
         "xw_team_season",
@@ -62,9 +189,95 @@ VIEWS: tuple[View, ...] = (
         LEFT JOIN team_franchise_seed s ON s.franch_id = t.franchID
         """,
     ),
+    View(
+        "xw_register_ids",
+        ("people_register",),
+        """
+        SELECT 'mlbam' AS key_kind, CAST(mlbam_id AS VARCHAR) AS key_value, person_key
+        FROM people_register WHERE mlbam_id IS NOT NULL
+        UNION ALL
+        SELECT 'retro', retro_id, person_key FROM people_register WHERE retro_id IS NOT NULL
+        UNION ALL
+        SELECT 'bbref', bbref_id, person_key FROM people_register WHERE bbref_id IS NOT NULL
+        """,
+    ),
+    View(
+        "xw_ids_seen",
+        ("xw_register_ids",),
+        _ids_seen_sql,
+    ),
+    View(
+        "xw_person",
+        ("xw_ids_seen",),
+        "SELECT DISTINCT source, source_id, person_key FROM xw_ids_seen",
+    ),
+    View(
+        "xw_unmapped",
+        ("xw_ids_seen",),
+        """
+        SELECT source, id_column, source_id, rows, first_season, last_season
+        FROM xw_ids_seen WHERE person_key IS NULL
+        """,
+    ),
+    View("xw_ambiguous", ("xw_ids_seen", "lahman_people"), _ambiguous_sql),
 )
 
+# The unmapped IDs of one source must equal the reviewed allowlist: a new one fails, and so
+# does an entry that now maps (a stale entry hides nothing but is no longer true).
+_ALLOWLIST_SQL = """
+SELECT 'not allowlisted' AS problem, u.source_id, u.rows, u.first_season, u.last_season
+FROM (SELECT DISTINCT source_id, sum(rows) AS rows, min(first_season) AS first_season,
+             max(last_season) AS last_season
+      FROM xw_unmapped WHERE source = '{source}' GROUP BY source_id) u
+LEFT JOIN xw_allowlist a ON a.source = '{source}' AND a.source_id = u.source_id
+WHERE a.source_id IS NULL
+UNION ALL
+SELECT 'stale allowlist entry', a.source_id, NULL, NULL, NULL
+FROM xw_allowlist a
+WHERE a.source = '{source}'
+  AND a.source_id NOT IN (SELECT source_id FROM xw_unmapped WHERE source = '{source}')
+ORDER BY 1, 2
+"""
+
 CHECKS: tuple[Check, ...] = (
+    Check(
+        "C1",
+        ("xw_unmapped",),
+        "every Statcast and batting-stance player ID maps to a person",
+        """
+        SELECT source, id_column, source_id, rows, first_season, last_season
+        FROM xw_unmapped WHERE source IN ('statcast', 'batting_stance')
+        ORDER BY rows DESC, source_id
+        """,
+    ),
+    Check(
+        "C2",
+        ("xw_unmapped",),
+        "every Retrosheet game-log and event person ID maps to a person",
+        """
+        SELECT source, id_column, source_id, rows, first_season, last_season
+        FROM xw_unmapped WHERE source IN ('retrosheet_game_logs', 'retrosheet_events')
+        ORDER BY rows DESC, source_id
+        """,
+    ),
+    Check(
+        "C3",
+        ("xw_unmapped", "xw_allowlist"),
+        "Lahman IDs with no person equal the hand-reviewed allowlist",
+        _ALLOWLIST_SQL.format(source="lahman_people"),
+    ),
+    Check(
+        "C4",
+        ("xw_unmapped", "xw_allowlist", "hist.bwar_player_seasons"),
+        "bWAR IDs with no person equal the hand-reviewed allowlist",
+        _ALLOWLIST_SQL.format(source="bwar"),
+    ),
+    Check(
+        "C5",
+        ("xw_ambiguous",),
+        "no ID maps to two people, no person has two IDs in one source, bWAR agrees with register",
+        "SELECT * FROM xw_ambiguous ORDER BY kind, source, source_id",
+    ),
     Check(
         "C6",
         ("standings", "lahman_teams", "xw_team_season"),
@@ -106,10 +319,10 @@ CHECKS: tuple[Check, ...] = (
 
 def _present(conn: duckdb.DuckDBPyConnection) -> set[str]:
     rows = conn.execute(
-        "SELECT table_name FROM information_schema.tables "
-        "WHERE table_schema = 'main' AND table_catalog IN (current_database(), 'temp')"
+        "SELECT table_catalog, table_name FROM information_schema.tables "
+        "WHERE table_schema = 'main' AND table_catalog IN (current_database(), 'temp', 'hist')"
     ).fetchall()
-    return {r[0] for r in rows}
+    return {f"hist.{n}" if cat == "hist" else n for cat, n in rows}
 
 
 def create_views(conn: duckdb.DuckDBPyConnection, *, temporary: bool) -> list[str]:
@@ -120,7 +333,8 @@ def create_views(conn: duckdb.DuckDBPyConnection, *, temporary: bool) -> list[st
         temporary: Create TEMP views (read-only readers) instead of persistent ones.
 
     Returns:
-        Names of the views skipped because an input is missing.
+        Names of the views skipped because an input is missing, and of ID sources
+        left out of ``xw_ids_seen``.
     """
     present = _present(conn)
     kind = "TEMP VIEW" if temporary else "VIEW"
@@ -131,8 +345,15 @@ def create_views(conn: duckdb.DuckDBPyConnection, *, temporary: bool) -> list[st
             logger.warning("view %s skipped: missing %s", view.name, missing)
             skipped.append(view.name)
             continue
-        conn.execute(f"CREATE OR REPLACE {kind} {view.name} AS {view.sql}")
+        sql = view.sql(present) if callable(view.sql) else view.sql
+        conn.execute(f"CREATE OR REPLACE {kind} {view.name} AS {sql}")
         present.add(view.name)
+        if view.name == "xw_ids_seen":
+            for needs, _ in _ID_SOURCES:
+                absent = [n for n in needs if n not in present]
+                if absent:
+                    logger.warning("xw_ids_seen is missing a source: %s", absent)
+                    skipped.append(f"xw_ids_seen without {absent[0]}")
     return skipped
 
 
@@ -161,3 +382,15 @@ def run_checks(
         status: Literal["pass", "fail"] = "fail" if rows else "pass"
         results.append(CheckResult(check.name, status, len(rows), rows[:SAMPLE], check.passes))
     return results
+
+
+def unmapped_summary(conn: duckdb.DuckDBPyConnection) -> list[tuple[object, ...]]:
+    """Per source and ID column: distinct unmapped IDs, rows they cover, season span.
+
+    This is the hand-review list for the C3/C4 allowlists; it never becomes a baseline
+    on its own.
+    """
+    return conn.execute(
+        "SELECT source, id_column, count(*) AS ids, sum(rows) AS rows, "
+        "min(first_season), max(last_season) FROM xw_unmapped GROUP BY 1, 2 ORDER BY 1, 2"
+    ).fetchall()

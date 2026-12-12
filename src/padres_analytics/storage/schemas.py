@@ -786,7 +786,17 @@ HISTORY_VIEWS: tuple[str, ...] = (
     """,
 )
 
-DDL_STATEMENTS = DDL_STATEMENTS + tuple(t.ddl() for t in TABLES) + HISTORY_VIEWS
+XW_ALLOWLIST = """
+CREATE TABLE IF NOT EXISTS xw_allowlist (
+    source VARCHAR NOT NULL,
+    source_id VARCHAR NOT NULL,
+    reason VARCHAR NOT NULL CHECK (length(trim(reason)) > 0),
+    reviewed_at TIMESTAMP DEFAULT now(),
+    PRIMARY KEY (source, source_id)
+)
+"""
+
+DDL_STATEMENTS = DDL_STATEMENTS + tuple(t.ddl() for t in TABLES) + (XW_ALLOWLIST,) + HISTORY_VIEWS
 
 
 # Columns added to tables that already exist in the wild. ``CREATE TABLE IF NOT
