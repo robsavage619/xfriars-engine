@@ -109,7 +109,7 @@ readme, Savant's CSV header), held as column tuples in
 | `team_franchise_seed` | table | `franch_id` | Public seed rows. |
 | `history_known_disagreements` | table | `(season, team_retro)` | The 25 team-seasons from `history_reconcile.py`, each with a `reason` (`forfeit` or `unexplained`). Moving them out of `private/` makes the trap queryable. |
 | `retrosheet_game_logs` | table | `(game_date, h_team, game_number, source_file)` | 161 fields plus `game_date, season, source_file, source`. The key has 0 duplicates in today's load, and a duplicate fails a future one. |
-| `retrosheet_events` | table | `(GAME_ID, EVENT_ID)` | 161 columns: the 160 from cwevent plus `season`. |
+| `retrosheet_events` | table | `(GAME_ID, EVENT_ID)` | 161 columns: the 160 from cwevent plus `season`. Loaded with the three duplicate games handled as described in Open items. |
 | `statcast_all_pitches` | table | `(game_pk, at_bat_number, pitch_number)` | 120 columns (8,565,721 rows today). The DDL keeps the loaded types, BIGINT for IDs and `season`, so v25 needs no cast on reload. |
 | `batting_stance` | table | `(player_id, season, bat_side)` | DDL moves from `stance_load.py` unchanged. |
 | `lahman_*` (27) | tables | natural keys, e.g. `lahman_people(playerID)`, `lahman_teams(yearID, teamID)`, `lahman_batting(playerID, yearID, stint)` | Column names stay Lahman's so the readme still applies. |
@@ -426,11 +426,14 @@ a season for 1934-1936. What's left gets measured during the build:
   19,994 map and 351 don't, which is more than expected, since Retrosheet feeds
   the register. Step 4 breaks that 351 down by season and ID shape before
   anyone reviews it.
-- `retrosheet_events` has 192 duplicate `(GAME_ID, EVENT_ID)` pairs in today's
-  load, from three games (1935 PRG193512012, 1943 CI2194308030, 1945
-  NY6194505230), so the key this design declares would fail a reload. Step 3
-  finds the cause (two source files for one game, or something else) before
-  writing the DDL, and the key, or the loader's handling, changes to match.
+- Settled in step 3: `retrosheet_events` had 192 duplicate `(GAME_ID, EVENT_ID)`
+  pairs, from three games (1935 PRG193512012, 1943 CI2194308030, 1945
+  NY6194505230). Each game is listed twice in Retrosheet's own `.EVR` file for its
+  season, and once more in the box-score-only `.EBR` file, which the loader skips.
+  The 1943 and 1945 copies are identical (68 and 87 rows), so the loader keeps one
+  copy and logs the count. The 1935 copies disagree on 90 of the columns across 37
+  rows, so the loader leaves that game out (`EVENTS_EXCLUDED_GAMES`, with the reason)
+  until someone decides which copy is right. Any other duplicate key fails the load.
 - Whether C2 needs an umpire allowlist (step 4).
 - Whether the loaded game logs include any Negro League games. C14 answers it
   in step 5.

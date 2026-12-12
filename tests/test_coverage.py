@@ -251,6 +251,11 @@ def test_history_tables_back_their_capability_only_when_every_season_is_in(
     last: int,
     capability: str,
 ) -> None:
+    kind = padres_db.execute(
+        "SELECT table_type FROM information_schema.tables WHERE table_name = ?", [table]
+    ).fetchall()
+    if kind:
+        padres_db.execute(f"DROP {'VIEW' if kind[0][0] == 'VIEW' else 'TABLE'} {table}")
     padres_db.execute(f"CREATE TABLE {table} ({season_col} INTEGER)")
     padres_db.executemany(f"INSERT INTO {table} VALUES (?)", [(s,) for s in range(first, last + 1)])
     ok, why = can_support(audit(padres_db, date(2030, 7, 1)), capability)

@@ -14,12 +14,9 @@ def conn() -> duckdb.DuckDBPyConnection:
     c = duckdb.connect(":memory:")
     initialize(c)
     c.execute(
-        "CREATE TABLE lahman_teams (yearID INTEGER, lgID VARCHAR, teamID VARCHAR, "
-        "franchID VARCHAR, teamIDBR VARCHAR, teamIDretro VARCHAR, W INTEGER, L INTEGER)"
-    )
-    c.execute(
-        "INSERT INTO lahman_teams SELECT y.range, 'NL', f.franch_id, f.franch_id, "
-        "f.franch_id, f.franch_id, 81, 81 FROM team_franchise_seed f, range(2010, 2026) y"
+        "INSERT INTO lahman_teams (yearID, lgID, teamID, franchID, teamIDBR, teamIDretro, W, L) "
+        "SELECT y.range, 'NL', f.franch_id, f.franch_id, f.franch_id, f.franch_id, 81, 81 "
+        "FROM team_franchise_seed f, range(2010, 2026) y"
     )
     c.execute(
         "CREATE TABLE standings (team_id INTEGER, season INTEGER, wins INTEGER, losses INTEGER)"
@@ -77,13 +74,15 @@ def test_c6_fails_on_a_missing_season(conn: duckdb.DuckDBPyConnection) -> None:
 def test_c6_fails_when_two_lahman_teams_share_a_franchise(
     conn: duckdb.DuckDBPyConnection,
 ) -> None:
-    conn.execute("INSERT INTO lahman_teams VALUES (2015, 'NL', 'SD2', 'SDP', 'x', 'x', 81, 81)")
+    conn.execute(
+        "INSERT INTO lahman_teams (yearID, lgID, teamID, franchID, teamIDBR, teamIDretro, W, L) "
+        "VALUES (2015, 'NL', 'SD2', 'SDP', 'x', 'x', 81, 81)"
+    )
     assert c6(conn).status == "fail"
 
 
 def test_missing_inputs_mean_not_run_never_pass() -> None:
     c = duckdb.connect(":memory:")
-    initialize(c)
     assert create_views(c, temporary=True) == ["xw_team_season"]
     (result,) = run_checks(c, ("C6",))
     assert result.status == "not_run"

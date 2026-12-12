@@ -10,6 +10,8 @@ import logging
 
 import duckdb
 
+from padres_analytics.storage.history_tables import TABLES
+
 logger = logging.getLogger(__name__)
 
 SCHEMA_VERSION = 25
@@ -760,6 +762,31 @@ DDL_STATEMENTS: tuple[str, ...] = (
     )
     """,
 )
+
+
+# Views over the history tables. They sit after the tables, so a fresh database builds
+# in order; an existing database keeps its untyped tables until the loader rebuilds them.
+HISTORY_VIEWS: tuple[str, ...] = (
+    """
+    CREATE OR REPLACE VIEW statcast_bat_tracking AS
+    SELECT * FROM statcast_all_pitches WHERE bat_speed IS NOT NULL
+    """,
+    """
+    CREATE OR REPLACE VIEW retrosheet_events_by_season AS
+    WITH ev AS (
+        SELECT season, count(DISTINCT GAME_ID) AS games_with_events, count(*) AS events
+        FROM retrosheet_events GROUP BY 1
+    ), gl AS (
+        SELECT season, count(*) AS games FROM retrosheet_game_logs
+        WHERE regexp_full_match(source_file, '\\d{4}') GROUP BY 1
+    )
+    SELECT gl.season, gl.games, coalesce(ev.games_with_events, 0) AS games_with_events,
+           coalesce(ev.events, 0) AS events
+    FROM gl LEFT JOIN ev USING (season) ORDER BY 1
+    """,
+)
+
+DDL_STATEMENTS = DDL_STATEMENTS + tuple(t.ddl() for t in TABLES) + HISTORY_VIEWS
 
 
 # Columns added to tables that already exist in the wild. ``CREATE TABLE IF NOT
