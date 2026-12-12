@@ -167,3 +167,15 @@ def padres_db_with_hist(
     # Attach to padres_db as hist
     padres_db.execute(f"ATTACH '{hist_path}' AS hist (READ_ONLY)")
     return padres_db
+
+
+@pytest.fixture(autouse=True)
+def _review_gate_open(monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest) -> None:
+    """Existing flow tests approve and post synthetic cards; the gate has its own tests."""
+    if request.node.get_closest_marker("review_gate"):
+        return
+    monkeypatch.setattr("padres_analytics.render.review_receipt.require_ship", lambda png: None)
+
+
+def pytest_configure(config: pytest.Config) -> None:
+    config.addinivalue_line("markers", "review_gate: run with the real design-review gate")

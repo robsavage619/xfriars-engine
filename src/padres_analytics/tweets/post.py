@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from padres_analytics.detect.base import outdated_by
+from padres_analytics.render import review_receipt
 from padres_analytics.tweets.draft import StateTransitionError, transition
 
 if TYPE_CHECKING:
@@ -100,6 +101,11 @@ def post(
 
     if reason := outdated_by(conn, candidate_id):
         raise PostError(reason)
+
+    try:
+        review_receipt.require_ship(media_path)
+    except review_receipt.ReviewError as exc:
+        raise PostError(str(exc)) from exc
 
     # Duplicate guard — check if this candidate was already posted
     already = conn.execute(

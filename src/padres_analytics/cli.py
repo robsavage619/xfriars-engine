@@ -2503,6 +2503,28 @@ def export_chase_cmd(
     typer.echo(f"wrote {path}")
 
 
+@app.command("design-review")
+def design_review_cmd(
+    png: Path = typer.Argument(..., help="The rendered card the designer reviewed."),
+    verdict: str = typer.Option(..., "--verdict", help="SHIP or REVISE, as the reviewer said."),
+    taste_read: bool = typer.Option(
+        False, "--taste-read", help="The review read TASTE.md and the visual taste ledger."
+    ),
+    note: str = typer.Option("", "--note", help="One-line reason."),
+) -> None:
+    """Record a design-review receipt for a card PNG. Approve, export and post require SHIP."""
+    from padres_analytics.render import review_receipt
+
+    if verdict not in ("SHIP", "REVISE"):
+        typer.echo("verdict must be SHIP or REVISE", err=True)
+        raise typer.Exit(code=2)
+    if not png.is_file():
+        typer.echo(f"no such card: {png}", err=True)
+        raise typer.Exit(code=1)
+    path = review_receipt.record(png, verdict, taste_read=taste_read, note=note)  # type: ignore[arg-type]
+    typer.echo(f"wrote {path}")
+
+
 @app.command("export-story")
 def export_story_cmd(
     candidate_id: str = typer.Argument(

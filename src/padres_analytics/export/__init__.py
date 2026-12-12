@@ -19,6 +19,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from padres_analytics.config import likeness_off
 from padres_analytics.glossary import GLOSSARY, explain
+from padres_analytics.render import review_receipt
 from padres_analytics.tweets.alt_text import build_alt_text
 from padres_analytics.tweets.verify import check_scope_upgrade, digit_audit
 
@@ -265,6 +266,10 @@ def export_story(
         src = _rerender(facts_json, dest, render_fn)
     if src is None or not src.is_file() or not src.read_bytes()[:8] == _PNG_MAGIC:
         raise ExportError(f"{candidate_id}: no rendered PNG card at {src}")
+    try:
+        review_receipt.require_ship(src)
+    except review_receipt.ReviewError as exc:
+        raise ExportError(f"{candidate_id}: {exc}") from exc
 
     flat = facts_json.get("facts", facts_json) if facts_json.get("kind") == "dataset" else {}
     headline = facts_json.get("headline") or facts_json.get("title") or ""

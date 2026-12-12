@@ -25,6 +25,7 @@ from padres_analytics.app import queue as lead_queue
 from padres_analytics.config import CARDS_DIR, DUCKDB_PATH, INBOX_DIR
 from padres_analytics.detect.candidates import ChartDataset, SpatialDataset, TablePayload
 from padres_analytics.learn.features import REJECT_REASONS
+from padres_analytics.render import review_receipt
 from padres_analytics.render.cards import RenderError, render
 from padres_analytics.render.mlb_assets import (
     BREF_TO_MLBAM,
@@ -644,7 +645,8 @@ def approve_draft(draft_id: str) -> dict[str, str]:
     conn = _rw()
     try:
         row = conn.execute(
-            "SELECT sc.provenance_json, CAST(sc.as_of AS VARCHAR) FROM tweet_drafts td "
+            "SELECT sc.provenance_json, CAST(sc.as_of AS VARCHAR), td.media_path "
+            "FROM tweet_drafts td "
             "JOIN stat_candidates sc ON sc.candidate_id = td.candidate_id "
             "WHERE td.draft_id = ?",
             [draft_id],
@@ -654,8 +656,12 @@ def approve_draft(draft_id: str) -> dict[str, str]:
                 status_code=422,
                 detail="No data source on this draft; it cannot be approved without one.",
             )
+        if row is not None:
+            review_receipt.require_ship(row[2])
         transition(conn, draft_id, "approved")
         return {"draft_id": draft_id, "status": "approved"}
+    except review_receipt.ReviewError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     except StateTransitionError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     finally:
