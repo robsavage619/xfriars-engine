@@ -19,7 +19,7 @@ merge into one file.
 | D1 | The person key is the Chadwick register's `key_person`. Every source ID maps to it through one view, and an ID that doesn't map is listed in `xw_unmapped` instead of falling out of an inner join. |
 | D2 | The team key is Lahman's `(yearID, franchID)`. One small seed table maps MLB API `team_id` and Statcast abbreviations onto it. Retrosheet and Baseball-Reference codes already sit in `lahman_teams`. The one exception is the 1920-1948 Negro League clubs MLB lists and Lahman lacks: they have no `franchID`, so `team_seasons` keys every row on `(season, team_key)`, where `team_key` is Lahman's `teamID` or `'mlb:' || team_id` for those clubs, and their `franch_id` is NULL. |
 | D3 | Every history table gets typed DDL in `storage/schemas.py` (v25). The private loaders keep the download and parse steps but switch from `CREATE OR REPLACE TABLE AS` to `INSERT ... BY NAME` into those tables. That insert fails only on an extra column: it rounds a DOUBLE into BIGINT, casts an INTEGER into VARCHAR and fills a missing column with NULL. Section 2 says how each loader catches drift before it inserts. |
-| D4 | Agents query conformed views, not raw tables. Each trap below becomes a column or a filter in a view. A test enforces it for `src/`: any module outside `storage/` that names a raw history table (`lahman_*`, `retrosheet_*`, `negro_league_*`) fails, unless it's on a short allowlist with a reason. Today that list has one entry: `detect/offseason.py` reads `retrosheet_transactions`, which has no conformed view. It binds `src/` producers only. Ad hoc SQL, such as the deep-dive skill's queries, can still read `lahman_teams` and `lahman_pitching` directly, and no code reaches that path (DuckDB can't revoke a column). Closing it means telling those skills to read `team_seasons`, which is a process control and Rob's to make. |
+| D4 | Agents query conformed views, not raw tables. Each trap below becomes a column or a filter in a view. A test enforces it for `src/`: any module outside `storage/` that names a raw history table (`lahman_*`, `retrosheet_*`, `negro_league_*`) or the conformed `team_seasons` and `games` views fails, unless it's on a short allowlist with a reason. Today that list has one entry: `detect/offseason.py` reads `retrosheet_transactions`, which has no conformed view. It binds `src/` producers only. Ad hoc SQL, such as the deep-dive skill's queries, can still read `lahman_teams` and `lahman_pitching` directly, and no code reaches that path (DuckDB can't revoke a column). Closing it means telling those skills to read `team_seasons`, which is a process control and Rob's to make. |
 | D5 | One source wins per question (table below). `hist.game_logs` and the three per-player Statcast event tables (`statcast_pitches`, `statcast_batter_pitches`, `statcast_batted_balls`) get retired through parity checks, never by a quiet switch. |
 | D6 | Join proofs run as SQL checks inside `pad coverage` on the iMac, and a failed check blocks the capability it backs through `can_support`. |
 
@@ -191,23 +191,38 @@ Phrasing rules follow from the columns, and the scope guard will enforce them:
     The capability gate needs no new arguments, so `can_support`, its 12
     call sites in `src/`, `tests/test_coverage.py` and `pad coverage --can`
     stay as they are.
-  - The scan engine. What blocks a club ranking today is
-    `scanner.py:189-199`, which skips any metric whose grain isn't
-    `player_season`, plus the Padres focal filter. Neither is a control on
-    history tables. The scanner builds its fetch from `metric.table` and
-    `metric.id_col`, so the new rule goes on those: `load_registry` rejects a
-    metric whose `table` starts with `lahman_`, `negro_league_` or
-    `retrosheet_`, or is `team_seasons` or `games`, and one whose `id_col` is a
-    team column. `PopulationSpec` is parsed in `registry.py` and read nowhere
-    else in `src/`, so it gets no rule.
+  - The scan engine. The registry is not what keeps it off history tables.
+    `scanner.py:1035-1043` builds its metrics from `discover_metrics(conn)`, and
+    its comment says the registry "is ignored as a metric source".
+    `load_registry` feeds only `.scan`: `cli.py`, `base.py`, `pitching_change.py`,
+    `learn/features.py` and `app/chains.py` read nothing else, and no `src/`
+    reader of `Registry.metrics` exists. What holds the scan engine to the
+    Statcast percentile and expected-stat tables is `discovery.py:148-153`,
+    the fixed tuples `_PERCENTILE_TABLES` and `_EXPECTED_GAPS`. Nothing tests
+    that today. Step 6 adds a test that `discover_metrics` returns metrics from
+    those tuples' tables only, so widening discovery to the whole schema fails
+    it. The scan engine also skips any metric whose grain isn't
+    `player_season` (`scanner.py:189-199`) and applies the Padres focal filter;
+    neither is a control on history tables. A registry deny rule would guard
+    config nothing reads, so there is none. If a future change makes the scan
+    engine read `Registry.metrics`, that change adds the rule and a loader
+    check that runs `validate.py`'s fragment check on `derived_expr` and
+    `filter_sql`. Today the scanner pastes both into its SQL verbatim
+    (`scanner.py:98-109`) and `registry._parse` checks neither: an in-memory
+    test with `table=player_season_pitching` and a `derived_expr` holding a
+    `SELECT SUM(...) FROM lahman_pitching` subquery returned the planted club
+    total as a player's value. A table deny list does not stop a subquery.
   - The hypothesis path. A hypothesis spec goes through `to_metric_spec()` and
-    never passes `load_registry`. `validate.py` allowlists any live table,
+    never touches the registry. `validate.py` allowlists any live table,
     raw `lahman_teams` and `lahman_pitching` included. A club sum is blocked
     there today only by the fixed `player_id` default and the
-    `select`/`from`/`group` keyword ban. `validate.py` gets the same deny list
-    as the loader, held as one shared constant.
+    `select`/`from`/`group` keyword ban. `validate.py` gets a deny list for
+    `lahman_*`, `negro_league_*`, `retrosheet_*`, `team_seasons` and `games`,
+    and a team column as `id_col`. Its fragment check already covers
+    `derived_expr` and `filter_sql`, which is why a subquery fails there.
   - The D4 test, extended. A `src/` module that names a raw history table
-    (`lahman_*`, `retrosheet_*`, `negro_league_*`) must be on an allowlist with a
+    (`lahman_*`, `retrosheet_*`, `negro_league_*`) or a conformed team view
+    (`team_seasons`, `games`) must be on an allowlist with a
     reason, and an entry that names `negro_league_season_stats` or
     `lahman_pitching` also fails if its SQL literals group by a team column
     (`team_id`, `teamID`, `team_key`). Today the only modules that name
@@ -216,32 +231,41 @@ Phrasing rules follow from the columns, and the scope guard will enforce them:
     reader, `detect/offseason.py`, reads `retrosheet_transactions`. The
     check reads literals only, so SQL assembled from fragments escapes it.
   - The canary, narrowed. A fixture for every detector's inputs isn't
-    feasible: the detectors catch exceptions in 48 `except Exception`
-    handlers, and their input tables number in the dozens. A detector reaches a
-    history table by naming it (the D4 test sees that), through the registry
-    (the loader rule) or through the hypothesis path (the validator rule), so the
-    canary runs only the allowlisted modules, the scan engine on the example
-    registry and the hypothesis validator, over a fixture of history tables.
-    The fixture plants club-level values that come out only from a team sum:
-    a total, a win percentage, a W-L gap and a Pythagorean record built from
-    planted R and RA. The test fails if any appears in a candidate's
+    feasible: the detectors catch exceptions in 58 `except Exception`
+    handlers (48 in `detect/*.py`, 10 in `detect/hypothesis/`), and their input
+    tables number in the dozens. A detector reaches a history table by naming it
+    (the D4 test sees that), through discovery (the fixed tuples and their test)
+    or through the hypothesis path (the validator rule). So the canary runs
+    only the allowlisted modules, the scan engine through `discover_metrics`
+    and the hypothesis validator, over a fixture of history tables. The scan
+    engine part exercises discovered metrics; the example registry feeds it
+    nothing. The fixture plants club-level values that come out only from a
+    team sum: a total, a win percentage, a W-L gap and a Pythagorean record
+    built from planted R and RA. The test fails if any appears in a candidate's
     `facts_json`. It can't recognize a rank, which has no signature; a rank
     needs a league-wide read, and the view fails that. The test also wraps
     the connection so any error carrying the withholding message is recorded
-    before a detector's handler swallows it, and a recorded hit fails the
-    test unless the detector is on a short reviewed list that reports the
-    refusal visibly. That tells a swallowed refusal from a clean pass.
-    `private/metrics.toml` is absent on the laptop, so the canary uses the
-    example registry; the loader rule itself runs on whichever file loads,
-    and `pad coverage` on the iMac loads the private one.
+    before a detector's handler swallows it. A recorded hit fails the test
+    unless the detector is on a short reviewed list that reports the refusal
+    visibly. That tells a swallowed refusal from a clean pass.
+    `DuckDBPyConnection` is a C extension and can't be subclassed, so the
+    wrapper is a proxy object: its `execute()` calls the real one, records any
+    withholding error, re-raises it, and returns the proxy itself, so a chained
+    `conn.execute(...).fetchall()` stays inside it. The error raises at
+    `execute()` for a materialized query (confirmed on DuckDB 1.5.3), but a
+    `conn.sql()` relation raises only at fetch, and the proxy doesn't cover
+    that. No `detect/` module calls `conn.sql()` today; one that starts to
+    would need the proxy extended.
   - The hole that stays. `WHERE lg_id IN ('AL','NL')`, `season >= 1949` and
     a franchise filter all run, and a 1901-2025 ranking built from one of them
     silently leaves the Negro Leagues out. `verify.py:375-390` fires only
     when the framing says "negro league" or "1920-1948", so "most wins since
     1906" is never caught there, and no code sees claim type. Today no
-    `src/` reader of team results reaches back before 1949. A new one has to
-    join the D4 allowlist, which forces a review. That's a process control,
-    and this design doesn't call it a code one.
+    `src/` reader of team results reaches back before 1949. The review trigger
+    is the extended D4 test: a new `src/` module that names `team_seasons` or
+    `games` has to join the allowlist with a reason, which forces a look at its
+    window and league filter. Reading the filter itself is still a human's job,
+    so this stays a process control and the design doesn't call it a code one.
   - The existing 1920-1948 rule in `verify.py` stays as it is, apart from its
     comment, which says the engine holds the AL/NL record only from 2010.
     That's stale, and step 6 fixes it. No label rule gets added.
@@ -401,7 +425,7 @@ C8 needs the MLB API, so it runs at load time in the loader, as it does today, a
 | 3 | v25 typed DDL for the history tables; the per-loader drift checks in section 2 and the `schema_allowed_gaps` seed; loaders switched to `INSERT ... BY NAME` | 6 hours of code, then a reload on the iMac. I haven't timed the reload: Statcast and events are the long ones. Plan on an evening. |
 | 4 | `xw_person`, `xw_unmapped`, `xw_ambiguous`, C1-C5; a person reviews every C3/C4 allowlist entry by hand, with a reason recorded for each | 3 hours, plus review time that depends on the unmapped count |
 | 5 | Conformed views (section 3), including the `error()` withholding, the `team_key` rows for MLB's extra Negro League clubs and `mlb_listed`; C7, C8, C11, C12, C13 (the `negro_league_club_xw` table, reviewed by hand) and C14; the raw-table test from D4 | 7 hours |
-| 6 | The `coverage.py` contract (section 5), `CROSS_SOURCE_PERSON`, `NEGRO_LEAGUE_CLUBS` and the `TEAM_SEASON_HISTORY` move (1 hour); the deny rule in `load_registry` and `validate.py`, with tests (2 hours); the D4 test with its team-column check (2 hours); the canary harness with its history-only fixture and planted values (3 hours); the stale `verify.py` comment and the 2010 window repeats (1 hour) | 9 hours |
+| 6 | The `coverage.py` contract (section 5), `CROSS_SOURCE_PERSON`, `NEGRO_LEAGUE_CLUBS` and the `TEAM_SEASON_HISTORY` move (1 hour); the shared deny list in `validate.py` and the `discover_metrics` table test, with tests (2 hours); the D4 test with its team-column check (2 hours); the canary harness with its proxy connection, history-only fixture and planted values (3 hours); the stale `verify.py` comment and the 2010 window repeats (1 hour) | 9 hours |
 | 7 | Migration 1 (`hist.game_logs`), gated on C10 | 3 hours |
 | 8 | Migration 2: `statcast_tracked_players`, the four ingests write to it, same-population views, gated on C9 and the daily league append | A day, after that append exists |
 
