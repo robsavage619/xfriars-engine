@@ -371,8 +371,9 @@ def check_scope_upgrade(framing: str, caption: str) -> list[str]:
             ["all-time in mlb", "mlb history", "ever in major league", "ever in baseball history"],
         ),
         # MLB's Negro League record covers seven leagues, 1920-1948, and nothing else:
-        # not the rest of Black baseball before or after, and not the AL/NL record,
-        # which the engine only holds from 2010. Either is a wider claim.
+        # not the rest of Black baseball before or after, and not the game-log leagues'
+        # record (1871 on in Retrosheet), which is a different population. Either is a
+        # wider claim.
         (
             ["negro league", "1920-1948", "1920\u20131948", "1920-48", "1920\u201348"],
             [
