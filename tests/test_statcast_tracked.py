@@ -21,6 +21,14 @@ from padres_analytics.storage.tracked import (
 )
 
 
+@pytest.fixture(autouse=True)
+def no_accepted_rows(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The two real accepted keys aren't in these fixtures; tests that need some set their own."""
+    from padres_analytics.storage import history
+
+    monkeypatch.setattr(history, "C9_ACCEPTED", ())
+
+
 def league(
     conn: duckdb.DuckDBPyConnection, day: str, pk: int, ab: int, pitch: int, **kw: object
 ) -> None:
@@ -267,26 +275,44 @@ def test_an_ingest_before_cutover_writes_rows_and_membership(
 
 
 def test_a_day_that_fails_to_parse_is_retried(monkeypatch: pytest.MonkeyPatch) -> None:
+    import importlib
+
     from padres_analytics.ingest import league_append
 
-    calls: list[int] = []
+    calls: list[object] = []
 
-    def flaky(**kw: object) -> pd.DataFrame:
-        calls.append(1)
+    def flaky(start: date, end: date) -> pd.DataFrame:
+        calls.append(start)
         if len(calls) < 3:
             raise pd.errors.ParserError("Error tokenizing data")
         return day_frame("2026-04-01")
 
-    monkeypatch.setattr("pybaseball.statcast", flaky)
+    module = importlib.import_module("pybaseball.statcast")
+    monkeypatch.setattr(module, "_small_request", flaky)
     monkeypatch.setattr(league_append.time, "sleep", lambda s: None)
     assert len(league_append._fetch_day(date(2026, 4, 1))) == 2
     calls.clear()
     monkeypatch.setattr(
-        "pybaseball.statcast", lambda **kw: calls.append(1) or (_ for _ in ()).throw(OSError("x"))
+        module, "_small_request", lambda *a: calls.append(1) or (_ for _ in ()).throw(OSError("x"))
     )
     with pytest.raises(OSError):
         league_append._fetch_day(date(2026, 4, 1))
     assert len(calls) == 3
+
+
+def test_an_early_spring_day_reaches_savant(monkeypatch: pytest.MonkeyPatch) -> None:
+    import importlib
+
+    from padres_analytics.ingest import league_append
+
+    asked: list[date] = []
+    monkeypatch.setattr(
+        importlib.import_module("pybaseball.statcast"),
+        "_small_request",
+        lambda start, end: asked.append(start) or day_frame("2026-03-05"),
+    )
+    assert len(league_append._fetch_day(date(2026, 3, 5))) == 2
+    assert asked == [date(2026, 3, 5)]
 
 
 def test_c9_ignores_float_noise_and_reports_savant_revisions(
@@ -314,3 +340,27 @@ def test_c9_stays_strict_on_type_and_on_real_numeric_gaps(
     result = c9(conn)
     assert result.status == "fail"
     assert {row[0] for row in result.sample} == {"statcast_batter_pitches", "statcast_pitches"}
+
+
+def test_c9_skips_only_the_accepted_pitches(
+    conn: duckdb.DuckDBPyConnection, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from padres_analytics.storage import history
+
+    def failing() -> list[tuple[object, ...]]:
+        return conn.execute(history._c9_sql()).fetchall()
+
+    old_tables(conn)
+    seed_tracked(conn)
+    conn.execute("DELETE FROM statcast_batter_pitches WHERE pitch_number = 2")  # view-only row
+    create_views(conn, temporary=True)
+    accept = ("statcast_batter_pitches", 222, 1, 1, 2)
+    monkeypatch.setattr(history, "C9_ACCEPTED", ((*accept, 0, 1),))
+    assert failing() == []
+    monkeypatch.setattr(history, "C9_ACCEPTED", ((*accept, 1, 0),))  # recorded the other way
+    assert len(failing()) == 2
+    monkeypatch.setattr(history, "C9_ACCEPTED", (("statcast_batter_pitches", 222, 1, 1, 1, 0, 1),))
+    assert len(failing()) == 2  # a third discrepancy, and an exception that no longer holds
+    league(conn, "2025-06-01", 1, 6, 1)  # a new pitch: view-only for pitcher 111 and batter 222
+    monkeypatch.setattr(history, "C9_ACCEPTED", ((*accept, 0, 1),))
+    assert {r[0] for r in failing()} == {"statcast_pitches", "statcast_batter_pitches"}

@@ -421,6 +421,39 @@ still says "2010 to present" and merges into this file later.
    zone, chase-rate and home, plus the luck and bounce prototypes if they ship. Published `facts_json` stays
    as it was; a recompute after cutover won't match older candidates.
 
+   Early spring and two accepted pitches (December 13). The next C9 run failed on
+   39,170 rows, all row-count gaps and almost all spring games from March 1 to 14
+   that the old tables hold and the views lack. pybaseball's `statcast()` moves any
+   date before March 15 to March 15 for seasons after 2020 and returns nothing,
+   so the league table never held those days; the per-player ingests used
+   endpoints without that rule. `_fetch_day` now calls pybaseball's per-request
+   function, which skips the rule. The step that fills the gap is one run per
+   season with both ends given (without `--end` the command runs to yesterday):
+   `pad statcast append --start YYYY-03-01 --end YYYY-03-14` for 2024, 2025 and
+   2026. The nightly sync doesn't fill early spring during spring: its end date
+   is the last completed regular-season game, so March 1 to 14 arrives in the
+   first full sync after Opening Day.
+
+   Two regular-season pitches differ apart from spring, and Rob accepted both on
+   December 13. C9 skips each only while it shows exactly the rows recorded in
+   `C9_ACCEPTED`, and fails if either changes or goes away.
+   - Game 777636 (2025-06-05), at bat 53, pitch 8. The old table credits batter
+     669127; Savant and the league table credit 669722. Both batted in that at
+     bat. The old table has the row and the view doesn't, since 669722 isn't
+     tracked.
+   - Game 776152 (2025-09-27), at bat 36, pitch 3. The old table holds this pitch
+     for no batter; Savant and the league table credit 666023, so the view has
+     it and the table doesn't. Batters 553869 and 666023 both appear in that at
+     bat.
+
+   Still open, outside this approval. The March 15 rule applied to every season
+   the league table was loaded for. `data/statcast_raw` has `.empty` markers for
+   March 2015 to 2018, including days after March 15 but before pybaseball's
+   listed season start (2018-03-22 to 03-28, for example). C9 can't see seasons
+   before 2024, because no per-player table holds them. A season added to
+   `statcast_tracked_players` later would read the league table as it is and
+   miss those early-spring rows without any check failing.
+
    Rollback is a rename back plus recreating the indexes the cutover drops. The
    retired tables stop updating at cutover, so a rollback restores stale rows. Any change to the population, such as widening to
    all batters, changes every split and percentile, so it's Rob's call, made on

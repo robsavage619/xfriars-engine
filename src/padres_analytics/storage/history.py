@@ -35,7 +35,7 @@ class Check:
     name: str
     needs: tuple[str, ...]
     passes: str
-    sql: str
+    sql: str | Callable[[], str]
 
 
 @dataclass
@@ -377,6 +377,17 @@ _C9_DOUBLES = frozenset({
 })  # fmt: skip
 
 
+# The two discrepancies C9 accepts, by Rob on December 13 (docs/DATA_MODEL.md, Migration 2).
+# 777636: the old table credits 669127, Savant and the league table credit 669722 (untracked).
+# 776152: the old table holds the pitch for no batter, Savant and the league table credit 666023.
+# C9 skips a key only while it shows exactly these rows on each side, and fails otherwise.
+# (target, player, game_pk, at_bat_number, pitch_number, table rows, view rows)
+C9_ACCEPTED: tuple[tuple[str, int, int, int, int, int, int], ...] = (
+    ("statcast_batter_pitches", 669127, 777636, 53, 8, 1, 0),
+    ("statcast_batter_pitches", 666023, 776152, 36, 3, 0, 1),
+)
+
+
 def _c9_strict(table: str, cols: tuple[str, ...]) -> list[str]:
     skip = C9_REVISABLE.get(table, ())
     return [f"round({c}, 6)" if c in _C9_DOUBLES else c for c in cols if c not in skip]
@@ -388,6 +399,34 @@ def _c9_side(src: str, who: str, cols: list[str]) -> str:
         f"SELECT {who} AS id, game_pk, at_bat_number, pitch_number, count(*) AS n, "
         f"min(hash({hashed})) AS h FROM {src} GROUP BY ALL"
     )
+
+
+def _c9_skip(table: str) -> str:
+    keys = ("id", "game_pk", "at_bat_number", "pitch_number")
+    out = ""
+    for t, *row in C9_ACCEPTED:
+        if t != table:
+            continue
+        match = " AND ".join(
+            f"coalesce(o.{k}, v.{k}) = {x}" for k, x in zip(keys, row[:4], strict=True)
+        )
+        out += f" AND NOT ({match} AND coalesce(o.n, 0) = {row[4]} AND coalesce(v.n, 0) = {row[5]})"
+    return out
+
+
+def _c9_accepted_still_there() -> str:
+    """A failure row for each accepted discrepancy that no longer looks the way it was accepted."""
+    parts = []
+    for table, pid, pk, ab, pn, t_rows, v_rows in C9_ACCEPTED:
+        who = _C9_TARGETS[table][0]
+        at = f"{who} = {pid} AND game_pk = {pk} AND at_bat_number = {ab} AND pitch_number = {pn}"
+        parts.append(
+            f"SELECT '{table}', {pid}, {pk}, (SELECT count(*) FROM {table} WHERE {at}), "
+            f"(SELECT count(*) FROM {table}_tracked WHERE {at}), 'accepted exception changed' "
+            f"WHERE (SELECT count(*) FROM {table} WHERE {at}) <> {t_rows} "
+            f"OR (SELECT count(*) FROM {table}_tracked WHERE {at}) <> {v_rows}"
+        )
+    return "\nUNION ALL\n".join(parts)
 
 
 def _c9_sql() -> str:
@@ -403,8 +442,10 @@ def _c9_sql() -> str:
             f"FROM ({old}) o FULL JOIN ({new}) v "
             f"ON o.id = v.id AND o.game_pk = v.game_pk AND o.at_bat_number = v.at_bat_number "
             f"AND o.pitch_number = v.pitch_number "
-            f"WHERE o.n IS DISTINCT FROM v.n OR o.h IS DISTINCT FROM v.h"
+            f"WHERE (o.n IS DISTINCT FROM v.n OR o.h IS DISTINCT FROM v.h){_c9_skip(table)}"
         )
+    if C9_ACCEPTED:
+        parts.append(_c9_accepted_still_there())
     return "\nUNION ALL\n".join(parts) + "\nORDER BY 1, 2, 3"
 
 
@@ -691,7 +732,7 @@ CHECKS: tuple[Check, ...] = (
         tuple(f"{t}{suffix}" for t in _C9_TARGETS for suffix in ("", "_tracked")),
         "each per-player Statcast view equals the table it replaces: rows per key, both ways, "
         "and the values detectors read",
-        _c9_sql(),
+        _c9_sql,
     ),
     Check(
         "C10",
@@ -829,7 +870,7 @@ def run_checks(
         if missing:
             results.append(CheckResult(check.name, "not_run", detail=f"missing {missing}"))
             continue
-        rows = conn.execute(check.sql).fetchall()
+        rows = conn.execute(check.sql() if callable(check.sql) else check.sql).fetchall()
         status: Literal["pass", "fail"] = "fail" if rows else "pass"
         results.append(CheckResult(check.name, status, len(rows), rows[:SAMPLE], check.passes))
     return results

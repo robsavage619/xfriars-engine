@@ -46,13 +46,16 @@ class AppendResult:
 
 def _fetch_day(day: date, *, waits: tuple[float, ...] = (5.0, 30.0)) -> Any:
     """One day from Savant, retried: a busy Savant answers with a page pandas can't parse."""
-    import pybaseball
+    # pybaseball.statcast() moves any day before March 15 to March 15 (utils.statcast_date_range)
+    # and returns nothing, so early spring games never arrived. Its own per-request call skips
+    # that rule and is otherwise what statcast() runs.
+    # ponytail: private pybaseball API; pin or vendor the request if an upgrade renames it.
+    from pybaseball.statcast import _small_request
 
     for wait in (*waits, None):
         try:
-            return pybaseball.statcast(
-                start_dt=day.isoformat(), end_dt=day.isoformat(), verbose=False
-            )
+            df = _small_request(day, day)
+            return df if df is None or df.empty else df.convert_dtypes(convert_string=False)
         except Exception as exc:
             if wait is None:
                 raise
@@ -83,7 +86,7 @@ def append_league_pitches(
         conn: Write-mode padres.db connection.
         start: First day, inclusive.
         end: Last day, inclusive.
-        fetch: Returns a DataFrame of one day's pitches; defaults to pybaseball's ``statcast``.
+        fetch: Returns a DataFrame of one day's pitches; defaults to :func:`_fetch_day`.
 
     Returns:
         Rows written per day, the days that came back empty (left untouched), and the days
