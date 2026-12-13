@@ -90,3 +90,25 @@ def test_window_bounds(conn: duckdb.DuckDBPyConnection) -> None:
     with pytest.raises(ValueError):
         _spec(window={"days": 999})
     assert validate(conn, _spec(window={"days": 15})).ok
+
+
+@pytest.mark.parametrize(
+    "table",
+    ["lahman_pitching", "lahman_teams", "negro_league_season_stats", "retrosheet_events",
+     "team_seasons", "games", "hist.lahman_teams"],
+)  # fmt: skip
+def test_history_tables_are_denied_before_the_schema_is_read(
+    conn: duckdb.DuckDBPyConnection, table: str
+) -> None:
+    conn.execute("CREATE TABLE IF NOT EXISTS lahman_pitching (player_id INT, year INT, w INT)")
+    result = validate(conn, _spec(table=table, value_col="w"))
+    assert (result.ok, result.code) == (False, "denied_table")
+
+
+def test_a_subquery_into_a_history_table_is_still_rejected(
+    conn: duckdb.DuckDBPyConnection,
+) -> None:
+    result = validate(
+        conn, _spec(derived_expr="(SELECT SUM(W) FROM lahman_pitching)", value_col="brl_percent")
+    )
+    assert (result.ok, result.code) == (False, "illegal_sql")

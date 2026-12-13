@@ -113,3 +113,12 @@ def test_unsourced_columns_stay_on_the_honest_default() -> None:
     specs = {s.id: s for s in discover_metrics(_conn())}
     assert specs["pctl_B_hard_hit_percent"].stabilization_n == 200
     assert specs["pctl_B_xwoba"].stabilization_n == 200
+
+
+def test_discovery_only_reads_the_two_fixed_table_groups() -> None:
+    """Widening discovery to the whole schema would put history tables in scan range."""
+    from padres_analytics.detect.discovery import _EXPECTED_GAPS, _PERCENTILE_TABLES
+
+    allowed = set(_PERCENTILE_TABLES) | {t for t, *_ in _EXPECTED_GAPS}
+    assert {m.table for m in discover_metrics(_conn())} <= allowed
+    assert not any(t.startswith(("lahman_", "negro_league_", "retrosheet_")) for t in allowed)

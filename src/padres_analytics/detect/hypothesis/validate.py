@@ -26,6 +26,10 @@ from padres_analytics.detect.sql import resolve_table
 if TYPE_CHECKING:
     import duckdb
 
+# History tables and views a hypothesis may not read: club-level and cross-league data whose
+# traps live in the conformed views (docs/DATA_MODEL.md, D4 and section 3).
+_DENIED_TABLE = re.compile(r"^(lahman_|negro_league_|retrosheet_)|^(team_seasons|games)$", re.I)
+
 # Functions a fragment may call — numeric, side-effect-free only.
 _ALLOWED_FUNCS: frozenset[str] = frozenset(
     {"abs", "coalesce", "greatest", "least", "nullif", "round", "floor", "ceil"}
@@ -84,7 +88,8 @@ class ValidationResult:
     """Outcome of validating one spec."""
 
     ok: bool
-    code: str  # ok | unknown_table | unknown_column | illegal_sql | bad_lens | bad_window
+    # ok | denied_table | unknown_table | unknown_column | illegal_sql | bad_lens | bad_window
+    code: str
     reason: str
 
 
@@ -139,6 +144,10 @@ def validate(conn: duckdb.DuckDBPyConnection, spec: HypothesisSpec) -> Validatio
     Returns:
         A :class:`ValidationResult`. ``ok=True`` means the spec is safe to scan.
     """
+    if _DENIED_TABLE.search(spec.table.split(".")[-1]):
+        return ValidationResult(
+            False, "denied_table", f"table {spec.table!r} is a history table; use its view"
+        )
     columns = _columns(conn, spec.table)
     if not columns:
         return ValidationResult(False, "unknown_table", f"table {spec.table!r} not in schema")
