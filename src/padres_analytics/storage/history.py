@@ -220,6 +220,47 @@ VIEWS: tuple[View, ...] = (
         """,
     ),
     View("xw_ambiguous", ("xw_ids_seen", "lahman_people"), _ambiguous_sql),
+    View(
+        "statcast_pitch_events",
+        ("statcast_all_pitches", "xw_register_ids"),
+        """
+        SELECT p.*,
+               p.description IN ('automatic_ball', 'automatic_strike') AS is_automatic,
+               b.person_key AS batter_key, t.person_key AS pitcher_key
+        FROM statcast_all_pitches p
+        LEFT JOIN (SELECT key_value, min(person_key) AS person_key FROM xw_register_ids
+                   WHERE key_kind = 'mlbam' GROUP BY 1) b
+               ON b.key_value = CAST(p.batter AS VARCHAR)
+        LEFT JOIN (SELECT key_value, min(person_key) AS person_key FROM xw_register_ids
+                   WHERE key_kind = 'mlbam' GROUP BY 1) t
+               ON t.key_value = CAST(p.pitcher AS VARCHAR)
+        """,
+    ),
+    View(
+        "statcast_thrown_pitches",
+        ("statcast_pitch_events",),
+        "SELECT * FROM statcast_pitch_events WHERE NOT is_automatic",
+    ),
+    View(
+        "bat_tracking_coverage",
+        ("statcast_all_pitches",),
+        """
+        WITH d AS (
+            SELECT CAST(game_date AS DATE) AS gd, bat_speed FROM statcast_all_pitches
+            WHERE game_type = 'R'
+        ), s AS (
+            SELECT year(gd) AS season, min(gd) AS first_game, max(gd) AS last_game,
+                   min(gd) FILTER (WHERE bat_speed IS NOT NULL) AS first_tracked,
+                   max(gd) FILTER (WHERE bat_speed IS NOT NULL) AS last_tracked,
+                   count(*) FILTER (WHERE bat_speed IS NOT NULL) AS swings
+            FROM d GROUP BY 1
+        )
+        SELECT season, first_tracked, last_tracked, swings,
+               coalesce(first_tracked <= first_game + INTERVAL 7 DAY
+                        AND last_tracked >= last_game - INTERVAL 7 DAY, false) AS full_season
+        FROM s ORDER BY season
+        """,
+    ),
 )
 
 # The unmapped IDs of one source must equal the reviewed allowlist: a new one fails, and so
@@ -322,6 +363,17 @@ CHECKS: tuple[Check, ...] = (
                     ELSE 'a logged game has no events' END AS problem
         FROM retrosheet_events_by_season
         WHERE games_with_events > games OR (season >= 1908 AND NOT complete)
+        ORDER BY season
+        """,
+    ),
+    Check(
+        "C12",
+        ("bat_tracking_coverage",),
+        "2023 is a partial bat-tracking season; 2024 on is full",
+        """
+        SELECT season, full_season, 'expected ' || (season >= 2024) AS problem
+        FROM bat_tracking_coverage
+        WHERE season >= 2023 AND full_season <> (season >= 2024)
         ORDER BY season
         """,
     ),
