@@ -14,6 +14,7 @@ if TYPE_CHECKING:
     import duckdb
 
 VERSION = 1
+ROSTER_MAX_AGE_HOURS = 36
 PLAYED = ("Final", "Completed")
 PLACED = re.compile(
     r"\b(placed|transferred)\b.*\b(injured list|disabled list)\b", re.IGNORECASE | re.DOTALL
@@ -60,7 +61,8 @@ def build_packet(
     transactions: list[dict[str, Any]],
     proofs: dict[str, str],
     schema_version: int | None,
-    excluded: dict[str, dict[str, int]],
+    excluded: dict[str, dict[str, Any]],
+    roster_source: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Build the packet from rows already filtered to what the vintage allows.
 
@@ -71,7 +73,8 @@ def build_packet(
         schedule: Series games in order: game_pk, date, opponent, venue, status.
         team_games: The team's played games in the prior 7 days: game_pk, date.
         lines: Pitching lines: game_pk, player_id, date, pitches, innings.
-        roster: Roster rows: player_id, position_code, ingested_at, season. Empty if unknown.
+        roster: Roster rows: player_id, position_code, from a snapshot. Empty if unknown.
+        roster_source: Snapshot id, hash, capture time and max age, when a roster was used.
         transactions: Rows: id, date, description, player_ids.
         proofs: Check ID to pass, fail or not_run.
         schema_version: Stored schema version, or None.
@@ -165,7 +168,7 @@ def build_packet(
         "availability": availability,
         "missingness": notes,
         "proofs": [{"id": k, "status": proofs[k]} for k in sorted(proofs)],
-        "sources": {"schema_version": schema_version},
+        "sources": {"schema_version": schema_version, **(roster_source or {})},
         "complete": complete,
     }
 
@@ -187,7 +190,7 @@ def load_inputs(
     day = cutoff.date()
     start = day - timedelta(days=7)
     live = vintage == "live"
-    excluded: dict[str, dict[str, int]] = {}
+    excluded: dict[str, dict[str, Any]] = {}
 
     def keep(name: str, rows: list[Any], when: int, ingested: int) -> list[Any]:
         out = []
@@ -249,16 +252,24 @@ def load_inputs(
         if _day(r[2]) >= start.isoformat()
     ]
     roster: list[dict[str, Any]] = []
+    roster_source: dict[str, Any] = {}
     if live:
-        rows = conn.execute(
-            "SELECT player_id, position_code, ingested_at, season FROM team_rosters "
-            "WHERE team_id = ? AND roster_type = '40Man'",
-            [team_id],
-        ).fetchall()
-        if rows and all(r[3] == day.year and r[2] <= cutoff for r in rows):
-            roster = [{"player_id": r[0], "position_code": r[1]} for r in rows]
+        from padres_analytics.ingest.roster_snapshots import eligible
+
+        snap, why = eligible(conn, team_id, cutoff, ROSTER_MAX_AGE_HOURS)
+        if snap:
+            roster = [
+                {"player_id": p["player_id"], "position_code": p["position_code"]}
+                for p in snap["players"]
+            ]
+            roster_source = {
+                "roster_snapshot_id": snap["snapshot_id"],
+                "roster_sha256": snap["sha256"],
+                "roster_captured_at": snap["captured_at"],
+                "roster_max_age_hours": ROSTER_MAX_AGE_HOURS,
+            }
         else:
-            excluded["team_rosters"] = {"snapshot_not_at_as_of": len(rows)}
+            excluded["roster_snapshots"] = why
     tx_rows = conn.execute(
         "SELECT transaction_id, transaction_date, description, player_ids, ingested_at "
         "FROM mlb_transactions WHERE team_id = ?",
@@ -277,6 +288,7 @@ def load_inputs(
         "team_games": team_games,
         "lines": lines,
         "roster": roster,
+        "roster_source": roster_source,
         "transactions": transactions,
         "proofs": proofs,
         "schema_version": version[0] if version else None,

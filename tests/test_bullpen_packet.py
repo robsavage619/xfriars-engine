@@ -14,14 +14,23 @@ EARLY = "2026-06-09 23:30:00"
 TEAM = 135
 
 
+def snapshot(conn, at):
+    snap = f"snap-{at}"
+    conn.execute(
+        "INSERT INTO roster_snapshots VALUES (?, ?, 2026, '40Man', ?, 'test', 4, 'h')",
+        [snap, TEAM, at],
+    )
+    for pid, pos in [(11, "P"), (12, "P"), (13, "P"), (99, "C")]:
+        conn.execute(
+            "INSERT INTO roster_snapshot_players VALUES (?, ?, 'x', ?, NULL, 'Active', NULL)",
+            [snap, pid, pos],
+        )
+
+
 @pytest.fixture
 def db(tmp_path):
     conn = duckdb.connect(str(tmp_path / "t.db"))
     initialize(conn)
-    conn.execute(
-        "CREATE TABLE team_rosters (team_id INTEGER, season INTEGER, roster_type VARCHAR, "
-        "player_id INTEGER, position_code VARCHAR, ingested_at TIMESTAMP)"
-    )
     conn.execute(
         "CREATE TABLE mlb_transactions (transaction_id INTEGER, team_id INTEGER, "
         "transaction_date DATE, description VARCHAR, player_ids INTEGER[], ingested_at TIMESTAMP)"
@@ -37,11 +46,7 @@ def db(tmp_path):
             "VALUES (?, 2026, ?, 'R', ?, ?, 200, 7, ?)",
             [pk, day, status, TEAM, EARLY],
         )
-    for pid in (11, 12, 13):
-        conn.execute(
-            "INSERT INTO team_rosters VALUES (?, 2026, '40Man', ?, 'P', ?)", [TEAM, pid, EARLY]
-        )
-    conn.execute("INSERT INTO team_rosters VALUES (?, 2026, '40Man', 99, 'C', ?)", [TEAM, EARLY])
+    snapshot(conn, EARLY)
     for pk, day in [(1, "2026-06-09"), (2, "2026-06-08")]:
         line = json.dumps({"numberOfPitches": 20, "inningsPitched": "1.2"})
         conn.execute(
@@ -126,7 +131,7 @@ def test_played_day_without_rows_is_missing_not_zero(db):
 
 
 def test_no_roster_is_unknown_and_incomplete(db):
-    db.execute("DELETE FROM team_rosters")
+    db.execute("DELETE FROM roster_snapshots")
     p = make(db)
     assert p["pitchers"] == [] and p["roster"] == "unknown" and not p["complete"]
 

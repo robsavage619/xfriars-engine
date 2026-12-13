@@ -15,7 +15,7 @@ from padres_analytics.storage.history_tables import TABLES
 
 logger = logging.getLogger(__name__)
 
-SCHEMA_VERSION = 30
+SCHEMA_VERSION = 31
 
 DDL_STATEMENTS: tuple[str, ...] = (
     """
@@ -645,6 +645,32 @@ DDL_STATEMENTS: tuple[str, ...] = (
         at_time    TIMESTAMPTZ NOT NULL DEFAULT current_timestamp,
         result     VARCHAR NOT NULL,
         PRIMARY KEY (exam_id, attempt_no)
+    )
+    """,
+    # Append-only roster captures. team_rosters is replaced in place and keeps no
+    # history; a live packet needs a roster that was captured before the games.
+    """
+    CREATE TABLE IF NOT EXISTS roster_snapshots (
+        snapshot_id  VARCHAR PRIMARY KEY,
+        team_id      INTEGER NOT NULL,
+        season       INTEGER NOT NULL,
+        roster_type  VARCHAR NOT NULL,
+        captured_at  TIMESTAMP NOT NULL,
+        source       VARCHAR NOT NULL,
+        player_count INTEGER NOT NULL,
+        sha256       VARCHAR NOT NULL
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS roster_snapshot_players (
+        snapshot_id   VARCHAR NOT NULL,
+        player_id     INTEGER NOT NULL,
+        player_name   VARCHAR,
+        position_code VARCHAR,
+        position_name VARCHAR,
+        status        VARCHAR,
+        jersey_number VARCHAR,
+        PRIMARY KEY (snapshot_id, player_id)
     )
     """,
     # Referee verdicts — the agentic reasoning gate. One row per lens per review.

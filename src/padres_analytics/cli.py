@@ -41,8 +41,10 @@ article_app = typer.Typer(help="Long-form deep dives — scaffold, render, list,
 app.add_typer(article_app, name="article")
 hypothesis_app = typer.Typer(help="LLM-driven discovery — context, enqueue, scan, log.")
 app.add_typer(hypothesis_app, name="hypothesize")
+roster_app = typer.Typer(help="Append-only roster snapshots for live packets.")
 review_app = typer.Typer(help="Referee — agentic reasoning review before anything posts.")
 app.add_typer(review_app, name="review")
+app.add_typer(roster_app, name="roster")
 learn_app = typer.Typer(help="Self-learning priors — recompute from editorial decisions.")
 app.add_typer(learn_app, name="learn")
 study_app = typer.Typer(help="Deep-dive studies — decompose a finding into a frozen dossier.")
@@ -3328,6 +3330,44 @@ def research_resume() -> None:
 
     with connect() as conn:
         ledger.resume(conn)
+
+
+@roster_app.command("snapshot")
+def roster_snapshot(roster_type: str = typer.Option("40Man", "--type")) -> None:
+    """Capture today's roster as a new immutable snapshot."""
+    from padres_analytics.ingest import roster_snapshots
+    from padres_analytics.storage.db import connect
+
+    configure_logging()
+    try:
+        with connect() as conn:
+            info = roster_snapshots.capture(conn, roster_type=roster_type)
+    except Exception as exc:
+        typer.echo(f"Refused: {exc}", err=True)
+        raise typer.Exit(2) from exc
+    typer.echo(json.dumps(info, sort_keys=True))
+
+
+@roster_app.command("snapshots")
+def roster_snapshots_list(
+    limit: int = typer.Option(10, "--limit"),
+    check: bool = typer.Option(False, "--check", help="Exit 1 when the newest is too old."),
+    max_age_hours: float = typer.Option(36.0, "--max-age-hours"),
+) -> None:
+    """List snapshots, or check that the newest is fresh."""
+    from padres_analytics.ingest import roster_snapshots
+    from padres_analytics.storage.db import connect
+
+    with connect(read_only=True) as conn:
+        if check:
+            age = roster_snapshots.age_hours(conn)
+            if age is None or age > max_age_hours:
+                typer.echo(f"STALE: newest snapshot age {age} hours, limit {max_age_hours}")
+                raise typer.Exit(1)
+            typer.echo(f"fresh: {age:.1f} hours")
+            return
+        for row in roster_snapshots.listing(conn, limit):
+            typer.echo(json.dumps(row, sort_keys=True))
 
 
 @review_app.command("packet")

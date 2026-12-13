@@ -503,7 +503,7 @@ def daily_packet(conn: duckdb.DuckDBPyConnection, through: date) -> dict[str, An
         "SELECT 1 FROM duckdb_tables() WHERE table_name='lab_events' "
         "AND database_name=current_database()"
     ).fetchone():
-        return {"status": "Lab unavailable: initialize schema v30"}
+        return {"status": "Lab unavailable: initialize schema v31"}
     card = report(conn, through)
     packet = {key: card[key] for key in ("beliefs", "challenge", "alerts")}
     packet["lessons"] = [

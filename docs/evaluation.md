@@ -254,3 +254,42 @@ Use paired losses on exactly the same observations. Each block contributes its m
 The daily job adds a weekly challenge, contrary evidence, recent lessons and alerts to the private hypothesis packet. A researcher must perform the challenge. The first current-day briefing each month writes the prior month's cumulative intelligence report under inbox. Changes, market annotations, overdue reviews, calibration drift and reversals are visible without collapsing them into one score. A coverage count of zero means no completed comparison in that area.
 
 **Trust boundary.** Local dates and hashes constrain the normal write path. They cannot prove a producer was blind, authenticate a reviewer, ensure independent blocks or prevent a database administrator from changing history. Check the artifacts, declared costs, opportunity sets, research budget and credentials externally before any production use. A better forecast alone does not establish a causal baseball mechanism or trade surplus.
+
+### Roster snapshots (schema 31)
+
+A live bullpen packet names pitchers only from a roster captured before the cutoff. `team_rosters` is replaced on every ingest and cannot prove that, so `pad roster snapshot` keeps an append-only copy. Nothing sets the capture time and nothing backfills.
+
+```bash
+uv run pad roster snapshot
+uv run pad roster snapshots --limit 5
+uv run pad roster snapshots --check --max-age-hours 36
+```
+
+A packet takes the newest snapshot captured at or before its cutoff and no older than 36 hours at that cutoff. Otherwise the roster is unknown and `missingness.excluded.roster_snapshots` says why. The first live packet exists for a series that starts after the first snapshot. No past date can be live.
+
+Schedule on the iMac (load it yourself, one time). Save as `~/Library/LaunchAgents/com.savage.padres-roster-snapshot.plist`:
+
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>Label</key><string>com.savage.padres-roster-snapshot</string>
+  <key>WorkingDirectory</key><string>/Users/rob.savage/Projects/padres-analytics</string>
+  <key>ProgramArguments</key><array>
+    <string>/Users/rob.savage/.local/bin/uv</string><string>run</string><string>--frozen</string>
+    <string>pad</string><string>roster</string><string>snapshot</string>
+  </array>
+  <key>StartCalendarInterval</key><array>
+    <dict><key>Hour</key><integer>10</integer><key>Minute</key><integer>0</integer></dict>
+    <dict><key>Hour</key><integer>16</integer><key>Minute</key><integer>0</integer></dict>
+  </array>
+  <key>StandardOutPath</key><string>/Users/rob.savage/Projects/padres-analytics/data/roster-snapshot.log</string>
+  <key>StandardErrorPath</key><string>/Users/rob.savage/Projects/padres-analytics/data/roster-snapshot.log</string>
+</dict></plist>
+```
+
+```bash
+launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.savage.padres-roster-snapshot.plist
+```
+
+DuckDB allows one writer. A capture that lands during a long loader run fails and says so in the log, and the next run recovers.
