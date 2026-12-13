@@ -491,8 +491,7 @@ a season for 1934-1936. What's left gets measured during the build:
   table would go stale unseen. Revisit after step 6 exists: time the real access
   pattern against the view, and if a table is still needed, give it a freshness
   guard that fails visibly when any source changes, `hist` included.
-- Decided (December 12, 2026, Rob, relayed from the coordinating session; not yet
-  confirmed in this session's chat): play-by-play claims cover only the leagues in
+- Decided (December 12, 2026, Rob, confirmed in this session): play-by-play claims cover only the leagues in
   the game logs, worded "game-log leagues" or "AL/NL", never "major league"
   (section 3 keeps that phrase for MLB's official majors, which include the
   Negro Leagues). The 2,170 Negro League event games of 1920-1948 stay in the
