@@ -20,7 +20,7 @@ States: `queued`, `leased`, `dispatched`, `delivered`, `rejected` (schema or bud
 2. `heartbeat` extends the lease while it is valid.
 3. `dispatch(job, max_usd)`: allowed only on a valid lease. In one transaction: check the halt flag, compute committed spend, refuse with `BUDGET` if cap minus committed is below max_usd (job becomes `rejected`, no ledger row), else append a `reserve` row, set reserved_usd and dispatched_at, state `dispatched`. This is the only way spend begins.
 4. `deliver(job, attempt, result)`: see below.
-5. An expired lease on a `leased` job (no dispatch) returns it to `queued`, attempts incremented. An expired lease on a `dispatched` job moves it to `quarantined`, because a paid request may or may not have completed. It is never retried automatically. `pad research release JOB --settle USD` records a settle row and closes it, or `--retry` appends a `release` row and requeues it, each only on Rob's command.
+5. An expired lease on a `leased` job (no dispatch) returns it to `queued`, attempts incremented. An expired lease on a `dispatched` job moves it to `quarantined`, because a paid request may or may not have completed. It is never retried automatically. A result that arrives later for that quarantined job (the worker's outbox redelivering after a lost connection) is accepted once, because delivery is not a retry and it ends the ambiguity. `pad research release JOB --settle USD` records a settle row and closes it, or `--retry` appends a `release` row and requeues it, each only on Rob's command.
 
 ## Delivery
 

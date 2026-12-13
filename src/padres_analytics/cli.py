@@ -47,6 +47,8 @@ learn_app = typer.Typer(help="Self-learning priors — recompute from editorial 
 app.add_typer(learn_app, name="learn")
 study_app = typer.Typer(help="Deep-dive studies — decompose a finding into a frozen dossier.")
 app.add_typer(study_app, name="study")
+research_app = typer.Typer(help="Private research worker queue, budget and audit.")
+app.add_typer(research_app, name="research")
 
 if TYPE_CHECKING:
     import duckdb
@@ -3212,6 +3214,118 @@ def metrics_from_board(
 
 
 # ── pad study ──────────────────────────────────────────────────────────────────
+
+
+@research_app.command("worker")
+def research_worker(
+    url: str = typer.Option("http://127.0.0.1:7547", "--url"),
+    token_env: str = typer.Option("PAD_RESEARCH_TOKEN", "--token-env"),
+    owner: str = typer.Option("worker-1", "--owner"),
+    script: Path = typer.Option(..., "--fake-script", help="JSON list of scripted steps."),
+    outbox: Path = typer.Option(Path("research_outbox"), "--outbox"),
+    once: bool = typer.Option(False, "--once"),
+) -> None:
+    """Run the worker with the scripted fake dispatcher. No model client exists."""
+    import json
+    import os
+    import time
+
+    import httpx
+
+    from padres_analytics.research.worker import FakeDispatcher, Worker
+
+    token = os.environ.get(token_env)
+    if not token:
+        typer.echo(f"Set {token_env} to the service's research token.", err=True)
+        raise typer.Exit(2)
+    worker = Worker(
+        httpx.Client(base_url=url, headers={"Authorization": f"Bearer {token}"}, timeout=30),
+        owner,
+        FakeDispatcher(json.loads(script.read_text(encoding="utf-8"))),
+        outbox,
+    )
+    while True:
+        outcome = worker.run_once()
+        typer.echo(outcome)
+        if outcome == "error":
+            raise typer.Exit(1)
+        if once or outcome in ("budget", "halted"):
+            return
+        if outcome == "idle":
+            time.sleep(30)
+
+
+@research_app.command("status")
+def research_status() -> None:
+    """Counts, oldest unresolved job, dollars and halt flag."""
+    from padres_analytics.research import ledger
+    from padres_analytics.storage.db import connect
+
+    with connect(read_only=True) as conn:
+        typer.echo(json.dumps(ledger.status(conn), sort_keys=True, default=str))
+
+
+@research_app.command("audit")
+def research_audit() -> None:
+    """Check ledger invariants. Any failure halts dispatch."""
+    from padres_analytics.research import ledger
+    from padres_analytics.storage.db import connect
+
+    with connect() as conn:
+        problems = ledger.audit(conn)
+    for line in problems:
+        typer.echo(line)
+    if problems:
+        raise typer.Exit(1)
+
+
+@research_app.command("budget")
+def research_budget(
+    cap: str = typer.Option(..., "--cap"),
+    period_start: str = typer.Option(..., "--period-start"),
+) -> None:
+    """Set the spending cap and window start. There is no default."""
+    from decimal import Decimal
+
+    from padres_analytics.research import ledger
+    from padres_analytics.storage.db import connect
+
+    with connect() as conn:
+        ledger.set_budget(conn, Decimal(cap), period_start)
+
+
+@research_app.command("release")
+def research_release(
+    job: str,
+    settle: str | None = typer.Option(None, "--settle", help="Dollars actually spent."),
+    retry: bool = typer.Option(False, "--retry"),
+) -> None:
+    """Resolve a quarantined job by hand: settle a known amount, or requeue."""
+    from datetime import UTC, datetime
+    from decimal import Decimal
+
+    from padres_analytics.research import ledger
+    from padres_analytics.storage.db import connect
+
+    if retry == (settle is not None):
+        typer.echo("Pass exactly one of --settle USD or --retry.", err=True)
+        raise typer.Exit(2)
+    try:
+        with connect() as conn:
+            ledger.release(conn, job, datetime.now(UTC), settle=Decimal(settle) if settle else None)
+    except ledger.RefusedError as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(2) from exc
+
+
+@research_app.command("resume")
+def research_resume() -> None:
+    """Clear the halt flag after a human has read the audit."""
+    from padres_analytics.research import ledger
+    from padres_analytics.storage.db import connect
+
+    with connect() as conn:
+        ledger.resume(conn)
 
 
 @study_app.command("replay")

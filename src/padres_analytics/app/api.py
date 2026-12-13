@@ -20,7 +20,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from padres_analytics.app import chains, jobs, prompts, results
+from padres_analytics.app import chains, jobs, prompts, research_api, results
 from padres_analytics.app import queue as lead_queue
 from padres_analytics.config import CARDS_DIR, DUCKDB_PATH, INBOX_DIR
 from padres_analytics.detect.candidates import ChartDataset, SpatialDataset, TablePayload
@@ -38,6 +38,7 @@ from padres_analytics.tweets.verify import check_scope_upgrade, digit_audit
 logger = logging.getLogger(__name__)
 
 app = FastAPI(title="xFriars Studio", docs_url="/api/docs")
+app.include_router(research_api.router)
 
 app.add_middleware(
     CORSMiddleware,

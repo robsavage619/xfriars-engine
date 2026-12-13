@@ -15,7 +15,7 @@ from padres_analytics.storage.history_tables import TABLES
 
 logger = logging.getLogger(__name__)
 
-SCHEMA_VERSION = 28
+SCHEMA_VERSION = 29
 
 DDL_STATEMENTS: tuple[str, ...] = (
     """
@@ -580,6 +580,52 @@ DDL_STATEMENTS: tuple[str, ...] = (
         evidence_id VARCHAR NOT NULL,
         sha256      VARCHAR NOT NULL,
         PRIMARY KEY (case_id, revision, evidence_id)
+    )
+    """,
+    # Private research worker queue. Money is DECIMAL; the ledger is append-only.
+    """
+    CREATE TABLE IF NOT EXISTS research_jobs (
+        job_id          VARCHAR PRIMARY KEY,
+        idempotency_key VARCHAR UNIQUE NOT NULL,
+        kind            VARCHAR NOT NULL,
+        packet_json     VARCHAR NOT NULL,
+        packet_sha256   VARCHAR NOT NULL,
+        template_version VARCHAR NOT NULL,
+        deadline        TIMESTAMP NOT NULL,
+        state           VARCHAR NOT NULL,
+        attempts        INTEGER NOT NULL DEFAULT 0,
+        lease_owner     VARCHAR,
+        lease_expires   TIMESTAMP,
+        dispatched_at   TIMESTAMP,
+        reserved_usd    DECIMAL(12,4) NOT NULL DEFAULT 0,
+        settled_usd     DECIMAL(12,4),
+        last_error      VARCHAR,
+        created_at      TIMESTAMP NOT NULL,
+        updated_at      TIMESTAMP NOT NULL
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS research_ledger (
+        entry_id VARCHAR PRIMARY KEY,
+        job_id   VARCHAR NOT NULL,
+        kind     VARCHAR NOT NULL,
+        usd      DECIMAL(12,4) NOT NULL,
+        recorded_at TIMESTAMP NOT NULL
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS research_state (
+        key   VARCHAR PRIMARY KEY,
+        value VARCHAR NOT NULL
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS research_deliveries (
+        job_id        VARCHAR NOT NULL,
+        attempt       INTEGER NOT NULL,
+        result_sha256 VARCHAR NOT NULL,
+        outcome_json  VARCHAR NOT NULL,
+        PRIMARY KEY (job_id, attempt, result_sha256)
     )
     """,
     # Referee verdicts — the agentic reasoning gate. One row per lens per review.
