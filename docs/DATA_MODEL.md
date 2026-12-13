@@ -491,19 +491,19 @@ a season for 1934-1936. What's left gets measured during the build:
   table would go stale unseen. Revisit after step 6 exists: time the real access
   pattern against the view, and if a table is still needed, give it a freshness
   guard that fails visibly when any source changes, `hist` included.
-- Decision for Rob: which way events-based claims default. The events layer holds
-  2,170 Negro League games from 1920-1948 that no game log covers (94, 1,083 and 993
-  by decade, plus 28 unexplained in other decades). Option A, game-log leagues only (AL, NL and the other leagues the logs cover; "major league" in section 3 means MLB's official majors, which include the Negro Leagues, so a claim on this scope says "AL/NL" or "game-log leagues" and not "major league"): a claim such
-  as "first since 1908" counts only event games that match a game log, and
-  1920-1948 Negro League games are left out. Option B, official MLB: the claim
-  counts the Negro League games too, because MLB counts those leagues as major
-  league since 2020, and says so. Option A is the default until Rob picks. The scope guard
-  can't enforce either today: `check_scope_upgrade` reads framing and caption
-  strings (`tweets/verify.py:330`, rules 373-390), not a league tag, so step 6
-  has to give it the tag or this stays a review item. Once chosen, the C2
-  reason for most of the 359 unmapped IDs becomes "a player in non-major event
-  games the register doesn't carry", shown by the `league_tag` of the games each
-  ID appears in. That reason is not written yet.
+- Decided (December 12, 2026, Rob, relayed from the coordinating session; not yet
+  confirmed in this session's chat): play-by-play claims cover only the leagues in
+  the game logs, worded "game-log leagues" or "AL/NL", never "major league"
+  (section 3 keeps that phrase for MLB's official majors, which include the
+  Negro Leagues). The 2,170 Negro League event games of 1920-1948 stay in the
+  events layer, carry `league_tag = 'negro_league'`, and are excluded from every
+  play-by-play claim. The scope guard can't enforce this today:
+  `check_scope_upgrade` reads framing and caption strings (`tweets/verify.py:330`,
+  rules 373-390), not a league tag, so step 6 has to give it the tag or this
+  stays a review item. The C2 reason for most of the 359 unmapped IDs then
+  becomes "a player in non-major event games the register doesn't carry", shown
+  by the `league_tag` of the games each ID appears in. That reason is not
+  written yet.
 - Ordering rule for the allowlists. No C2, C3 or C4 allowlist entry is written
   until the per-claim `xw_unmapped` lookup is wired into `can_support`. Today
   nothing reads `xw_unmapped`, and `coverage.audit` and `can_support` never call
