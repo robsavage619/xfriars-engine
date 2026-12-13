@@ -15,10 +15,9 @@ AS_OF = date(2026, 12, 10)
 
 def _conn(*, now_games: int = 160) -> duckdb.DuckDBPyConnection:
     c = duckdb.connect()
-    c.execute("CREATE SCHEMA hist")
     c.execute(
-        "CREATE TABLE hist.game_logs (season INT, home_team_bref VARCHAR, visitor_team_bref "
-        "VARCHAR, home_score INT, visitor_score INT)"
+        "CREATE TABLE games (season INT, game_type VARCHAR, home_retro VARCHAR, "
+        "visitor_retro VARCHAR, h_score INT, v_score INT)"
     )
     c.execute(
         "CREATE TABLE game_schedule (season INT, game_type VARCHAR, status VARCHAR, "
@@ -28,9 +27,9 @@ def _conn(*, now_games: int = 160) -> duckdb.DuckDBPyConnection:
         for i in range(160):
             win = i < wins
             c.execute(
-                "INSERT INTO hist.game_logs VALUES (?,?,?,?,?)",
-                [season, "SDP", "LAD", 3 if win else 2, 2 if win else 3] if i < 50
-                else [season, "SDP", "LAD", 8, 1],
+                "INSERT INTO games VALUES (?,'regular_season',?,?,?,?)",
+                [season, "SDN", "LAN", 3 if win else 2, 2 if win else 3] if i < 50
+                else [season, "SDN", "LAN", 8, 1],
             )  # fmt: skip
     for i in range(now_games):
         c.execute(

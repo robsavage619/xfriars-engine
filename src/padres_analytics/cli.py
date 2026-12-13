@@ -140,9 +140,9 @@ def init() -> None:
     try:
         with connect() as conn:
             attach_trades(conn)
-            result = conn.execute("SELECT COUNT(*) FROM hist.game_logs").fetchone()
+            result = conn.execute("SELECT COUNT(*) FROM hist.standings").fetchone()
             n = result[0] if result else 0
-            typer.echo(f"hist.game_logs: {n:,} rows — OK")
+            typer.echo(f"hist.standings: {n:,} rows — OK")
     except TradesDbNotFoundError as exc:
         typer.echo(f"Warning: {exc}", err=True)
         typer.echo("Set PADRES_TRADES_DB_PATH to enable hist queries.", err=True)

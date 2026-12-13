@@ -7,7 +7,7 @@ from datetime import date
 from typing import TYPE_CHECKING
 from zoneinfo import ZoneInfo
 
-from padres_analytics.config import BREF
+from padres_analytics.config import RETRO
 from padres_analytics.detect.base import register
 from padres_analytics.detect.candidates import (
     RarityEvidence,
@@ -23,8 +23,8 @@ logger = logging.getLogger(__name__)
 
 _TZ = ZoneInfo("America/Los_Angeles")
 
-# Coverage metadata — tied to hist.game_logs date range
-_GAMELOGS_COVERAGE = "1990-2024"
+# Coverage metadata: the claim window, kept at 1990 though `games` reaches back to 1969
+_GAMELOGS_COVERAGE = "1990-2025"
 _GAMELOGS_CLAIM = "since_1990"
 _TRANSACTIONS_YEAR_MIN = 2010
 _TRANSACTIONS_COVERAGE = f"{_TRANSACTIONS_YEAR_MIN}-2026"
@@ -49,10 +49,10 @@ def _la_today(as_of: date) -> tuple[int, int]:
 
 
 def _game_results(conn: duckdb.DuckDBPyConnection, month: int, day: int) -> list[dict]:
-    """Query Padres game results on (month, day) from hist.game_logs.
+    """Query Padres regular-season results on (month, day) from the `games` view.
 
     Args:
-        conn: Connection with hist attached.
+        conn: Connection on padres.db with the history views.
         month: Calendar month.
         day: Calendar day.
 
@@ -63,28 +63,26 @@ def _game_results(conn: duckdb.DuckDBPyConnection, month: int, day: int) -> list
         """
         SELECT
             EXTRACT(YEAR FROM game_date)::INTEGER AS year,
-            CASE
-                WHEN home_team_bref = ? THEN visitor_team_bref
-                ELSE home_team_bref
-            END AS opponent,
-            CASE
-                WHEN home_team_bref = ? THEN home_score
-                ELSE visitor_score
-            END AS padres_score,
-            CASE
-                WHEN home_team_bref = ? THEN visitor_score
-                ELSE home_score
-            END AS opp_score,
-            CASE WHEN home_team_bref = ? THEN 'H' ELSE 'A' END AS home_away,
-            game_date
-        FROM hist.game_logs
+            COALESCE(x.bref_code, CASE WHEN g.home_retro = ? THEN g.visitor_retro
+                                       ELSE g.home_retro END) AS opponent,
+            CASE WHEN g.home_retro = ? THEN g.h_score ELSE g.v_score END AS padres_score,
+            CASE WHEN g.home_retro = ? THEN g.v_score ELSE g.h_score END AS opp_score,
+            CASE WHEN g.home_retro = ? THEN 'H' ELSE 'A' END AS home_away,
+            g.game_date
+        FROM games g
+        LEFT JOIN (SELECT season, retro_code, min(bref_code) AS bref_code
+                   FROM xw_team_season GROUP BY ALL) x
+               ON x.season = g.season
+              AND x.retro_code = CASE WHEN g.home_retro = ? THEN g.visitor_retro
+                                      ELSE g.home_retro END
         WHERE
-            EXTRACT(MONTH FROM game_date) = ?
-            AND EXTRACT(DAY   FROM game_date) = ?
-            AND (home_team_bref = ? OR visitor_team_bref = ?)
-        ORDER BY game_date DESC, home_team_bref, visitor_team_bref
+            g.game_type = 'regular_season' AND g.season >= 1990
+            AND EXTRACT(MONTH FROM g.game_date) = ?
+            AND EXTRACT(DAY   FROM g.game_date) = ?
+            AND (g.home_retro = ? OR g.visitor_retro = ?)
+        ORDER BY g.game_date DESC, g.home_retro, g.visitor_retro
         """,
-        [BREF, BREF, BREF, BREF, month, day, BREF, BREF],
+        [RETRO, RETRO, RETRO, RETRO, RETRO, month, day, RETRO, RETRO],
     ).fetchall()
     return [
         {
@@ -285,9 +283,9 @@ def _build_game_results_candidate(
         facts_json={**payload.model_dump(mode="json"), **facts},
         provenance_json=[
             {
-                "source_table": "hist.game_logs",
-                "sql": "SELECT ... FROM hist.game_logs WHERE month=? AND day=? AND team=?",
-                "params": {"month": month, "day": day, "team": BREF},
+                "source_table": "games",
+                "sql": "SELECT ... FROM games WHERE month=? AND day=? AND team=?",
+                "params": {"month": month, "day": day, "team": RETRO},
                 "as_of": str(as_of),
             }
         ],
@@ -451,7 +449,7 @@ class OnThisDayDetector:
         month, day = _la_today(as_of)
         candidates: list[StatCandidate] = []
 
-        # Game results from hist.game_logs
+        # Game results from the games view
         try:
             game_rows = _game_results(conn, month, day)
         except Exception as exc:

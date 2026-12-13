@@ -7,6 +7,7 @@ from pathlib import Path
 import duckdb
 import pytest
 
+from padres_analytics.storage.history import create_views
 from padres_analytics.storage.schemas import initialize
 
 
@@ -29,49 +30,34 @@ def padres_db_with_hist(
     """padres.db connection with a fixture hist (trades.db) attached.
 
     The fixture hist includes:
-    - game_logs: a small set of Padres games on known calendar dates
+    - games: a few Padres games on known calendar dates, in padres.db's own game logs
     - transactions: a small set of notable Padres transactions
     """
     hist_path = tmp_path / "hist.db"
     hist = duckdb.connect(str(hist_path))
+    create_views(padres_db, temporary=False)
 
-    hist.execute("""
-        CREATE TABLE game_logs (
-            game_date           DATE NOT NULL,
-            game_number         VARCHAR NOT NULL,
-            season              INTEGER NOT NULL,
-            day_of_week         VARCHAR,
-            visitor_team_bref   VARCHAR NOT NULL,
-            visitor_league      VARCHAR,
-            visitor_game_number INTEGER,
-            home_team_bref      VARCHAR NOT NULL,
-            home_league         VARCHAR,
-            home_game_number    INTEGER,
-            visitor_score       INTEGER,
-            home_score          INTEGER,
-            game_length_outs    INTEGER,
-            day_night           VARCHAR,
-            park_id             VARCHAR,
-            attendance          INTEGER,
-            game_time_minutes   INTEGER,
-            source              VARCHAR NOT NULL,
-            ingested_at         TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-            PRIMARY KEY (game_date, game_number, visitor_team_bref, home_team_bref)
-        )
-    """)
-
-    _gl_sql = """
-        INSERT INTO game_logs VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    """
-    # Jun 9 games for the Padres (known fixture data)
+    # Padres games on Jun 9 live in the game-log layer padres.db now owns, not in hist.
+    # (retro code, Baseball-Reference code) per club; the `games` view joins through them.
+    for retro, bref in (("SDN", "SDP"), ("MIL", "MIL"), ("LAN", "LAD"), ("NYN", "NYM"),
+                        ("SLN", "STL"), ("COL", "COL")):  # fmt: skip
+        for year in (2015, 2019, 2021, 2022, 2023):
+            padres_db.execute(
+                "INSERT INTO lahman_teams (yearID, lgID, teamID, franchID, teamIDretro, "
+                "teamIDBR, name, G, W, L, R) VALUES (?, 'NL', ?, ?, ?, ?, ?, 162, 81, 81, 100)",
+                [year, bref, bref, retro, bref, bref],
+            )
     # fmt: off
-    hist.executemany(_gl_sql, [
-        ("2023-06-09","0",2023,"Fri","MIL","NL",60,"SDP","NL",61,3,5,27,"N","SDP01",42000,175,"retrosheet",None),
-        ("2022-06-09","0",2022,"Thu","SDP","NL",58,"LAD","NL",62,2,7,27,"N","LAN01",51000,190,"retrosheet",None),
-        ("2021-06-09","0",2021,"Wed","NYM","NL",55,"SDP","NL",57,4,6,27,"N","SDP01",30000,168,"retrosheet",None),
-        ("2019-06-09","0",2019,"Sun","SDP","NL",60,"STL","NL",65,7,3,27,"D","SLN01",43000,162,"retrosheet",None),
-        ("2015-06-09","0",2015,"Tue","SDP","NL",58,"COL","NL",59,9,2,27,"N","DEN01",28000,155,"retrosheet",None),
-    ])
+    for day, visitor, home, vs, hs in [
+        ("2023-06-09", "MIL", "SDN", 3, 5), ("2022-06-09", "SDN", "LAN", 2, 7),
+        ("2021-06-09", "NYN", "SDN", 4, 6), ("2019-06-09", "SDN", "SLN", 7, 3),
+        ("2015-06-09", "SDN", "COL", 9, 2),
+    ]:
+        padres_db.execute(
+            "INSERT INTO retrosheet_game_logs (game_date, season, source_file, game_number, "
+            "v_team, h_team, v_score, h_score) VALUES (?, ?, ?, '0', ?, ?, ?, ?)",
+            [day, int(day[:4]), day[:4], visitor, home, vs, hs],
+        )
     # fmt: on
 
     hist.execute("""

@@ -32,15 +32,16 @@ _MIN_GAMES = 150  # a complete season
 
 _HISTORY_SQL = """
 SELECT season,
-       SUM(CASE WHEN (home_team_bref = 'SDP' AND home_score > visitor_score)
-                  OR (visitor_team_bref = 'SDP' AND visitor_score > home_score) THEN 1 ELSE 0 END),
-       SUM(CASE WHEN (home_team_bref = 'SDP' AND home_score < visitor_score)
-                  OR (visitor_team_bref = 'SDP' AND visitor_score < home_score) THEN 1 ELSE 0 END)
-FROM hist.game_logs
-WHERE (home_team_bref = 'SDP' OR visitor_team_bref = 'SDP')
-  AND ABS(home_score - visitor_score) = 1 AND season >= 1990
-  AND season IN (SELECT season FROM hist.game_logs WHERE home_team_bref = 'SDP'
-                 OR visitor_team_bref = 'SDP' GROUP BY season HAVING COUNT(*) >= ?)
+       SUM(CASE WHEN (home_retro = 'SDN' AND h_score > v_score)
+                  OR (visitor_retro = 'SDN' AND v_score > h_score) THEN 1 ELSE 0 END),
+       SUM(CASE WHEN (home_retro = 'SDN' AND h_score < v_score)
+                  OR (visitor_retro = 'SDN' AND v_score < h_score) THEN 1 ELSE 0 END)
+FROM games
+WHERE game_type = 'regular_season' AND (home_retro = 'SDN' OR visitor_retro = 'SDN')
+  AND ABS(h_score - v_score) = 1 AND season >= 1990
+  AND season IN (SELECT season FROM games WHERE game_type = 'regular_season'
+                 AND (home_retro = 'SDN' OR visitor_retro = 'SDN')
+                 GROUP BY season HAVING COUNT(*) >= ?)
 GROUP BY season
 """
 

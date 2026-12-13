@@ -521,6 +521,39 @@ CHECKS: tuple[Check, ...] = (
         """,
     ),
     Check(
+        "C10",
+        ("games", "hist.game_logs"),
+        "hist.game_logs and games agree for the Padres 1990-2024: per-season games, wins, losses",
+        """
+        WITH old AS (
+            SELECT season, count(*) AS n,
+                   sum(CASE WHEN (home_team_bref = 'SDP' AND home_score > visitor_score)
+                              OR (visitor_team_bref = 'SDP' AND visitor_score > home_score)
+                            THEN 1 ELSE 0 END) AS w,
+                   sum(CASE WHEN (home_team_bref = 'SDP' AND home_score < visitor_score)
+                              OR (visitor_team_bref = 'SDP' AND visitor_score < home_score)
+                            THEN 1 ELSE 0 END) AS l
+            FROM hist.game_logs
+            WHERE (home_team_bref = 'SDP' OR visitor_team_bref = 'SDP')
+              AND season BETWEEN 1990 AND 2024
+            GROUP BY season
+        ), new AS (
+            SELECT season, count(*) AS n,
+                   sum(CASE WHEN winner_retro = 'SDN' THEN 1 ELSE 0 END) AS w,
+                   sum(CASE WHEN winner_retro IS NOT NULL AND winner_retro <> 'SDN'
+                            THEN 1 ELSE 0 END) AS l
+            FROM games
+            WHERE game_type = 'regular_season' AND (home_retro = 'SDN' OR visitor_retro = 'SDN')
+              AND season BETWEEN 1990 AND 2024
+            GROUP BY season
+        )
+        SELECT coalesce(o.season, n.season) AS season, o.n, n.n, o.w, n.w, o.l, n.l
+        FROM old o FULL JOIN new n ON n.season = o.season
+        WHERE o.n IS DISTINCT FROM n.n OR o.w IS DISTINCT FROM n.w OR o.l IS DISTINCT FROM n.l
+        ORDER BY 1
+        """,
+    ),
+    Check(
         "C11",
         ("retrosheet_events_by_season",),
         "no season has more regular-season event games than game-log games; 1908-2025 is complete",

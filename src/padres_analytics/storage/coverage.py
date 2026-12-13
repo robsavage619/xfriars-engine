@@ -68,7 +68,7 @@ TEAM_RESULTS = "team-results"  # record and run ledger from stored games
 PITCHER_ZONE_BASELINE = "pitcher-zone-baseline"  # a start's in-zone/chase swings vs his season
 STANDINGS_RACE = "standings-race"  # division gap and wild-card position from team standings
 FRANCHISE_WAR_BY_AGE = "franchise-war-by-age"  # Padres-only bWAR through an age, club history
-ONE_RUN_HISTORY = "one-run-history"  # one-run records from club game logs, 1990 on
+ONE_RUN_HISTORY = "one-run-history"  # one-run records from the games view (Padres 1969 on)
 PITCHING_LUCK = "pitching-luck"  # ERA vs FIP, season aggregate
 NEGRO_LEAGUE_HISTORY = "negro-league-history"  # MLB's official 1920-1948 Negro League record
 LEAGUE_TRANSACTIONS = "league-transactions"  # every club's moves, 2010-2025
@@ -171,15 +171,6 @@ CONTRACT: tuple[DomainSpec, ...] = (
         needs_baseline=False,
         min_players=0,
         supports=(TEAM_RESULTS,),
-    ),
-    DomainSpec(
-        "Game logs (history)",
-        "hist.game_logs",
-        "game",
-        needs_current=False,
-        needs_baseline=False,
-        min_players=0,
-        supports=(ONE_RUN_HISTORY,),
     ),
     DomainSpec(
         "Franchise bWAR",
@@ -309,9 +300,9 @@ CONTRACT: tuple[DomainSpec, ...] = (
         needs_current=False,
         needs_baseline=False,
         min_players=0,
-        supports=(GAME_HISTORY,),
+        supports=(GAME_HISTORY, ONE_RUN_HISTORY),
         window=(1871, 2025),
-        checks=("C7", "C14"),
+        checks=("C7", "C10", "C14"),
     ),
     DomainSpec(
         "Statcast pitches (league, all columns)",

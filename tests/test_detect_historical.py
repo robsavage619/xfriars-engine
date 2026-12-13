@@ -28,7 +28,7 @@ def test_game_results_found(padres_db_with_hist: duckdb.DuckDBPyConnection) -> N
     assert c.category == "historical"
     assert c.payload_kind == "table"
     assert c.claim_scope == "since_1990"
-    assert c.coverage_window == "1990-2024"
+    assert c.coverage_window == "1990-2025"
 
     # Golden: 5 games in fixture → wins + losses = 5
     facts = c.facts_json

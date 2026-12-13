@@ -143,3 +143,24 @@ def test_c14_ignores_all_star_games(conn: duckdb.DuckDBPyConnection) -> None:
         "v_team, h_score, v_score) VALUES ('1950-07-11', 1950, 'as', '0', 'ALS', 'NLS', 4, 3)"
     )
     assert check(conn, "C14").status == "pass"
+
+
+def _hist_game_logs(
+    conn: duckdb.DuckDBPyConnection, rows: list[tuple[int, str, str, int, int]]
+) -> None:
+    conn.execute("ATTACH ':memory:' AS hist")
+    conn.execute(
+        "CREATE TABLE hist.game_logs (season INT, home_team_bref VARCHAR, "
+        "visitor_team_bref VARCHAR, home_score INT, visitor_score INT)"
+    )
+    conn.executemany("INSERT INTO hist.game_logs VALUES (?, ?, ?, ?, ?)", rows)
+
+
+def test_c10_proves_game_log_parity_for_the_padres(conn: duckdb.DuckDBPyConnection) -> None:
+    game(conn, "1995-05-01", "SDN", "LAN", 3, 1)
+    game(conn, "1995-05-02", "LAN", "SDN", 5, 2)
+    _hist_game_logs(conn, [(1995, "SDP", "LAD", 3, 1), (1995, "LAD", "SDP", 5, 2)])
+    assert check(conn, "C10").status == "pass"
+    conn.execute("INSERT INTO hist.game_logs VALUES (1995, 'SDP', 'LAD', 4, 0)")
+    result = check(conn, "C10")
+    assert (result.status, result.sample[0][:3]) == ("fail", (1995, 3, 2))
