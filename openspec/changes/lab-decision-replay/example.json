@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "case_id": "synthetic-series",
+  "revision": 1,
+  "previous": null,
+  "mode": "synthetic",
+  "cutoff": "2026-06-01T16:00:00Z",
+  "decision_at": "2026-06-01T16:05:00Z",
+  "expires": "2026-06-01T22:00:00Z",
+  "games": ["G1","G2","G3"],
+  "policy": {"id":"fixture-v1","minimum":0.5,"max_downside":1,"percent":20},
+  "evidence": [
+    {"id":"roster","sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","known_at":"2026-06-01T15:00:00Z","through":"2026-06-01T14:00:00Z","valid_until":"2026-06-01T22:00:00Z","status":"pass"}
+  ],
+  "model": "synthetic-v1",
+  "draws": ["d1","d2","d3","d4","d5"],
+  "scenarios": ["base","heavy_use"],
+  "options": [
+    {"id":"hold","eligibility":"yes","reason":"Current roles","evidence":["roster"],"outcomes":{"base":[8,10,11,9,12],"heavy_use":[9,11,12,10,13]}},
+    {"id":"swap","eligibility":"yes","reason":"Exchange two roles","evidence":["roster"],"outcomes":{"base":[7,9,10,8,13],"heavy_use":[8,10,11,9,14]}},
+    {"id":"stretch","eligibility":"yes","reason":"Extend the first reliever","evidence":["roster"],"outcomes":{"base":[6,8,9,7,14],"heavy_use":[7,9,10,8,15]}}
+  ]
+}

@@ -10,6 +10,21 @@ Build a private baseball operations group inside padres-analytics. Its standing 
 
 **Public benchmarks.** The [Mets' applied AI posting](https://blogs.fangraphs.com/instagraphs/job-posting-new-york-mets-applied-ai-engineer/) describes multi-step research agents, controlled data access, audit trails and approvals. The [Dodgers' research roles](https://blogs.fangraphs.com/instagraphs/job-posting-los-angeles-dodgers-multiple-openings/) connect maintained models to coaching and executive decisions. The [Tigers' analyst roles](https://blogs.fangraphs.com/instagraphs/job-posting-detroit-tigers-baseball-operations-analyst-roles/) connect projections to acquisitions, roster construction and tactics. These are public responsibilities. Internal architectures and performance remain unknown.
 
+## Build instructions and decision authority
+
+**Start with [the private replay proposal](../openspec/changes/lab-decision-replay/proposal.md), [data contract and decision rule](../openspec/changes/lab-decision-replay/design.md), [test scenarios](../openspec/changes/lab-decision-replay/specs/decision-replay/spec.md) and [ordered tasks](../openspec/changes/lab-decision-replay/tasks.md).** These define the first deliverable. Everything after it is a research roadmap. Each later change needs an equally specific contract before an agent builds it. The calendar below expresses priorities. Release depends on evidence.
+
+Separate four decisions. A study can be worth doing even if its result changes no baseball recommendation. A strong story can document an inconclusive experiment.
+
+| Decision | Authority | Output and refusal |
+|---|---|---|
+| What should we investigate? | Research director using the frozen backlog | One bounded assignment with cost, deadline and the decision it could change. Return no assignment when nothing actionable is ready. |
+| What do we believe? | Evidence registry and independent methodologist | A dated claim with scope, strength, contradictory evidence and next test. No confidence upgrade from agent agreement. |
+| What should San Diego do under the stated assumptions? | Versioned deterministic policy over validated alternatives | Prefer, hold, defer or blocked, with the strongest alternative and reversal condition. A model may challenge an input. It cannot override a failed check. |
+| What should xFriars say? | Human editor after independent sourcing and number checks | Investigate, publish, revise or decline. An upstream result never grants publication permission. |
+
+**The user sets the objective.** Until Rob approves a live policy, all comparisons are private exercises. The synthetic example's thresholds illustrate behavior. They express no knowledge of Padres preferences. Before a live study, freeze horizon, acceptable downside, opportunity cost, feasible resources, benchmark, minimum useful improvement and expiry. If two plausible objectives select different actions, show the disagreement. Never invent a conversion between cash, prospects, runs, wins and playoff odds to force a single score.
+
 ## The standing baseball operation
 
 | Product | What it must answer | How it earns trust |
@@ -44,6 +59,25 @@ Use inexpensive models for bounded search and extraction. Give competing analyst
 
 **Daily** refresh the board, mark changed assumptions, grade due calls and commission the most useful next test. **Weekly** challenge one standing belief, review unexpected misses and decide whether to continue, retire or replicate each major project. **Monthly** compare each production model with challengers on the same observations. **At each roster deadline** freeze an independent recommendation before the club acts. **After each season** publish a candid scorecard of resolved predictions, outstanding uncertainties and corrections.
 
+## How the lab decides what to learn
+
+**Intake.** Give every question a stable identity from the decision, intervention, comparison, population, outcome and horizon. Link alternate phrasings, related tests and prior failures. A proposal must name a disconfirming result, the best simpler explanation and an observable fact that would change the action. A failed data check opens a collection task. It is never a negative baseball result.
+
+**Scheduling.** Resolve due predictions and invalidations first. For the initial private queue, exclude expired work, duplicate active experiments, prohibited sources, unbounded costs and studies that cannot finish before the decision. Among eligible tasks, take an imminent decision with a plausible reversal first, then overdue replications, then novel studies. Define imminent as within 72 hours for rehearsal only. Sort ties by earliest deadline, then least reserved cost, then stable ID. Use the first available deep-study slot each week for a long investigation unless an imminent reversal preempts it. Carry missed slots forward once. Log why each proposal waited. When estimated decision value becomes calibrated, compare this rule with a policy that prices the expected benefit of new information.
+
+**Memory.** Every claim revision records subject IDs, applicable population, mechanism, direction, effect and uncertainty, evidence dates, dataset lineage, method version, alternative explanation, contradicting result, current state and next review trigger. Retrieve the strongest opposing result alongside support, filtered to the decision cutoff. Copies of one source and repeated analyses of the same observations share a lineage. Agent summaries are never independent observations.
+
+| Event | State change | Consequence |
+|---|---|---|
+| Interesting pattern or report | Proposed to exploratory | Queue an independent test. No forecast adjustment. |
+| Design accepted before outcomes | Exploratory to registered | Freeze the endpoint, comparisons, sample, budget, stopping rule and scoring version. |
+| Held-out result clears the registered criteria and replicates independently | Registered to supported within scope | Eligible for a shadow comparison. Changing the production model still requires a promotion review. |
+| Weak power, incomplete data or mixed evidence | Inconclusive, blocked or disputed, with a reason | Keep the incumbent. Specify the next measurement and when it could change the conclusion. |
+| A sensitive, valid test rules out the minimum useful effect | Retired for this decision and population | Record the bound and reopen only for new evidence or a different question. |
+| Correction, role change or credible contradiction | Mark affected claims and dependent recommendations for review | Suspend current use, replay with a new revision and retain prior records. Never silently rewrite the past. |
+
+**Disagreement.** If agents disagree on facts, resolve source identity, timestamps and units first. If they disagree on methods, run both against the same frozen benchmark with multiplicity accounted for. If they disagree on values, preserve both policies and their consequences for Rob. Missing decisive information yields defer. Never resolve a disagreement by voting among language models.
+
 ## A real scouting exercise
 
 Could we use expected offense to spend scarce scouting time better? The [replay query](shortlist-replay.sql) picks hitters with below-average wOBA and at least 300 PA, then asks how many reached 300 PA and beat the following season's average. Missing next seasons count as misses. Each method gets the same number of slots. Results are successful selections, including repeat players across years.
@@ -60,7 +94,7 @@ The local December 10 Statcast aggregate snapshot supplies the data. Selection s
 
 ## What changes after reading the data model
 
-The [v25 design](DATA_MODEL.md) and the laptop describe different inventories. The smaller per-player tables on the laptop are a poor guide to league coverage. The design records 8,565,721 league Statcast rows on the iMac. That is a count of events including automatic calls. The iMac's current checks still need to be verified. Code and fixtures establish what the engine can test.
+The [history design](DATA_MODEL.md) and the laptop describe different inventories. The smaller per-player tables on the laptop are a poor guide to league coverage. The design records 8,565,721 league Statcast rows on the iMac. That is a count of events including automatic calls. The iMac's current checks still need to be verified. Code and fixtures establish what the engine can test.
 
 | Question | Reuse | Condition for use |
 |---|---|---|
@@ -74,17 +108,45 @@ The December 12 notes in [the model](DATA_MODEL.md#open-items) supersede parts o
 
 **Release check for each study.** Run `pad coverage --checks` on the same pinned inputs as the study. Record individual statuses, including attached Trade Lab versions. The [coverage contract](../src/padres_analytics/storage/coverage.py) permits callers to omit checks. Require explicit passes for the study’s sources and verify the actual cohort, dates and fields separately. For cross-source player comparisons require CROSS_SOURCE_PERSON, C1–C5 and a per-person check against xw_unmapped and xw_ambiguous. Wire this lookup before accepting exceptions. Preserve excluded records and counts. A failed join cannot silently shrink the comparison group.
 
+## Where to get the data
+
+**Inventory checked December 13, 2026.** These counts come from the local Trade Lab database. The production iMac needs a separate freshness check. Use the links below for source discovery and verification. Check permitted access, retention and publication terms before automating any new feed. Do not republish proprietary scouting reports. Keep conflicting evaluations separate by source and date.
+
+### First priority — preserve evidence that changes daily
+
+| Decision | Sources and current holdings | Missing work and checks |
+|---|---|---|
+| Who could the Padres call up tonight? | [MiLB statistics](https://www.milb.com/stats/), [affiliate directory](https://www.milb.com/about/teams/by-affiliate) and [MiLB transactions](https://www.milb.com/transactions). The [Padres loader](../src/padres_analytics/ingest/mlb_api.py) stores affiliate batting. Trade Lab's milb_player_seasons has 62,042 hitting and 64,264 pitching rows from 2010–19 and 2021–26. | Refresh the 2026 season first. The latest local ingest was July 11, with 6,455 rows covering 4,771 players. Add daily game lines, assignment dates, starts, roles and rehab flags for all organizations. Verify promotions against transaction dates and count each game once. Carry innings as outs. |
+| Who actually controls this player? | [MLB transactions](https://www.mlb.com/transactions), [MiLB moves](https://www.milb.com/transactions), [Padres 40-man](https://www.mlb.com/padres/roster/40-man) and equivalent club pages. Local Trade Lab transactions reach November 12, 2026. | Reconcile trades, options, recalls, waivers, designations, releases, signings and assignments against dated active and reserve lists. Check every club and date. Store rights holder separately from playing affiliate. Reconcile overlapping feeds by event and player before counting. |
+| Who is unavailable, and what do we actually know? | [Official transactions](https://www.mlb.com/transactions) for status, [Padres injury updates](https://www.mlb.com/padres/news/padres-injuries-and-roster-moves) and other club reports for attributed updates, [RosterResource injury report](https://www.fangraphs.com/roster-resource/injury-report) for cross-checking. | Build an absence history. The local 2026 transactions have 7,937 rows mentioning “injured list” across 3,000 player IDs. All use status code SC. Classify the action from its text and roster evidence. Count neither rows nor IDs as injury episodes. |
+| What did evaluators believe before a breakout? | [MLB Pipeline club lists](https://www.mlb.com/prospects/padres/) and [FanGraphs The Board](https://www.fangraphs.com/prospects/the-board). Local prospect_rankings holds 498 FanGraphs entries across 2017–26. MLB Pipeline snapshots contain 94 and 96 rows on May 26 and July 12 respectively. | Archive complete published club lists across 30 organizations at each revision, including rank, position, tool grades, future value where available, risk, ETA and publication date. Track unranked players in the performance pool. A missing evaluation is unknown. Validate list length against each source. |
+
+**Injury record.** Preserve announcement time, effective date, source, list type, placement, transfer, rehab assignment, activation and first subsequent appearance separately. Retain the publicly reported reason and date-stamped return estimates with attribution. A transfer can extend the same absence. A rehab game does not establish MLB activation. Mark unfinished spells open and unmatched returns unresolved. Keep reported day-to-day limitations separate from roster status. Missing public information cannot establish health or readiness. Check a sample of complete timelines against club reports before estimating days lost.
+
+**Practical extraction route.** Reuse Trade Lab's ingest/milb_stats.py against MLB Stats API at https://statsapi.mlb.com/api/v1 with `/stats`, season stats, hitting and pitching groups, all players and paginated results. The current loader requests sport IDs 11 through 14. Use the Padres client's `teams/affiliates`, `teams/{team_id}/roster` and `transactions` calls to reconcile assignments. Validate season-specific club and level membership. In 2019 the local sport ID 11 data contains 46 team IDs including Mexican League clubs. Selecting by sport alone would contaminate an affiliated comparison. Audit Rookie, complex and Dominican Summer League coverage separately before describing the entire farm.
+
+### Second priority — explain why performance changed and price the alternatives
+
+| Research need | Where to look | What to add |
+|---|---|---|
+| Prospect pitch quality and contact | [Baseball Savant Minors Search](https://baseballsavant.mlb.com/statcast-search-minors) | Start with Triple-A from 2023. Earlier coverage includes the 2022 Pacific Coast League and Charlotte home games, plus Florida State League from 2021. Audit park, date and field completeness. Missing tracking is not poor performance. |
+| Development and acquisition cost | [MLB Draft Tracker](https://www.mlb.com/draft/tracker), club signing announcements, dated prospect lists and MiLB game records | Reuse draft_picks and verified bonus records. Link signing, original organization, age relative to league, level changes, international signings, departures and players who never reach MLB. Estimate minor-league park effects from home and road games. [Savant MLB park factors](https://baseballsavant.mlb.com/leaderboard/statcast-park-factors) apply to the MLB analysis only. |
+| Replacement depth and opportunity | [RosterResource depth charts](https://www.fangraphs.com/roster-resource/depth-charts/padres), [FanGraphs projections](https://www.fangraphs.com/projections) and official lineups | Save each projection system and date separately. Compare projected and realized playing time, roles and defensive positions. Record missing forecasts and retain the no-move alternative. |
+| Financial and transaction feasibility | [RosterResource payroll](https://www.fangraphs.com/roster-resource/payroll/padres), existing Trade Lab contract feeds and dated club announcements | Verify obligations, service, options and restrictions per player. Keep estimated and confirmed terms distinct. Escalate unresolved guarantees or veto rights to reporting before recommending a package. |
+
+**First joint study.** When a Padres pitcher goes on the injured list, was the best replacement already in the system? Reconstruct the eligible pool the morning of each move. Compare internal arms, waiver alternatives and the actual selection using only prior performance, rest, assignment and roster evidence. Score future opportunities separately from effectiveness. Keep cases with unknown eligibility in the coverage report. This exercises all four priority feeds in one decision.
+
 ## What to collect, in order
 
 | Priority and owner | Data product and cadence | Acceptance test |
 |---|---|---|
 | First, engine | For every load record source version, retrieval time, coverage through date, row counts, missing fields, checks and corrections. Preserve prior versions. | Reproduce an old report after a correction. Missing, stale, failed or unrun required checks block only dependent work. |
 | First, engine | Derive one row per completed plate appearance from league events. Store game, at-bat, batter, pitcher, sides, final result, official denominator and the known-at date. Build daily hitter totals. | Check unique endings, automatic calls, incomplete appearances, walks, hit batters, sacrifices and missing estimates. Reconcile PA, wOBA and xwOBA to season totals within documented rounding. Block an unsupported estimate. |
-| First, engine | Verify the in-progress league append against finalized games daily in season. Revisit corrections and make repeated loads safe. Preserve the tracked player feeds during migration. | Require C8 against official totals through the same date and game coverage by team. C9 must pass on matching populations before retiring tracked feeds. A missing game cannot be offset by a duplicate. |
+| First, engine | Verify the schema v26 nightly league append against finalized games daily in season. Revisit corrections and make repeated loads safe. Preserve the tracked player feeds during migration. | Require C8 against official totals through the same date and game coverage by team. C9 must pass on matching populations before retiring tracked feeds. A missing game cannot be offset by a duplicate. |
 | Start saving now, Trade Lab and engine | Extend the league transaction series from 2026 using existing feeds. Archive daily complete 40-man, active roster, injured list, option assignments and moves for every club. Keep both effective time and first observed time. | Missing clubs stay missing. Resolve a player to one rights holder or an explicit unsigned, disputed or unknown state. Replay a midseason trade and an option without assigning two owners. |
 | Before bullpen replay, engine | For every reliever and game, freeze pregame availability as confirmed available, confirmed unavailable or unknown with the dated source, observation time and prior workload. Record warm-ups only when observed. | Grade availability only against independently verified statuses. Publish the verified fraction by club and role. Vary the unknowns and withhold a preferred move if it depends on guessing them. |
 | Before trade recommendations, Trade Lab | Version player contracts, guaranteed cash by year, tax obligations, retained salary, bonuses, options, buyouts, service, arbitration, control and consent restrictions. Snapshot projections, playing time, depth and prospect evaluations when released. | Verify material terms against dated sources for each named player. Mark estimates and unknowns explicitly. Compare both sides with the commitments and alternatives each had that day. |
-| When a study needs it | Add affiliate assignments, level, age, park and league context for development. For tactics add pregame availability, prior workload, defensive alignment and park conditions where observable. | Demonstrate sufficient comparable cases and missingness by club and season. Do not infer private medical findings, bullpen readiness or coaching intent. |
+| Before development comparisons | Verify affiliate assignments, level, age, park and league context for development. For tactics add pregame availability, prior workload, defensive alignment and park conditions where observable. | Demonstrate sufficient comparable cases and missingness by club and season. Do not infer private medical findings, bullpen readiness or coaching intent. |
 
 Reuse dated information from Savage Trade Lab through a narrow read-only export. Keep private material out of the public site and current data out of its sealed historical lab. Store source, allowed use and credit with each extract. A present-day download of a past season supports retrospective exploration. Only an archived vintage can establish what was available then.
 
@@ -149,6 +211,22 @@ A local Trade Lab snapshot contained 1,632 2026 40-man rows for 1,491 players. O
 ## How one finding becomes a Padres story
 
 Suppose the rebound forecast works for the league but repeatedly misses on one hitter profile. The offense researcher checks whether the misses persist after accounting for speed, handedness and park. The development researcher asks whether the Padres have changed those traits in comparable acquisitions, including players who lost playing time. The roster researcher compares an internal option with outside candidates at realistic costs. The editor can pursue “Who keeps fooling the rebound forecasts?” even if no transaction makes sense. A result that vanishes in another season goes back into the dossier with the failed explanation.
+
+## Engineering handoffs after replay
+
+Deliver each row as a separate reviewed change. The owner is a responsibility, not a requirement for another paid model. Never let two agents independently migrate the same database.
+
+| Order and owner | Inputs and handoff | Acceptance test before proceeding |
+|---|---|---|
+| 1. Study engine | Implement the linked offline replay against supplied outcomes. | All fixture scenarios pass. Reordering equally weighted draws across all options changes no verdict. |
+| 2. Storage | Add a dated evidence manifest, immutable decision revisions and dependencies using the current schema migration pattern. Link existing study IDs. Use the engine's single writer. | Race two identical submissions, restart after interruption, replay after a late correction, reject a mismatched parent and invalidate only dependent decisions. |
+| 3. Baseball data | Produce one as-of Padres bullpen packet. Include all roster alternatives, missingness, data proofs and the original schedule. | Adding future appearances cannot change the packet. A late scratch invalidates live use. Missing historical availability stays unknown. |
+| 4. Modeling | Register the incumbent, outcome definitions, stress scenarios and paired series simulator. Include vacated roles, shared shocks, Monte Carlo error and model uncertainty separately. | Conservation of outs, identical actions give zero gain, calibration beats the frozen benchmark on untouched dates, and more draws stabilize rankings. Otherwise keep the result exploratory. |
+| 5. Research operations | Run a separate worker on bounded packets with read-only evidence. Validate structured proposals, log model and prompt versions, reserve costs and queue writes through the service. | Replay duplicate delivery, bad output, expired leases, loss of connectivity, exhausted budget and hostile text in a source. No duplicate charge or confirmation, no silent skip, no interrupted daily briefing. Quarantine ambiguous paid requests before retrying. |
+| 6. Independent review | Connect the registry, blind assessment, forecast resolutions and comparison of agent configurations. | A rejected hypothesis can be retrieved with its reason. A second scoring attempt cannot read sealed data. No unresolved outcome becomes a win or loss. |
+| 7. Roster strategy | Add a separate multi-season trade policy only after budget, control and alternative uses of resources are verified. | Demonstrate a case where a fair package loses to another use of the same prospect. Unknown consent or ownership prevents endorsement. The series rule never prices a trade. |
+
+**Operational ownership.** Keep research opt-in. A failed worker cannot block the existing newsroom. Track the last complete snapshot, pending and failed work, oldest unresolved decision, forecast drift and reserved versus settled cost. Stop new research dispatch on integrity or budget failure. Resume from the last verified input. Human review controls policy changes, access to new sources and any move into production. Require a documented rollback and restore rehearsal before enabling scheduled writes.
 
 ## First month and editorial handoff
 
