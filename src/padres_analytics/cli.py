@@ -2573,6 +2573,11 @@ def coverage(
     capability: str = typer.Option(
         "", "--can", help="Check one capability gate (e.g. approach-trend) and exit."
     ),
+    checks: bool = typer.Option(
+        False,
+        "--checks",
+        help="Also run the history join proofs (minutes); a failing proof blocks its capability.",
+    ),
 ) -> None:
     """Audit what stats the engine actually holds before it analyzes anything.
 
@@ -2585,7 +2590,17 @@ def coverage(
     from padres_analytics.storage.db import connect
 
     with connect(read_only=True) as conn:
-        reports = audit(conn)
+        results: dict[str, str] | None = None
+        if checks:
+            from padres_analytics.storage.db import attach_trades
+            from padres_analytics.storage.history import create_views, run_checks
+
+            attach_trades(conn)
+            create_views(conn, temporary=True)
+            results = {r.name: r.status for r in run_checks(conn)}
+            for name, status in sorted(results.items()):
+                typer.echo(f"  {name}: {status}")
+        reports = audit(conn, checks=results)
 
     if capability:
         ok, why = can_support(reports, capability)

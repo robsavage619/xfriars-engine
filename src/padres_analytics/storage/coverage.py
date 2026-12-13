@@ -78,6 +78,8 @@ STATCAST_HISTORY = "statcast-history"  # every league pitch, all Statcast column
 BATTING_STANCE = "batting-stance"  # Savant stance and intercept point by hitter-season, 2023 on
 TEAM_SEASON_HISTORY = "team-season-history"  # every club's season record, 1871-2025 (Lahman)
 PLAY_BY_PLAY_HISTORY = "play-by-play-history"  # every plate appearance, 1908-2025 (Retrosheet)
+CROSS_SOURCE_PERSON = "cross-source-person"  # a claim that joins two sources on a person
+NEGRO_LEAGUE_CLUBS = "negro-league-clubs"  # which clubs played a 1920-1948 Negro League season
 
 # What each story lens (detect.angles) must have before its claim can be made.
 LENS_NEEDS: dict[str, tuple[str, ...]] = {
@@ -116,6 +118,8 @@ class DomainSpec:
             full; any season missing from it makes the domain PARTIAL.
         min_teams: Every season must hold at least this many distinct
             team_id values, else the domain is PARTIAL.
+        checks: Join-proof check names (storage.history) that must pass, when the audit
+            is given check results; otherwise they are not consulted.
     """
 
     domain: str
@@ -127,6 +131,7 @@ class DomainSpec:
     supports: tuple[str, ...]
     window: tuple[int, int] | None = None
     min_teams: int = 0
+    checks: tuple[str, ...] = ()
 
 
 # The contract. Order is roughly aggregate → granular.
@@ -306,6 +311,7 @@ CONTRACT: tuple[DomainSpec, ...] = (
         min_players=0,
         supports=(GAME_HISTORY,),
         window=(1871, 2025),
+        checks=("C7", "C14"),
     ),
     DomainSpec(
         "Statcast pitches (league, all columns)",
@@ -327,6 +333,7 @@ CONTRACT: tuple[DomainSpec, ...] = (
         min_players=0,
         supports=(SWING_PATH_CHANGE,),
         window=(2023, 2026),
+        checks=("C12",),
     ),
     DomainSpec(
         # Every hitter Savant lists, 600-714 a season; qualified flags the regulars.
@@ -348,6 +355,7 @@ CONTRACT: tuple[DomainSpec, ...] = (
         min_players=0,
         supports=(TEAM_SEASON_HISTORY,),
         window=(1871, 2025),
+        checks=("C6", "C7"),
     ),
     DomainSpec(
         # Retrosheet has play-by-play for every logged game from 1908; before that only a
@@ -360,6 +368,31 @@ CONTRACT: tuple[DomainSpec, ...] = (
         min_players=0,
         supports=(PLAY_BY_PLAY_HISTORY,),
         window=(1908, 2025),
+        checks=("C11",),
+    ),
+    DomainSpec(
+        # The register stands in for xw_person: counting the crosswalk view reads every
+        # source's ID columns (minutes), so the audit counts the table underneath it.
+        "Person register (cross-source joins)",
+        "people_register",
+        "season-agg",
+        needs_current=False,
+        needs_baseline=False,
+        min_players=0,
+        supports=(CROSS_SOURCE_PERSON,),
+        checks=("C1", "C2", "C3", "C4", "C5"),
+    ),
+    DomainSpec(
+        # Club identity only; the table stays empty until the C13 hand review fills it.
+        "Negro League club crosswalk",
+        "negro_league_club_xw",
+        "season-agg",
+        needs_current=False,
+        needs_baseline=False,
+        min_players=0,
+        supports=(NEGRO_LEAGUE_CLUBS,),
+        window=(1920, 1948),
+        checks=("C13",),
     ),
 )
 
@@ -450,7 +483,11 @@ def _as_of(conn: duckdb.DuckDBPyConnection, table: str, cols: list[str]) -> date
 
 
 def _inspect(
-    conn: duckdb.DuckDBPyConnection, spec: DomainSpec, current: int, expected: date
+    conn: duckdb.DuckDBPyConnection,
+    spec: DomainSpec,
+    current: int,
+    expected: date,
+    checks: dict[str, str] | None = None,
 ) -> CoverageReport:
     cols = _columns(conn, spec.table)
     if not cols:
@@ -519,6 +556,12 @@ def _inspect(
     as_of = _as_of(conn, spec.table, cols)
     if status != "EMPTY" and spec.needs_current and as_of and expected - as_of > STALE_AFTER:
         status, reason = "STALE", f"data through {as_of}, expected {expected}"
+    if status == "OK" and checks is not None and spec.checks:
+        failing = [
+            f"{c} {checks.get(c, 'not_run')}" for c in spec.checks if checks.get(c) != "pass"
+        ]
+        if failing:
+            status, reason = "PARTIAL", "join proofs not passing: " + ", ".join(failing)
     has_baseline = len(seasons) >= 2
     backed: list[str] = []
     blocked: list[str] = []
@@ -570,11 +613,23 @@ def _classify(
     return "OK", "current and adequately populated"
 
 
-def audit(conn: duckdb.DuckDBPyConnection, today: date | None = None) -> list[CoverageReport]:
-    """Inspect every contracted domain against the live database."""
+def audit(
+    conn: duckdb.DuckDBPyConnection,
+    today: date | None = None,
+    checks: dict[str, str] | None = None,
+) -> list[CoverageReport]:
+    """Inspect every contracted domain against the live database.
+
+    Args:
+        conn: Connection to padres.db.
+        today: Override for the staleness clock.
+        checks: Join-proof results by check name (``pass``, ``fail`` or ``not_run``). Given,
+            a domain whose required check is not ``pass`` is PARTIAL and backs nothing; left
+            ``None``, the checks are not consulted and callers behave as before.
+    """
     current = _current_season(conn)
     expected = expected_through(conn, current, today or date.today())
-    return [_inspect(conn, spec, current, expected) for spec in CONTRACT]
+    return [_inspect(conn, spec, current, expected, checks) for spec in CONTRACT]
 
 
 def require_fresh(conn: duckdb.DuckDBPyConnection, season: int, today: date) -> None:

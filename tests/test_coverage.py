@@ -290,3 +290,25 @@ def test_window_flags_seasons_outside_the_record() -> None:
     status, reason = _classify(spec, 2026, rows=5, seasons=(*range(1920, 1949), 1949), n_players=5)
     assert status == "PARTIAL"
     assert "1949" in reason
+
+
+def test_a_failing_join_proof_blocks_the_capability_it_backs(
+    padres_db: duckdb.DuckDBPyConnection,
+) -> None:
+    padres_db.execute("INSERT INTO people_register (person_key, register_commit) VALUES ('p', 'c')")
+    plain = audit(padres_db)
+    assert can_support(plain, "cross-source-person")[0]
+    proofs = {name: "pass" for name in ("C1", "C2", "C3", "C4", "C5")}
+    assert can_support(audit(padres_db, checks=proofs), "cross-source-person")[0]
+    proofs["C2"] = "fail"
+    ok, why = can_support(audit(padres_db, checks=proofs), "cross-source-person")
+    assert not ok and "C2 fail" in why
+    ok, why = can_support(audit(padres_db, checks={}), "cross-source-person")
+    assert not ok and "not_run" in why
+
+
+def test_the_club_crosswalk_backs_nothing_until_it_is_reviewed(
+    padres_db: duckdb.DuckDBPyConnection,
+) -> None:
+    ok, why = can_support(audit(padres_db), "negro-league-clubs")
+    assert not ok and "no rows" in why
