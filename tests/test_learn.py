@@ -191,7 +191,7 @@ def _seed_board_verdicts(conn, kind: str, queued: int, dismissed: int) -> None:
     for i in range(queued + dismissed):
         conn.execute(
             "INSERT INTO board_cards (card_id, kind, angle_key, image_path, status, created_at) "
-            "VALUES (?, ?, ?, 'x.png', ?, CURRENT_TIMESTAMP)",
+            "VALUES (?, ?, ?, 'x.png', ?, CURRENT_DATE)",
             [f"{kind}-{i}", kind, f"angle_{kind}", "queued" if i < queued else "dismissed"],
         )
 
@@ -204,7 +204,7 @@ def test_board_verdicts_become_priors_and_persist(padres_db) -> None:
     _seed_board_verdicts(padres_db, "kept_kind", queued=10, dismissed=1)
     _seed_board_verdicts(padres_db, "killed_kind", queued=1, dismissed=10)
 
-    result = learn(padres_db, _TODAY)
+    result = learn(padres_db)
     assert result.observations == 22
 
     kept = result.feature_stats["card_kind:kept_kind"].multiplier
@@ -220,8 +220,8 @@ def test_learning_run_is_idempotent(padres_db) -> None:
     from padres_analytics.learn.run import learn
 
     _seed_board_verdicts(padres_db, "k", queued=8, dismissed=4)
-    first = learn(padres_db, _TODAY)
-    second = learn(padres_db, _TODAY)
+    first = learn(padres_db)
+    second = learn(padres_db)
     assert {k: v.multiplier for k, v in first.feature_stats.items()} == {
         k: v.multiplier for k, v in second.feature_stats.items()
     }
@@ -257,7 +257,7 @@ def test_referee_blocks_are_learned_with_their_reason(padres_db) -> None:
             "VALUES (?, 'draft', ?, 'h', 'statistician', 'PASS', NULL, 'cleared')",
             [f"p{i}", f"c{i}"],
         )
-    result = learn(padres_db, _TODAY)
+    result = learn(padres_db)
     assert result.feature_stats["failure_mode:trivial"].multiplier < 1.0
     assert result.feature_stats["referee_lens:statistician"].multiplier > 1.0
 
@@ -278,3 +278,41 @@ def test_interest_bands_span_the_whole_scale() -> None:
         "interest_band:strong",
     }
     assert _rarity_band(None) is None
+
+
+def test_open_push_and_future_answers_cannot_move_reliability(padres_db) -> None:
+    from padres_analytics.learn.run import learn
+    from padres_analytics.predict import scorecard
+
+    scorecard(padres_db)
+    for outcome, count, day in [
+        ("correct", 8, _TODAY),
+        ("incorrect", 2, _TODAY),
+        ("push", 10, _TODAY),
+        ("open", 10, None),
+        ("incorrect", 7, _TODAY + timedelta(days=1)),
+    ]:
+        padres_db.execute(
+            """
+            INSERT INTO predictions
+            (prediction_id,claim,detector,outcome,posted_at,resolves_by,resolved_at)
+            SELECT uuid(),'test','player_luck',?,DATE '2026-01-01',DATE '2026-02-01',?
+            FROM range(?)
+        """,
+            [outcome, day, count],
+        )
+    assert learn(padres_db, _TODAY, dry_run=True).reliability == detector_reliability(
+        {"player_luck": (8, 10)}
+    )
+    assert not feature_stats([_obs("future", True, -1)], _TODAY)
+    assert decay_weight(_TODAY + timedelta(days=1), _TODAY) == 0
+
+
+def test_creation_date_is_not_a_historical_verdict(padres_db) -> None:
+    from padres_analytics.learn.run import learn
+
+    _seed_board_verdicts(padres_db, "later", 10, 0)
+    padres_db.execute("UPDATE board_cards SET created_at = DATE '2020-01-01'")
+    result = learn(padres_db, date.today() - timedelta(days=1), dry_run=True)
+    assert result.observations == 0
+    assert any("mutable" in note for note in result.notes)

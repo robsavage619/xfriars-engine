@@ -193,3 +193,46 @@ Notable targets:
 - `tests/test_verify.py` covers the digit audit and scope guard.
 
 Run with `uv run pytest tests/`.
+
+## Private learning examinations (schema 27)
+
+Run from the engine root. Use the existing single writer. On an offline copy, set PADRES_DB_PATH to a private .db path before initializing. Never import synthetic records into a live registry.
+
+```sh
+uv run pad init
+uv run pad learn schema
+uv run pad learn benchmark
+uv run pad learn intelligence
+uv run pad learn intelligence --through 2026-11-30
+uv run pad study replay openspec/changes/lab-decision-replay/example.json --out /tmp/series.json
+```
+
+The [series contract](../openspec/changes/lab-decision-replay/design.md) compares supplied paired simulations. The synthetic example prefers a role swap because the higher-average alternative exceeds the downside limit. A blocked decision writes an explanation and exits nonzero. Malformed inputs write nothing. No command changes a roster or publishes a claim.
+
+The historical batting examination uses revised season totals and reports attrition. It estimates next-season error among hitters returning for 300 PA. It is exploratory. The [shortlist examination](shortlist-replay.sql) asks a separate question about selection. Neither can qualify a new model for promotion.
+
+### How to run a prospective comparison
+
+Use `uv run pad learn record PATH` with one UTF-8 JSON object per file. The command prints the record digest. Save the original files in private storage. Run `pad learn schema` for the exact four accepted event shapes. IDs, dates, version strings and hashes below are supplied by the producer. Use anonymous case IDs with a separate private lookup. Keep raw reports, names and future outcomes out of agent packets.
+
+1. **Exam.** Write the research question, cutoff, future outcome window, area, domain, case IDs and independent block assignments. Include SHA-256 hashes of the exact data snapshot and protocol. The protocol must describe the outcome, eligibility, grouping, cost accounting, candidate code, practical gain and replication plan. Include all cases, even ones a model would ordinarily skip. Lock the fallback for an abstention in advance and separately test whether abstaining helps. The registration date must precede the first outcome day in UTC.
+2. **Arms.** Each system supplies a distinct version, total cost in dollars and one number in [0,1] per case. Include simple, incumbent and candidate. Add public for licensed dated projections. Run no_memory and no_agents on the same inputs, with that component disabled. Do not substitute made-up answers or costs for unavailable systems. A memory map binds belief IDs to supported revisions known at cutoff. Cross-domain use appears in transfers. The registry requires a no_memory control when using that map.
+3. **Belief.** Record an exploratory finding with population, mechanism, effect, uncertainty, counterevidence, falsifier, review date, market context and lesson. Use the preceding digest as previous for every revision. To support a belief, first register the planned exams before their windows start, then provide the same exam IDs for independent replication. A disputed, retired or overdue belief cannot qualify as usable memory.
+4. **Resolution.** After the last outcome day, a different reviewer submits the exam ID, exam_digest, source hash, lesson and outcomes with the exact original case keys. Use null when genuinely unavailable. Incomplete exams cannot win. Resolution is final. Check source integrity before closing. Corrections require a new study and a disputed revision of the affected belief. Preserve the original score.
+5. **Review.** A human reviewer can record promote for a domain after at least two nonoverlapping windows with distinct snapshot and outcome hashes, consistent versions, controls and protocol, and clear improvement in each. Record rollback with the same exams and previous review digest. A later regression or invalidated memory switches the private register back to the incumbent. This is a recommendation register. It never deploys code or changes predictive weights.
+
+### Define the target before opening outcomes
+
+| Area | Example independent question | Score |
+|---|---|---|
+| knowledge | Can a rule identify an unfamiliar future skill change? | Brier loss against a prespecified event |
+| forecast | Does a new estimate predict a hitter's future rate? | Mean absolute error on a fixed 0 to 1 scale |
+| decision | Does the chosen shortlist deliver more successes at the same capacity? | Set each method's answer to its locked selection vector and use binary outcomes. Interpret misses and false positives together. |
+| research | Can investigators identify claims that replicate independently? | Brier loss against a blind replication verdict |
+| calibration | Do stated probabilities track outcomes? | Brier loss and observed frequency by probability bin |
+
+Use paired losses on exactly the same observations. Each block contributes its mean loss with equal weight. Positive gain means the candidate reduced loss. The interval is a conservative two-sided Hoeffding bound for independent block differences in [-1,1], with a 5% family error budget divided across the controls in that exam. The lower endpoint must clear the registered minimum against every control. An upper endpoint below zero signals regression. Wide intervals are inconclusive. Ten-bin calibration and changes in loss and cost are descriptive. Inspect cohort shifts and important subgroups before approving. Avoid treating repeated dates or players as independent blocks. This bound does not correct for repeated searches across exams.
+
+The daily job adds a weekly challenge, contrary evidence, recent lessons and alerts to the private hypothesis packet. A researcher must perform the challenge. The first current-day briefing each month writes the prior month's cumulative intelligence report under inbox. Changes, market annotations, overdue reviews, calibration drift and reversals are visible without collapsing them into one score. A coverage count of zero means no completed comparison in that area.
+
+**Trust boundary.** Local dates and hashes constrain the normal write path. They cannot prove a producer was blind, authenticate a reviewer, ensure independent blocks or prevent a database administrator from changing history. Check the artifacts, declared costs, opportunity sets, research budget and credentials externally before any production use. A better forecast alone does not establish a causal baseball mechanism or trade surplus.

@@ -236,6 +236,8 @@ def build_context_pack(conn: duckdb.DuckDBPyConnection, as_of: date) -> dict:
     Returns:
         A JSON-serializable dict. Every section degrades to empty on missing data.
     """
+    from padres_analytics.learn.lab import daily_packet
+
     discovered = []
     try:
         discovered = [m.id for m in discover_metrics(conn)]
@@ -244,6 +246,7 @@ def build_context_pack(conn: duckdb.DuckDBPyConnection, as_of: date) -> dict:
 
     return {
         "as_of": str(as_of),
+        "research": daily_packet(conn, as_of),
         "standings": _standings(conn),
         "metric_catalog": _catalog(conn),
         "existing_metric_ids": discovered,

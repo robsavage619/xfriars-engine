@@ -2,7 +2,7 @@
 
 ## Scope
 
-The first unit of work is a private, offline comparison. The proposed command is `pad study replay INPUT --out OUTPUT`. Use the existing study_app in cli.py. Preserve every existing invocation. Use the repo's typed validation and CLI patterns. Do not deploy or change default jobs. Each input represents one series, one cutoff and one complete set of alternatives. No LLM call, randomness, wall clock, network or database query during evaluation.
+The first unit of work is a private, offline comparison. The command is `pad study replay INPUT --out OUTPUT`. Use the existing study_app in cli.py. Preserve every existing invocation. Use the repo's typed validation and CLI patterns. Do not deploy or change default jobs. Each input represents one series, one cutoff and one complete set of alternatives. No LLM call, randomness, wall clock, network or database query during evaluation.
 
 ## Input version 1
 

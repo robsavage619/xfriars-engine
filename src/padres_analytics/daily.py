@@ -14,7 +14,7 @@ import logging
 import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -88,6 +88,12 @@ def _run_hypothesis_cycle(conn: duckdb.DuckDBPyConnection, today: date) -> list[
         from padres_analytics.detect.hypothesis.context import build_context_pack
 
         pack = build_context_pack(conn, today)
+        research = pack.get("research", {})
+        if research.get("status"):
+            notes.append(research["status"])
+        notes.extend(research.get("alerts", []))
+        if research.get("challenge"):
+            notes.append(f"Challenge this week: {research['challenge']['id']}")
         out = Path("inbox") / f"hypothesis_context_{today.isoformat()}.json"
         out.parent.mkdir(parents=True, exist_ok=True)
         out.write_text(json.dumps(pack, indent=2, default=str), encoding="utf-8")
@@ -235,6 +241,22 @@ def run_briefing(
     except Exception as exc:  # a learning failure must never block the briefing
         logger.warning("daily: learning pass failed: %s", exc)
         notes.append(f"Learning pass failed (ranking unchanged): {exc}")
+
+    try:
+        from padres_analytics.learn.lab import monthly
+
+        end = today.replace(day=1) - timedelta(days=1)
+        path = Path("inbox") / f"intelligence_{end:%Y-%m}.json"
+        if today == date.today() and not path.exists():
+            summary = monthly(conn, end)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            temporary = path.with_suffix(".tmp")
+            temporary.write_text(json.dumps(summary, indent=2, sort_keys=True), encoding="utf-8")
+            temporary.replace(path)
+            notes.append(f"Research month closed through {end}: {path}")
+    except Exception as exc:
+        logger.warning("daily: intelligence report failed: %s", exc)
+        notes.append(f"Intelligence report failed: {exc}")
 
     notes.extend(_run_hypothesis_cycle(conn, today))
     notes.extend(_queue_leads(conn, season, today))

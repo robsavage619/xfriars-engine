@@ -10,6 +10,10 @@ Build a private baseball operations group inside padres-analytics. Its standing 
 
 **Public benchmarks.** The [Mets' applied AI posting](https://blogs.fangraphs.com/instagraphs/job-posting-new-york-mets-applied-ai-engineer/) describes multi-step research agents, controlled data access, audit trails and approvals. The [Dodgers' research roles](https://blogs.fangraphs.com/instagraphs/job-posting-los-angeles-dodgers-multiple-openings/) connect maintained models to coaching and executive decisions. The [Tigers' analyst roles](https://blogs.fangraphs.com/instagraphs/job-posting-detroit-tigers-baseball-operations-analyst-roles/) connect projections to acquisitions, roster construction and tactics. These are public responsibilities. Internal architectures and performance remain unknown.
 
+## Implementation status
+
+The [private measurement guide](evaluation.md#private-learning-examinations-schema-27) covers the working benchmark, dated ledger, belief revisions, agent and memory controls, weekly challenge, monthly report, promotion review and rollback. The paired series evaluator accepts supplied outcomes. The simulator, agent execution and external forecast feeds remain separate work. An empty prospective record is a valid starting point.
+
 ## Build instructions and decision authority
 
 **Start with [the private replay proposal](../openspec/changes/lab-decision-replay/proposal.md), [data contract and decision rule](../openspec/changes/lab-decision-replay/design.md), [test scenarios](../openspec/changes/lab-decision-replay/specs/decision-replay/spec.md) and [ordered tasks](../openspec/changes/lab-decision-replay/tasks.md).** These define the first deliverable. Everything after it is a research roadmap. Each later change needs an equally specific contract before an agent builds it. The calendar below expresses priorities. Release depends on evidence.

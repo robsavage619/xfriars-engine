@@ -3014,6 +3014,53 @@ def review_queue() -> None:
 # ── pad learn ──────────────────────────────────────────────────────────────────
 
 
+@learn_app.command("schema")
+def research_schema() -> None:
+    """Print accepted research-event JSON schemas for offline producers."""
+    from padres_analytics.learn.lab import PARSER
+
+    typer.echo(json.dumps(PARSER.json_schema(), indent=2))
+
+
+@learn_app.command("record")
+def record_research(path: Path) -> None:
+    """Register an exam, close it, revise a belief or record a private review."""
+    import duckdb
+
+    from padres_analytics.learn.lab import parse, record
+    from padres_analytics.storage.db import connect
+
+    try:
+        event = parse(path.read_text(encoding="utf-8"))
+        with connect() as conn:
+            typer.echo(record(conn, event))
+    except (ValueError, OSError, duckdb.Error) as exc:
+        raise typer.BadParameter(str(exc)) from exc
+
+
+@learn_app.command("benchmark")
+def learning_benchmark() -> None:
+    """Replay the private historical batting examination without training on it."""
+    from padres_analytics.learn.lab import historical
+    from padres_analytics.storage.db import connect
+
+    with connect(read_only=True) as conn:
+        typer.echo(json.dumps(historical(conn), indent=2, sort_keys=True))
+
+
+@learn_app.command("intelligence")
+def intelligence(through: str | None = typer.Option(None, "--through")) -> None:
+    """Print the cumulative research scorecard known through a UTC date."""
+    from datetime import UTC, datetime
+
+    from padres_analytics.learn.lab import monthly
+    from padres_analytics.storage.db import connect
+
+    cutoff = date.fromisoformat(through) if through else datetime.now(UTC).date()
+    with connect(read_only=True) as conn:
+        typer.echo(json.dumps(monthly(conn, cutoff), indent=2, sort_keys=True))
+
+
 @learn_app.command("run")
 def learn_run(
     as_of: str | None = typer.Option(None, "--date", help="Reference date (YYYY-MM-DD)."),
@@ -3162,6 +3209,20 @@ def metrics_from_board(
 
 
 # ── pad study ──────────────────────────────────────────────────────────────────
+
+
+@study_app.command("replay")
+def study_replay(path: Path, out: Path = typer.Option(..., "--out")) -> None:
+    """Compare paired private series simulations on frozen evidence."""
+    from padres_analytics.study.replay import replay
+
+    try:
+        verdict = replay(path, out)
+    except (ValueError, OSError) as exc:
+        raise typer.BadParameter(str(exc)) from exc
+    typer.echo(verdict)
+    if verdict == "blocked":
+        raise typer.Exit(1)
 
 
 @study_app.command("run")

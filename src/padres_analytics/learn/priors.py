@@ -67,10 +67,12 @@ def decay_weight(observed_at: date, as_of: date, half_life_days: float = _HALF_L
         half_life_days: Days after which evidence counts half.
 
     Returns:
-        A weight in (0, 1]. Future-dated observations count fully.
+        A weight in [0, 1]. Future observations have no weight.
     """
     age = (as_of - observed_at).days
-    if age <= 0:
+    if age < 0:
+        return 0.0
+    if age == 0:
         return 1.0
     return 0.5 ** (age / half_life_days)
 
@@ -104,6 +106,8 @@ def feature_stats(
 
     for obs in observations:
         w = decay_weight(obs.observed_at, as_of)
+        if not w:
+            continue
         global_tot += w
         if obs.positive:
             global_pos += w

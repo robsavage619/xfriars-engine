@@ -15,7 +15,7 @@ from padres_analytics.storage.history_tables import TABLES
 
 logger = logging.getLogger(__name__)
 
-SCHEMA_VERSION = 26
+SCHEMA_VERSION = 27
 
 DDL_STATEMENTS: tuple[str, ...] = (
     """
@@ -529,6 +529,17 @@ DDL_STATEMENTS: tuple[str, ...] = (
         observations INTEGER,
         summary_json JSON,
         created_at   TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS lab_events (
+        kind VARCHAR NOT NULL,
+        item VARCHAR NOT NULL,
+        revision INTEGER NOT NULL,
+        recorded_at TIMESTAMPTZ NOT NULL DEFAULT current_timestamp,
+        digest VARCHAR UNIQUE NOT NULL,
+        payload JSON NOT NULL,
+        PRIMARY KEY (kind, item, revision)
     )
     """,
     # Frozen study dossiers — the decomposition record a deep dive is written

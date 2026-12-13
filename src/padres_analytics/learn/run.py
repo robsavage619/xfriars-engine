@@ -42,23 +42,21 @@ class LearnResult:
         return sorted(moved, key=lambda s: abs(s.multiplier - 1.0), reverse=True)
 
 
-def _graded_by_detector(conn: duckdb.DuckDBPyConnection) -> dict[str, tuple[int, int]]:
-    """Correct/graded counts per detector from the predictions ledger."""
-    try:
-        rows = conn.execute(
-            """
-            SELECT detector,
-                   SUM(CASE WHEN outcome = 'correct' THEN 1 ELSE 0 END),
-                   COUNT(*)
-            FROM predictions
-            WHERE outcome IS NOT NULL AND outcome != 'pending'
-            GROUP BY detector
-            """
-        ).fetchall()
-    except Exception as exc:
-        logger.debug("learn: predictions unavailable (%s)", exc)
+def _graded_by_detector(conn: duckdb.DuckDBPyConnection, as_of: date) -> dict[str, tuple[int, int]]:
+    """Use the same binary denominator as scorecard, as known at the cutoff."""
+    if "resolved_at" not in conn.table("predictions").columns:
         return {}
-    return {str(r[0]): (int(r[1] or 0), int(r[2])) for r in rows}
+    rows = conn.execute(
+        """
+        SELECT detector, count(*) FILTER (WHERE outcome = 'correct'), count(*)
+        FROM predictions
+        WHERE outcome IN ('correct','incorrect') AND detector IS NOT NULL
+          AND resolved_at::DATE <= ? AND posted_at::DATE <= ? AND resolves_by <= ?
+        GROUP BY detector
+        """,
+        [as_of, as_of, as_of],
+    ).fetchall()
+    return {str(d): (int(hits), int(total)) for d, hits, total in rows}
 
 
 def _persist(
@@ -139,12 +137,19 @@ def learn(
         The run result, including what moved and why.
     """
     ref = as_of or date.today()
-    observations = feat.collect(conn)
+    historical = ref < date.today()
+    observations = [
+        obs
+        for obs in feat.collect(conn)
+        if obs.observed_at <= ref and (not historical or obs.source == "referee")
+    ]
     stats = pri.feature_stats(observations, ref)
-    graded = _graded_by_detector(conn)
+    graded = _graded_by_detector(conn, ref)
     reliability = pri.detector_reliability(graded)
 
     notes: list[str] = []
+    if historical:
+        notes.append("Historical run excludes mutable labels without a decision timestamp.")
     if not observations:
         notes.append(
             "No labeled decisions yet — every prior is neutral. Priors start "
@@ -165,9 +170,11 @@ def learn(
 
     run_id = str(uuid.uuid4())[:8]
     persisted = False
-    if not dry_run:
+    if not dry_run and ref == date.today():
         _persist(conn, run_id, ref, stats, reliability, len(observations))
         persisted = True
+    elif not dry_run:
+        notes.append("Off-date replay did not replace live rankings.")
 
     return LearnResult(
         run_id=run_id,
@@ -177,7 +184,7 @@ def learn(
         reliability=reliability,
         persisted=persisted,
         notes=notes,
-        reject_reasons=feat.reject_reason_counts(conn),
+        reject_reasons={} if historical else feat.reject_reason_counts(conn),
     )
 
 
