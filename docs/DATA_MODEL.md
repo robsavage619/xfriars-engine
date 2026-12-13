@@ -1,6 +1,6 @@
 # Data modeling layer: design for approval
 
-Status: approved December 11, 2026. Steps 1-2 are built and pass on the iMac (620e2c2). Steps 5-6 were revised after four referee BLOCKs and a fifth review: team results are withheld in the data, not by a caption label. Schema v25.
+Status: approved December 11, 2026. Steps 1-2 are built and pass on the iMac (620e2c2). Steps 3-5 are built and tested on fixtures on the laptop, not yet run on the real database (no write to `padres.db` has happened since the step 3 reload). Steps 5-6 were revised after four referee BLOCKs and a fifth review: team results are withheld in the data, not by a caption label. Schema v25.
 
 The raw history is loaded and reconciled on the iMac. What's missing is the layer
 that joins it safely: shared keys, typed tables and views that encode the traps,
@@ -510,6 +510,16 @@ a season for 1934-1936. What's left gets measured during the build:
   becomes "a player in event games outside the game-log leagues that the register doesn't carry", shown
   by the `league_tag` of the games each ID appears in. That reason is not
   written yet.
+- Step 5 as built (December 12): the Statcast views, `games`, `team_seasons` with the
+  `error()` withholding, `retrosheet_event_games`, `retrosheet_events_matched`, the
+  extended `retrosheet_events_by_season`, `history_known_disagreements` (25 rows, 2
+  forfeit), `negro_league_club_xw` (empty until the C13 hand review), checks C7, C11,
+  C12, C13, C14, C15 and the D4 test (`tests/test_raw_history_tables.py`). C8 is not a
+  check yet: MLB's `numberOfPitches` is summed inside `statcast_history_load.py` at load
+  time and stored nowhere a view can read, so C8 stays in the loader until a table
+  holds it. `league_tag` on the matched view is the game log's `h_league`; C15 resolves
+  an unmatched game's league through `xw_team_season`. Nothing has run on real data yet:
+  expect C7, C11, C13 and C15 to fail on first run and become review lists.
 - Ordering rule for the allowlists. No C2, C3 or C4 allowlist entry is written
   until the per-claim `xw_unmapped` lookup is wired into `can_support`. Today
   nothing reads `xw_unmapped`, and `coverage.audit` and `can_support` never call
