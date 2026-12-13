@@ -3228,6 +3228,42 @@ def study_replay(path: Path, out: Path = typer.Option(..., "--out")) -> None:
         raise typer.Exit(1)
 
 
+@study_app.command("register")
+def study_register(
+    path: Path,
+    study: list[str] = typer.Option([], "--study", help="Existing study ID to link."),
+) -> None:
+    """Record a replay packet and its verdict as an immutable decision revision."""
+    import duckdb
+
+    from padres_analytics.storage.db import connect
+    from padres_analytics.study.registry import register
+
+    try:
+        with connect() as conn:
+            digest, disposition = register(conn, path.read_text(encoding="utf-8"), study)
+    except (ValueError, OSError, duckdb.Error) as exc:
+        typer.echo(f"Rejected: {exc}", err=True)
+        raise typer.Exit(2) from exc
+    typer.echo(f"{disposition} {digest}")
+    if disposition == "blocked":
+        raise typer.Exit(1)
+
+
+@study_app.command("decisions")
+def study_decisions(case: str | None = typer.Option(None, "--case")) -> None:
+    """List decision revisions and whether each is still current."""
+    from padres_analytics.storage.db import connect
+    from padres_analytics.study.registry import decisions
+
+    with connect(read_only=True) as conn:
+        for d in decisions(conn, case):
+            typer.echo(
+                f"{d['case_id']} r{d['revision']} {d['disposition']} {d['selected']} "
+                f"current={d['current']} {','.join(d['reasons'])}"
+            )
+
+
 @study_app.command("run")
 def study_run(
     subject: str = typer.Argument(..., help="Player MLBAM id, or a candidate id to study."),

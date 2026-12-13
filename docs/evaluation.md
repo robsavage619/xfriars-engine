@@ -194,7 +194,7 @@ Notable targets:
 
 Run with `uv run pytest tests/`.
 
-## Private learning examinations (schema 27)
+## Private learning examinations (schema 28)
 
 Run from the engine root. Use the existing single writer. On an offline copy, set PADRES_DB_PATH to a private .db path before initializing. Never import synthetic records into a live registry.
 
@@ -205,9 +205,11 @@ uv run pad learn benchmark
 uv run pad learn intelligence
 uv run pad learn intelligence --through 2026-11-30
 uv run pad study replay openspec/changes/lab-decision-replay/example.json --out /tmp/series.json
+uv run pad study register packet.json --study STUDY_ID
+uv run pad study decisions --case synthetic-series
 ```
 
-The [series contract](../openspec/changes/lab-decision-replay/design.md) compares supplied paired simulations. The synthetic example prefers a role swap because the higher-average alternative exceeds the downside limit. A blocked decision writes an explanation and exits nonzero. Malformed inputs write nothing. No command changes a roster or publishes a claim.
+The [series contract](../openspec/changes/lab-decision-replay/design.md) compares supplied paired simulations. The synthetic example prefers a role swap because the higher-average alternative exceeds the downside limit. A blocked decision writes an explanation and exits nonzero. Malformed inputs write nothing. `pad study register` stores a packet and its verdict as an immutable revision (exit 0 recorded, 1 recorded as blocked, 2 rejected, nothing written). `pad study decisions` shows whether each revision is still current. No command changes a roster or publishes a claim.
 
 The historical batting examination uses revised season totals and reports attrition. It estimates next-season error among hitters returning for 300 PA. It is exploratory. The [shortlist examination](shortlist-replay.sql) asks a separate question about selection. Neither can qualify a new model for promotion.
 

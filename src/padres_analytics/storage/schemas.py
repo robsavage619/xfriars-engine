@@ -15,7 +15,7 @@ from padres_analytics.storage.history_tables import TABLES
 
 logger = logging.getLogger(__name__)
 
-SCHEMA_VERSION = 27
+SCHEMA_VERSION = 28
 
 DDL_STATEMENTS: tuple[str, ...] = (
     """
@@ -557,6 +557,29 @@ DDL_STATEMENTS: tuple[str, ...] = (
         dossier_json JSON NOT NULL,
         status       VARCHAR DEFAULT 'new',
         created_at   TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    )
+    """,
+    # Dated evidence manifest for private decision records. Append-only: the
+    # same evidence_id with a new sha256 is a correction, never an overwrite.
+    """
+    CREATE TABLE IF NOT EXISTS evidence_manifest (
+        evidence_id      VARCHAR NOT NULL,
+        sha256           VARCHAR NOT NULL,
+        known_at         VARCHAR NOT NULL,
+        through          VARCHAR NOT NULL,
+        valid_until      VARCHAR NOT NULL,
+        status           VARCHAR NOT NULL,
+        first_registered TIMESTAMPTZ NOT NULL DEFAULT current_timestamp,
+        PRIMARY KEY (evidence_id, sha256)
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS decision_dependencies (
+        case_id     VARCHAR NOT NULL,
+        revision    INTEGER NOT NULL,
+        evidence_id VARCHAR NOT NULL,
+        sha256      VARCHAR NOT NULL,
+        PRIMARY KEY (case_id, revision, evidence_id)
     )
     """,
     # Referee verdicts — the agentic reasoning gate. One row per lens per review.

@@ -234,7 +234,7 @@ def history(conn: duckdb.DuckDBPyConnection, through: date) -> list[Event]:
     rows = conn.execute(
         """
         SELECT payload, digest FROM lab_events
-        WHERE (recorded_at AT TIME ZONE 'UTC')::DATE <= ?
+        WHERE kind <> 'decision' AND (recorded_at AT TIME ZONE 'UTC')::DATE <= ?
         ORDER BY recorded_at, kind, item, revision
     """,
         [through],
@@ -500,7 +500,7 @@ def daily_packet(conn: duckdb.DuckDBPyConnection, through: date) -> dict[str, An
         "SELECT 1 FROM duckdb_tables() WHERE table_name='lab_events' "
         "AND database_name=current_database()"
     ).fetchone():
-        return {"status": "Lab unavailable: initialize schema v27"}
+        return {"status": "Lab unavailable: initialize schema v28"}
     card = report(conn, through)
     packet = {key: card[key] for key in ("beliefs", "challenge", "alerts")}
     packet["lessons"] = [
