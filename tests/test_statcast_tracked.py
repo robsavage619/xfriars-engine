@@ -264,3 +264,26 @@ def test_an_ingest_before_cutover_writes_rows_and_membership(
     monkeypatch.setattr("pybaseball.statcast_pitcher", lambda *a: pd.DataFrame())
     assert statcast_events.ingest_pitches(conn, 2025, 111) == 0
     assert conn.execute("SELECT count(*) FROM statcast_tracked_players").fetchone() == (0,)
+
+
+def test_a_day_that_fails_to_parse_is_retried(monkeypatch: pytest.MonkeyPatch) -> None:
+    from padres_analytics.ingest import league_append
+
+    calls: list[int] = []
+
+    def flaky(**kw: object) -> pd.DataFrame:
+        calls.append(1)
+        if len(calls) < 3:
+            raise pd.errors.ParserError("Error tokenizing data")
+        return day_frame("2026-04-01")
+
+    monkeypatch.setattr("pybaseball.statcast", flaky)
+    monkeypatch.setattr(league_append.time, "sleep", lambda s: None)
+    assert len(league_append._fetch_day(date(2026, 4, 1))) == 2
+    calls.clear()
+    monkeypatch.setattr(
+        "pybaseball.statcast", lambda **kw: calls.append(1) or (_ for _ in ()).throw(OSError("x"))
+    )
+    with pytest.raises(OSError):
+        league_append._fetch_day(date(2026, 4, 1))
+    assert len(calls) == 3

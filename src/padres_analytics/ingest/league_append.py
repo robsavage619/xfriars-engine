@@ -10,6 +10,7 @@ twice, or every night, leaves the same rows. Docs: docs/DATA_MODEL.md, Migration
 from __future__ import annotations
 
 import logging
+import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import date, timedelta
@@ -43,10 +44,20 @@ class AppendResult:
         return sum(self.days.values())
 
 
-def _fetch_day(day: date) -> Any:
+def _fetch_day(day: date, *, waits: tuple[float, ...] = (5.0, 30.0)) -> Any:
+    """One day from Savant, retried: a busy Savant answers with a page pandas can't parse."""
     import pybaseball
 
-    return pybaseball.statcast(start_dt=day.isoformat(), end_dt=day.isoformat(), verbose=False)
+    for wait in (*waits, None):
+        try:
+            return pybaseball.statcast(
+                start_dt=day.isoformat(), end_dt=day.isoformat(), verbose=False
+            )
+        except Exception as exc:
+            if wait is None:
+                raise
+            logger.warning("league append: %s attempt failed (%s); retrying in %ss", day, exc, wait)
+            time.sleep(wait)
 
 
 def default_start(conn: duckdb.DuckDBPyConnection) -> date | None:
