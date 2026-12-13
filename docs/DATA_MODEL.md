@@ -146,8 +146,8 @@ views are public, and the DDL holds no data.
 | `bat_tracking_coverage` | `statcast_bat_tracking` | Per season: first and last tracked date, swings and a `full_season` flag. 2023 is `false` because Savant started tracking mid-season. A change claim needs a `full_season` baseline, so the earliest baseline is 2024. |
 | `games` | `retrosheet_game_logs` + `xw_team_season` | `game_type` from `source_file` (a four-digit file is regular season; the others are postseason and All-Star), `home_franch`, `visitor_franch`, the winner from scores, and the forfeit winner from `forfeit_info`. |
 | `team_seasons` | `lahman_teams` + `games` + `history_known_disagreements` + `negro_league_teams` | One row per team-season on either list, keyed `(season, team_key)` (D2). Two league flags: `in_retrosheet_major_logs` (`lgID IN ('NA','NL','AL','AA','UA','PL','FL')`) matches the leagues Retrosheet's major-league game logs cover and exists only for the game-log comparison (C7). `mlb_official_major` follows MLB's 2020 definition: NL, AL, AA, UA, PL and FL, plus the Negro Leagues of 1920-1948 (`NNL`, `ECL`, `ANL`, `EWL`, `NSL`, `NN2`, `NAL`), and not the 1871-1875 National Association, which MLB doesn't recognize. Other Lahman leagues (`INT`, `IND` and so on) have both flags false. Then Lahman `W, L` (which leave forfeits out), game-log `gl_w, gl_l`, and `disagreement` (NULL, `forfeit` or `unexplained`). For 1920-1948 the Negro League rows follow both lists: a club MLB lists that Lahman lacks gets an identity-only row (`source = 'mlb_api'`), and a Lahman club MLB doesn't list keeps its row with `mlb_listed = false`, so club counts can follow MLB's 384 and nothing is dropped. A record claim for a flagged season names its source. |
-| `retrosheet_events_matched` | new view | The event games that match a regular-season game-log row, with `league_tag`. Event claims read this view, never raw `retrosheet_events`. `events_load.py` reads every `.EV*` and `.ED*` file (the `.ED*` ones are deduced games), and the Chadwick season folders hold postseason and All-Star files (`.EVE`, such as `1935WS.EVE`, `1990ALCS.EVE`, `2010ALD1.EVE`, `2010AS.EVE`), so those games are in the table. Federal League games of 1914-1915 (`.EVF` files such as `1914BUF.EVF`) are in it too, and they match game-log rows, so a matched-view claim across 1914-1915 says "game-log leagues", never "AL/NL". They match a postseason or All-Star game-log row, not a regular-season one, and the view leaves them out. |
-| `retrosheet_events_by_season` | existing view, extended | `retrosheet_events` holds games outside the game-log leagues. Measured on the iMac (December 12) against every game-log row, postseason and All-Star included, so a regular-season-only match, which step 5 recounts, leaves more games unmatched: 2,170 event games from in the 1920s to 1940s have no game-log row (94 in the 1920s, 1,083 in the 1930s, 993 in the 1940s), and their home codes are Negro League clubs (`KCM`, `PH5`, `CAG`, `BLG`, `NW2`, `HOM`, `BIR`); the 1900s, 1910s, 1950s and 1960s add 9, 10, 8 and 1, which are unexplained: they could be AL/NL or Federal League games that fail the key match (a suspended game, say), so they are not called other-league games until a cause is shown. The view counts `games_with_events` only for event games that match a regular-season game-log row (same season, date, home team and game number, counted as distinct event games, so a doubleheader with events for one game counts once; against `retrosheet_game_logs` rows whose `source_file` is four digits, the rows `games` counts, so a postseason or All-Star event game can't offset a missing regular-season game), adds `other_games_with_events` for every other event game (postseason, All-Star and unmatched, each reported separately), and computes `pbp_share = games_with_events / games` and `complete = games_with_events = games` from the matched count, so Negro League games can't hide missing AL/NL games. Each event game also gets a `league_tag`: its home code joins `xw_team_season` (and, for 1920-1948, the C13 club crosswalk) to a `team_seasons` row, and the tag is that row's league, `negro_league` for the seven Negro Leagues, or `unknown` when the code resolves to no club. |
+| `retrosheet_events_matched` | new view | The event games that match a regular-season game-log row, with `league_tag`. Event claims read this view, never raw `retrosheet_events`. `events_load.py` reads every `.EV*` and `.ED*` file (the `.ED*` ones are deduced games), and the Chadwick season folders hold postseason and All-Star files (`.EVE`, such as `1935WS.EVE`, `1990ALCS.EVE`, `2010ALD1.EVE`, `2010AS.EVE`), so those games are in the table. They match a postseason or All-Star game-log row, not a regular-season one, and the view leaves them out. The Federal League's 1914-1915 games (`.EVF` files such as `1914BUF.EVF`) are also in the table; they match four-digit game-log rows and count as regular season, so a matched-view claim across 1914-1915 says "game-log leagues", never "AL/NL". |
+| `retrosheet_events_by_season` | existing view, extended | `retrosheet_events` holds games outside the game-log leagues. Measured on the iMac (December 12) against every game-log row, postseason and All-Star included, so a regular-season-only match, which step 5 recounts, leaves more games unmatched: 2,170 event games from in the 1920s to 1940s have no game-log row (94 in the 1920s, 1,083 in the 1930s, 993 in the 1940s), and their home codes are Negro League clubs (`KCM`, `PH5`, `CAG`, `BLG`, `NW2`, `HOM`, `BIR`); the 1900s, 1910s, 1950s and 1960s add 9, 10, 8 and 1, which are unexplained: they could be AL/NL or Federal League games that fail the key match (a suspended game, say), so they are not called other-league games until a cause is shown. The view counts `games_with_events` only for event games that match a regular-season game-log row (same season, date, home team and game number, counted as distinct event games, so a doubleheader with events for one game counts once; against `retrosheet_game_logs` rows whose `source_file` is four digits, the rows `games` counts, so a postseason or All-Star event game can't offset a missing regular-season game), adds `other_games_with_events` for every other event game (`other_games_with_events`, the sum of three columns: `postseason_games_with_events`, `allstar_games_with_events` and `unmatched_games_with_events`), and computes `pbp_share = games_with_events / games` and `complete = games_with_events = games` from the matched count, so Negro League games can't hide missing game-log-league games. Each event game also gets a `league_tag`: its home code joins `xw_team_season` (and, for 1920-1948, the C13 club crosswalk) to a `team_seasons` row, and the tag is that row's league, `negro_league` for the seven Negro Leagues, or `unknown` when the code resolves to no club. |
 
 Phrasing rules follow from the columns, and the scope guard will enforce them:
 
@@ -167,12 +167,12 @@ Phrasing rules follow from the columns, and the scope guard will enforce them:
 - A league-wide team claim whose window touches 1920-1948 can't be read
   through `team_seasons`: the read fails ("touches" means any overlap, so
   1901-2025 touches and 1949-2025 doesn't). The same question with the
-  withheld rows filtered out is a different claim, an AL/NL one, or one
+  withheld rows filtered out is a different claim: one worded "game-log leagues" (which includes the National Association, American Association, Union Association, Players' League and Federal League where the window reaches them), one that filters `lg_id` to AL and NL explicitly, or one
   franchise's. Worded "major league", "MLB", "all-time" or "ever" it
   overstates, because MLB counts the 1920-1948 Negro Leagues as major
   league. The engine can't see wording, so that case is a review item and
   not a code control (the hole below). The design's cost: "most wins by any
-  team since 1906" gets answered as an AL/NL claim or from 1949, not as
+  team since 1906" gets answered as a game-log-leagues claim (the window includes the Federal League), an explicit AL/NL one or one from 1949, not as
   "major league".
 - Earlier versions relied on a caption label and failed review three times:
   it depended on every producer calling one helper, and on a guard that
@@ -227,8 +227,9 @@ Phrasing rules follow from the columns, and the scope guard will enforce them:
     `derived_expr` and `filter_sql`, which is why a subquery fails there.
   - The D4 test, extended. A `src/` module that names a raw history table
     (`lahman_*`, `negro_league_*`, `retrosheet_*` except the two events views,
-    with raw `retrosheet_events` matched by exact name, so a module allowlisted
-    for the views can't read it unnoticed) or a conformed team view
+    with raw `retrosheet_events` matched by exact name, at identifier boundaries, since
+    `retrosheet_events_by_season` starts with `retrosheet_events`, so a module
+    reading the exempt views can't also read the raw table unnoticed) or a conformed team view
     (`team_seasons`, `games`) must be on an allowlist with a
     reason, and an entry that names `negro_league_season_stats` or
     `lahman_pitching` also fails if its SQL literals group by a team column
@@ -246,7 +247,8 @@ Phrasing rules follow from the columns, and the scope guard will enforce them:
     18 `resolve_table(` uses outside its definition (one inside an f-string) and 7
     `_tbl(conn, ...)` calls through the alias in `detect/statcast.py:35`; only 5
     direct calls pass a literal and the rest pass variables (`metric.table`, `table`, `spec.table`). The test matches the
-    `_tbl` alias too, but variable arguments escape; those are covered by the
+    `_tbl` alias too, with single or double quotes around the literal
+    (`detect/statcast.py:265` uses single quotes inside an f-string), but variable arguments escape; those are covered by the
     discovery-tuple test and `validate.py`'s deny list. A table name built from fragments still escapes. A plain-word match would misfire: `team_seasons` is a Python
     function name in `study/travel.py` and `export/travel.py`, and `games` is an
     alias in `detect/park.py` and a word in 35 modules. Today no `src/` module reads
@@ -497,7 +499,7 @@ a season for 1934-1936. What's left gets measured during the build:
   pattern against the view, and if a table is still needed, give it a freshness
   guard that fails visibly when any source changes, `hist` included.
 - Decided (December 12, 2026, Rob, confirmed in this session): play-by-play claims cover only the leagues in
-  the game logs, worded "game-log leagues" or "AL/NL", never "major league"
+  the game logs, worded "game-log leagues" (or "AL/NL" only where the window excludes 1914-1915 and the claim is filtered to those two leagues), never "major league"
   (section 3 keeps that phrase for MLB's official majors, which include the
   Negro Leagues). The 2,170 Negro League event games of 1920-1948 stay in the
   events layer, carry `league_tag = 'negro_league'`, and are excluded from every
