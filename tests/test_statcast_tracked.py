@@ -9,7 +9,7 @@ import pandas as pd
 import pytest
 
 from padres_analytics.ingest.league_append import append_league_pitches, run_append
-from padres_analytics.storage.history import create_views, run_checks
+from padres_analytics.storage.history import c9_revisions, create_views, run_checks
 from padres_analytics.storage.schemas import initialize
 from padres_analytics.storage.tracked import (
     CutoverRefusedError,
@@ -287,3 +287,30 @@ def test_a_day_that_fails_to_parse_is_retried(monkeypatch: pytest.MonkeyPatch) -
     with pytest.raises(OSError):
         league_append._fetch_day(date(2026, 4, 1))
     assert len(calls) == 3
+
+
+def test_c9_ignores_float_noise_and_reports_savant_revisions(
+    conn: duckdb.DuckDBPyConnection,
+) -> None:
+    old_tables(conn)
+    seed_tracked(conn)
+    conn.execute("UPDATE statcast_pitches SET plate_z = 2.0000000000000004")  # CSV round-trip
+    conn.execute("UPDATE statcast_batter_pitches SET pitch_type = 'SL', delta_run_exp = -0.2")
+    result = c9(conn)
+    assert (result.status, result.sample) == ("pass", [])
+    assert {(t, col, s) for t, col, s, _, _ in c9_revisions(conn)} == {
+        ("statcast_batter_pitches", "pitch_type", 2025),
+        ("statcast_batter_pitches", "delta_run_exp", 2025),
+    }
+
+
+def test_c9_stays_strict_on_type_and_on_real_numeric_gaps(
+    conn: duckdb.DuckDBPyConnection,
+) -> None:
+    old_tables(conn)
+    seed_tracked(conn)
+    conn.execute("UPDATE statcast_batter_pitches SET type = 'S' WHERE pitch_number = 1")
+    conn.execute("UPDATE statcast_pitches SET plate_z = 2.001")
+    result = c9(conn)
+    assert result.status == "fail"
+    assert {row[0] for row in result.sample} == {"statcast_batter_pitches", "statcast_pitches"}

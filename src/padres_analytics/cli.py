@@ -1000,12 +1000,15 @@ def statcast_check_cmd() -> None:
     """Run C9 (view vs table) and C10 (game logs) and print the verdicts."""
     configure_logging()
     from padres_analytics.storage.db import attach_trades, connect
-    from padres_analytics.storage.history import create_views, run_checks
+    from padres_analytics.storage.history import c9_revisions, create_views, run_checks
 
     with connect() as conn:
         attach_trades(conn)
         create_views(conn, temporary=True)
         results = run_checks(conn, ("C9", "C10"))
+        revisions = c9_revisions(conn)
+    for table, col, season, n, total in revisions:
+        typer.echo(f"C9 revised (reported, not blocking): {table}.{col} {season}: {n} of {total}")
     bad = 0
     for r in results:
         typer.echo(f"{r.name}: {r.status} ({r.failing} failing) {r.detail}")

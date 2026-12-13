@@ -307,7 +307,7 @@ Phrasing rules follow from the columns, and the scope guard will enforce them:
 | A game's result, current season | `game_schedule` / `game_box` (MLB API) | The only fresh source. It carries `game_pk` for joining to Statcast. |
 | A team's season record | `team_seasons.W/L` (Lahman) | The official totals. Game logs are for derivations such as one-run games and streaks. |
 | A pitch, any team, 2015 on | `statcast_thrown_pitches` | League-wide, all columns, count-checked. |
-| A pitch in this season's games, for the players the engine tracks | The per-player event tables, until the league table has a daily append | They're fresher. `statcast_pitches` holds Padres pitchers; `statcast_batter_pitches` and `statcast_batted_balls` hold every qualified hitter (100+ PA, league-wide) through `LEAGUE_GROUPS` in `ingest/statcast_events.py`. Every row must equal the league table's (check C9). |
+| A pitch in this season's games, for the players the engine tracks | The per-player event tables, until the league table has a daily append | They're fresher. `statcast_pitches` holds Padres pitchers; `statcast_batter_pitches` and `statcast_batted_balls` hold every qualified hitter (100+ PA, league-wide) through `LEAGUE_GROUPS` in `ingest/statcast_events.py`. Every row must match the league table's on the strict columns (check C9). |
 | A player's career counting line where the API has no season | Lahman | The API's windows differ by endpoint. Player season hitting for the Padres reaches back to 1969 (`pad ingest history --start 1969`; step 4 confirms the first season in the data). Transactions and the schedule start in 2010. |
 | A player's season line that `player_season_*` holds | `player_season_stats` (MLB API) | The live spine. Lahman cross-checks it. |
 | Value, "all-time", "first Padre ever" | bWAR | Unchanged. The only source that earns those claims. bWAR's "all-time" includes Negro League seasons in its own coverage, a different population from the game-log-leagues scope of play-by-play and team-result claims, so a claim that mixes the two says which it uses. |
@@ -392,9 +392,37 @@ still says "2010 to present" and merges into this file later.
 
    C9 proves the views before cutover: for every season, the view and the old
    table hold the same row count per key, in both directions, and equal values
-   on the columns detectors read. Counting per key catches a doubled row, which
-   a key-set comparison can't see. Cutover waits on C9 and on the league table's daily append,
-   which doesn't exist yet. Any change to the population, such as widening to
+   on the strict columns. Counting per key catches a doubled row, which a
+   key-set comparison can't see. Cutover waits on C9 and on the league table's
+   daily append.
+
+   Strict and revisable columns (December 13). The first real run failed C9 on
+   386,819 rows with equal row counts. Two causes, both measured on the iMac:
+   DOUBLE columns disagree in the 15th digit after the CSV round trip (plate_z on
+   97,468 batter pitches, none beyond 1e-6), and Savant revised 2024 and 2025
+   values after the per-player tables fetched them in June 2026. On thirteen
+   dates across 2024, 2025 and 2026, every revised row checked matched a fresh
+   Savant fetch and none matched the old table. All eight columns below were
+   checked this way, estimated_woba on 26 rows and swing_length on 12. So C9 now compares DOUBLEs at 6 decimals, and leaves
+   eight `statcast_batter_pitches` columns out of its hash: `pitch_type`, `zone`,
+   `sz_top`, `sz_bot`, `delta_run_exp`, `bat_speed`, `swing_length` and
+   `estimated_woba` (`C9_REVISABLE` in `storage/history.py`). `pad statcast
+   check` reports their differences per column and season. Every other column,
+   `type` included, stays strict, and a column added later is strict by default.
+
+   This makes the cutover a data refresh as well as a migration. Detectors and
+   exports read the current Savant values: delta_run_exp moves on most 2025
+   batter pitches, 289 pitches change pitch class (mostly FC and SL trading
+   places, which moves them between the fastball and breaking buckets), and 22
+   cross the heart/chase zone line, across 79 player-seasons, none by more than
+   13 pitches. Rob accepted this on December 13 ("Yes, re-export after"), on
+   condition that every page reading these columns is re-exported after cutover
+   and passes the page_numbers audit and the data nerd: duran-case, france-case,
+   zone, chase-rate and home, plus the luck and bounce prototypes if they ship. Published `facts_json` stays
+   as it was; a recompute after cutover won't match older candidates.
+
+   Rollback is a rename back plus recreating the indexes the cutover drops. The
+   retired tables stop updating at cutover, so a rollback restores stale rows. Any change to the population, such as widening to
    all batters, changes every split and percentile, so it's Rob's call, made on
    its own and never as part of this migration.
 
@@ -432,7 +460,7 @@ logic against small fixtures, because the laptop holds no data.
 | C6 | `main.standings` 2010-2025 joins `team_seasons` one-to-one through `xw_team_season`, with equal W-L | 480 rows, 0 differences |
 | C7 | Game-log W-L vs Lahman W-L where `in_retrosheet_major_logs` | The difference set equals `history_known_disagreements` exactly; a stale entry fails too |
 | C8 | `statcast_thrown_pitches` regular season vs MLB `numberOfPitches` | Equal for 2016-2026; 2015 within the loader's tolerance |
-| C9 | Each per-player view vs the table it replaces, every season | Equal row count per key in both directions, equal values on the columns detectors read |
+| C9 | Each per-player view vs the table it replaces, every season | Equal row count per key in both directions; equal values on the strict columns, DOUBLEs at 6 decimals; revisable columns reported per season, not blocking |
 | C10 | `hist.game_logs` vs `games`, Padres 1990-2024 | Equal per-season counts and W-L |
 | C11 | `retrosheet_events_by_season` | `games_with_events <= games` every season, counting only event games that match a regular-season (four-digit `source_file`) game-log row, and `complete` matches. Postseason, All-Star and unmatched event games are reported in `other_games_with_events` and never count toward `games_with_events`, so one can't offset a missing regular-season game. |
 | C12 | `bat_tracking_coverage` | 2023 `full_season = false`; 2024 on `true` |
@@ -538,8 +566,9 @@ a season for 1934-1936. What's left gets measured during the build:
   `sources`; `seed_tracked` fills it once from each table's own rows. The views
   `statcast_pitches_tracked`, `statcast_batter_pitches_tracked` and
   `statcast_batted_balls_tracked` repeat each ingest's filter and its March 1 to November 30
-  window; C9 compares each with its table, rows per key both ways plus the values detectors
-  read (`ingested_at` is the one column a view cannot reproduce). Cutover runs only when C9
+  window; C9 compares each with its table, rows per key both ways plus the strict columns
+  (`ingested_at` is the one column a view cannot reproduce; the revisable columns are
+  reported, not compared). Cutover runs only when C9
   and C10 both pass: it renames each table to `<name>_retired`, makes the original name a
   view, and leaves the retired tables for a later hand drop. After cutover the base ingests
   record membership and fetch nothing, since the nightly league append supplies the rows.

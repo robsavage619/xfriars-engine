@@ -356,7 +356,33 @@ _C9_TARGETS: dict[str, tuple[str, tuple[str, ...]]] = {
 }  # fmt: skip
 
 
-def _c9_side(src: str, who: str, cols: tuple[str, ...]) -> str:
+# Columns Savant revises after the fact. C9 leaves them out of its hash and c9_revisions reports
+# them per season instead: fresh Savant matched the view on every differing row sampled
+# (December 13), and Rob accepted the refresh on condition that case, zone and chase are
+# re-exported.
+# Every other column stays strict. A column added to _C9_TARGETS later is strict by default.
+C9_REVISABLE: dict[str, tuple[str, ...]] = {
+    "statcast_batter_pitches": (
+        "pitch_type", "zone", "sz_top", "sz_bot", "delta_run_exp", "bat_speed", "swing_length",
+        "estimated_woba",
+    ),
+}  # fmt: skip
+
+# DOUBLE columns compare at 6 decimals: the per-player and league fetches round-trip the same
+# value through CSV and disagree in the 15th digit (plate_z on 97,468 rows, none beyond 1e-6).
+_C9_DOUBLES = frozenset({
+    "release_speed", "pfx_x", "pfx_z", "plate_x", "plate_z", "sz_top", "sz_bot", "release_pos_x",
+    "release_pos_z", "delta_run_exp", "bat_speed", "swing_length", "estimated_woba", "hc_x", "hc_y",
+    "launch_speed", "launch_angle", "hit_distance_sc",
+})  # fmt: skip
+
+
+def _c9_strict(table: str, cols: tuple[str, ...]) -> list[str]:
+    skip = C9_REVISABLE.get(table, ())
+    return [f"round({c}, 6)" if c in _C9_DOUBLES else c for c in cols if c not in skip]
+
+
+def _c9_side(src: str, who: str, cols: list[str]) -> str:
     hashed = ", ".join(cols)
     return (
         f"SELECT {who} AS id, game_pk, at_bat_number, pitch_number, count(*) AS n, "
@@ -367,8 +393,9 @@ def _c9_side(src: str, who: str, cols: tuple[str, ...]) -> str:
 def _c9_sql() -> str:
     parts = []
     for table, (who, cols) in _C9_TARGETS.items():
-        old = _c9_side(table, who, cols)
-        new = _c9_side(f"{table}_tracked", who, cols)
+        strict = _c9_strict(table, cols)
+        old = _c9_side(table, who, strict)
+        new = _c9_side(f"{table}_tracked", who, strict)
         parts.append(
             f"SELECT '{table}' AS target, coalesce(o.id, v.id) AS player_id, "
             f"coalesce(o.game_pk, v.game_pk) AS game_pk, o.n AS table_rows, v.n AS view_rows, "
@@ -379,6 +406,29 @@ def _c9_sql() -> str:
             f"WHERE o.n IS DISTINCT FROM v.n OR o.h IS DISTINCT FROM v.h"
         )
     return "\nUNION ALL\n".join(parts) + "\nORDER BY 1, 2, 3"
+
+
+def c9_revisions(conn: duckdb.DuckDBPyConnection) -> list[tuple[object, ...]]:
+    """Rows where a revisable column differs between table and view, per column and season.
+
+    Returns:
+        ``(table, column, season, differing_rows, joined_rows)`` for every nonzero count.
+    """
+    out: list[tuple[object, ...]] = []
+    for table, cols in C9_REVISABLE.items():
+        who = _C9_TARGETS[table][0]
+        keys = (who, "game_pk", "at_bat_number", "pitch_number")
+        on = " AND ".join(f"o.{k} = v.{k}" for k in keys)
+        for c in cols:
+            e = f"round({{x}}.{c}, 6)" if c in _C9_DOUBLES else f"{{x}}.{c}"
+            diff = f"{e.format(x='o')} IS DISTINCT FROM {e.format(x='v')}"
+            for season, n, total in conn.execute(
+                f"SELECT o.season, sum(CASE WHEN {diff} THEN 1 ELSE 0 END), count(*) "
+                f"FROM {table} o JOIN {table}_tracked v ON {on} GROUP BY 1 ORDER BY 1"
+            ).fetchall():
+                if n:
+                    out.append((table, c, season, n, total))
+    return out
 
 
 VIEWS: tuple[View, ...] = (
