@@ -1,0 +1,64 @@
+"""D4: modules outside storage/ read conformed views, never raw history tables."""
+
+from __future__ import annotations
+
+import re
+from pathlib import Path
+
+SRC = Path(__file__).resolve().parents[1] / "src" / "padres_analytics"
+
+# Raw tables by prefix. The two events views are the conformed readers of retrosheet_events.
+_RAW = re.compile(r"\b(lahman_\w+|negro_league_\w+|retrosheet_\w+)\b")
+_EXEMPT_VIEWS = {
+    "retrosheet_events_matched",
+    "retrosheet_events_by_season",
+    "retrosheet_event_games",
+}
+_FROM_GAMES = re.compile(r"\b(?:FROM|JOIN)\s+games\b", re.IGNORECASE)
+_TBL_GAMES = re.compile(r"\b(?:resolve_table|_tbl)\(\s*\w+\s*,\s*[\"']games[\"']")
+_TEAM_SEASONS = re.compile(
+    r"[\"']team_seasons[\"']|\b(?:FROM|JOIN)\s+team_seasons\b", re.IGNORECASE
+)
+
+# module path (relative to src/padres_analytics) -> why it may read a raw table.
+ALLOWLIST: dict[str, str] = {
+    "detect/offseason.py": "reads retrosheet_transactions, which has no conformed view",
+}
+
+
+def _offenders() -> dict[str, set[str]]:
+    found: dict[str, set[str]] = {}
+    for path in SRC.rglob("*.py"):
+        rel = path.relative_to(SRC).as_posix()
+        if rel.startswith("storage/"):
+            continue
+        text = path.read_text(encoding="utf-8")
+        hits = {m for m in _RAW.findall(text) if m not in _EXEMPT_VIEWS}
+        if _FROM_GAMES.search(text) or _TBL_GAMES.search(text):
+            hits.add("games")
+        if _TEAM_SEASONS.search(text):
+            hits.add("team_seasons")
+        if hits:
+            found[rel] = hits
+    return found
+
+
+def test_only_allowlisted_modules_name_a_raw_history_table() -> None:
+    unexpected = {m: t for m, t in _offenders().items() if m not in ALLOWLIST}
+    assert not unexpected, f"add a conformed view or an allowlist reason: {unexpected}"
+
+
+def test_every_allowlist_entry_still_names_a_raw_table() -> None:
+    offenders = _offenders()
+    stale = [m for m in ALLOWLIST if m not in offenders]
+    assert not stale, f"stale allowlist entries: {stale}"
+
+
+def test_a_planted_reader_is_caught(tmp_path: Path) -> None:
+    sample = 'conn.execute("SELECT * FROM retrosheet_events")'
+    assert "retrosheet_events" in {m for m in _RAW.findall(sample) if m not in _EXEMPT_VIEWS}
+    views = 'conn.execute("SELECT * FROM retrosheet_events_matched")'
+    assert not {m for m in _RAW.findall(views) if m not in _EXEMPT_VIEWS}
+    assert _FROM_GAMES.search("SELECT 1 FROM games g")
+    assert _TBL_GAMES.search("_tbl(conn, 'games')")
+    assert not _FROM_GAMES.search('{"games": []}')
