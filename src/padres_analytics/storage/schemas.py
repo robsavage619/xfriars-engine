@@ -838,7 +838,71 @@ CREATE TABLE IF NOT EXISTS xw_allowlist (
 )
 """
 
-DDL_STATEMENTS = DDL_STATEMENTS + tuple(t.ddl() for t in TABLES) + (XW_ALLOWLIST,) + HISTORY_VIEWS
+# Team-seasons where Retrosheet's game logs and Lahman's totals disagree by 1-2 games. Lahman's
+# W-L leaves forfeits out (the 1901-07-23 forfeit at CLE explains 1901 CLE and WS1); the other 23
+# have no forfeit behind them and stay "unexplained". Code-owned: rewritten whole on every init.
+HISTORY_KNOWN_DISAGREEMENTS = """
+CREATE TABLE IF NOT EXISTS history_known_disagreements (
+    season INTEGER NOT NULL,
+    team_retro VARCHAR NOT NULL,
+    reason VARCHAR NOT NULL CHECK (reason IN ('forfeit', 'unexplained')),
+    PRIMARY KEY (season, team_retro)
+)
+"""
+
+HISTORY_KNOWN_DISAGREEMENTS_SEED = (
+    "DELETE FROM history_known_disagreements",
+    """
+    INSERT INTO history_known_disagreements VALUES
+        (1872, 'BL1', 'unexplained'),
+        (1872, 'BR1', 'unexplained'),
+        (1872, 'BR2', 'unexplained'),
+        (1872, 'MID', 'unexplained'),
+        (1872, 'NY2', 'unexplained'),
+        (1872, 'WS4', 'unexplained'),
+        (1890, 'BR4', 'unexplained'),
+        (1890, 'SL4', 'unexplained'),
+        (1898, 'BLN', 'unexplained'),
+        (1898, 'CHN', 'unexplained'),
+        (1898, 'NY1', 'unexplained'),
+        (1898, 'PHI', 'unexplained'),
+        (1899, 'BLN', 'unexplained'),
+        (1899, 'BRO', 'unexplained'),
+        (1899, 'CIN', 'unexplained'),
+        (1899, 'LS3', 'unexplained'),
+        (1899, 'NY1', 'unexplained'),
+        (1899, 'PIT', 'unexplained'),
+        (1899, 'SLN', 'unexplained'),
+        (1900, 'BRO', 'unexplained'),
+        (1900, 'SLN', 'unexplained'),
+        (1901, 'CLE', 'forfeit'),
+        (1901, 'WS1', 'forfeit'),
+        (1909, 'CIN', 'unexplained'),
+        (1909, 'PIT', 'unexplained')
+    """,
+)
+
+# C13: the hand-reviewed crosswalk between Lahman's 1920-1948 Negro League club-seasons and
+# MLB's. A row with a NULL lahman_team_id is a club MLB lists and Lahman lacks; a row with a
+# NULL mlb_team_id is a Lahman club MLB doesn't list. Each carries the reviewer's reason.
+NEGRO_LEAGUE_CLUB_XW = """
+CREATE TABLE IF NOT EXISTS negro_league_club_xw (
+    season INTEGER NOT NULL,
+    mlb_team_id INTEGER,
+    lahman_team_id VARCHAR,
+    reason VARCHAR NOT NULL CHECK (length(trim(reason)) > 0),
+    reviewed_at TIMESTAMP DEFAULT now(),
+    CHECK (mlb_team_id IS NOT NULL OR lahman_team_id IS NOT NULL)
+)
+"""
+
+DDL_STATEMENTS = (
+    DDL_STATEMENTS
+    + tuple(t.ddl() for t in TABLES)
+    + (XW_ALLOWLIST, HISTORY_KNOWN_DISAGREEMENTS, NEGRO_LEAGUE_CLUB_XW)
+    + HISTORY_KNOWN_DISAGREEMENTS_SEED
+    + HISTORY_VIEWS
+)
 
 
 # Columns added to tables that already exist in the wild. ``CREATE TABLE IF NOT

@@ -177,6 +177,96 @@ def _ambiguous_sql(present: set[str]) -> str:
     """
 
 
+_NEGRO_LEAGUES = "('NNL', 'ECL', 'ANL', 'EWL', 'NSL', 'NN2', 'NAL')"
+_MAJOR_LOGS = "('NA', 'NL', 'AL', 'AA', 'UA', 'PL', 'FL')"
+# Every column of team_seasons that records a result. Each is withheld for a 1920-1948 Negro
+# League row: the read fails instead of returning a number nobody has checked.
+_RESULT_COLUMNS: tuple[tuple[str, str], ...] = (
+    ("G", "BIGINT"), ("Ghome", "BIGINT"), ("W", "BIGINT"), ("L", "BIGINT"),
+    ("Rank", "BIGINT"), ("DivWin", "VARCHAR"), ("WCWin", "VARCHAR"), ("LgWin", "VARCHAR"),
+    ("WSWin", "VARCHAR"), ("R", "BIGINT"), ("AB", "BIGINT"), ("H", "BIGINT"),
+    ('"2B"', "BIGINT"), ('"3B"', "BIGINT"), ("HR", "BIGINT"), ("BB", "BIGINT"),
+    ("SO", "BIGINT"), ("SB", "BIGINT"), ("CS", "BIGINT"), ("HBP", "BIGINT"),
+    ("SF", "BIGINT"), ("RA", "BIGINT"), ("ER", "BIGINT"), ("ERA", "DOUBLE"),
+    ("CG", "BIGINT"), ("SHO", "BIGINT"), ("SV", "BIGINT"), ("IPouts", "BIGINT"),
+    ("HA", "BIGINT"), ("HRA", "BIGINT"), ("BBA", "BIGINT"), ("SOA", "BIGINT"),
+    ("E", "BIGINT"), ("DP", "BIGINT"), ("FP", "DOUBLE"),
+)  # fmt: skip
+_WITHHELD_MESSAGE = "1920-1948 Negro League team results are withheld"
+
+
+def _team_seasons_sql(_present: set[str]) -> str:
+    lahman = ", ".join(f"t.{c} AS {c}" for c, _ in _RESULT_COLUMNS)
+    nulls = ", ".join(f"CAST(NULL AS {ty}) AS {c}" for c, ty in _RESULT_COLUMNS)
+    guarded = ", ".join(
+        f"CASE WHEN withheld THEN error('{_WITHHELD_MESSAGE}') ELSE {c} END AS {c}"
+        for c, _ in _RESULT_COLUMNS
+    )
+    return f"""
+    WITH glg AS (
+        SELECT season, team, count(*) FILTER (WHERE (forfeit_info IS NULL AND rf > ra)
+                                               OR forfeit_info = side) AS gl_w,
+               count(*) FILTER (WHERE (forfeit_info IS NULL AND rf < ra)
+                                 OR (forfeit_info IN ('V', 'H') AND forfeit_info <> side)) AS gl_l
+        FROM (
+            SELECT season, v_team AS team, v_score AS rf, h_score AS ra, forfeit_info, 'V' AS side
+            FROM retrosheet_game_logs WHERE regexp_full_match(source_file, '[0-9]{{4}}')
+            UNION ALL
+            SELECT season, h_team, h_score, v_score, forfeit_info, 'H'
+            FROM retrosheet_game_logs WHERE regexp_full_match(source_file, '[0-9]{{4}}')
+        ) GROUP BY season, team
+    ), base AS (
+        SELECT t.yearID AS season, t.teamID AS team_key, t.franchID AS franch_id,
+               t.teamID AS lahman_team_id, t.teamIDretro AS retro_code, t.lgID AS lg_id,
+               t.name AS name, 'lahman' AS source, x.mlb_team_id AS mlb_team_id,
+               CASE WHEN t.lgID IN {_NEGRO_LEAGUES}
+                    THEN x.mlb_team_id IS NOT NULL END AS mlb_listed,
+               t.lgID IN {_MAJOR_LOGS} AS in_retrosheet_major_logs,
+               (t.lgID IN ('NL', 'AL', 'AA', 'UA', 'PL', 'FL')
+                OR (t.lgID IN {_NEGRO_LEAGUES} AND t.yearID BETWEEN 1920 AND 1948))
+                   AS mlb_official_major,
+               (t.lgID IN {_NEGRO_LEAGUES} AND t.yearID BETWEEN 1920 AND 1948) AS withheld,
+               {lahman}, g.gl_w AS gl_w, g.gl_l AS gl_l, d.reason AS disagreement
+        FROM lahman_teams t
+        LEFT JOIN negro_league_club_xw x ON x.season = t.yearID AND x.lahman_team_id = t.teamID
+        LEFT JOIN glg g ON g.season = t.yearID AND g.team = t.teamIDretro
+        LEFT JOIN history_known_disagreements d
+               ON d.season = t.yearID AND d.team_retro = t.teamIDretro
+        UNION ALL
+        SELECT n.season, 'mlb:' || n.team_id, CAST(NULL AS VARCHAR), CAST(NULL AS VARCHAR),
+               CAST(NULL AS VARCHAR), CAST(n.league_name AS VARCHAR), n.name, 'mlb_api',
+               n.team_id, true, false, true, true, {nulls},
+               CAST(NULL AS BIGINT), CAST(NULL AS BIGINT), CAST(NULL AS VARCHAR)
+        FROM negro_league_teams n
+        JOIN negro_league_club_xw x ON x.season = n.season AND x.mlb_team_id = n.team_id
+        WHERE x.lahman_team_id IS NULL
+    )
+    SELECT season, team_key, franch_id, lahman_team_id, retro_code, lg_id, name, source,
+           mlb_team_id, mlb_listed, in_retrosheet_major_logs, mlb_official_major, {guarded},
+           CASE WHEN withheld THEN error('{_WITHHELD_MESSAGE}') ELSE gl_w END AS gl_w,
+           CASE WHEN withheld THEN error('{_WITHHELD_MESSAGE}') ELSE gl_l END AS gl_l,
+           disagreement
+    FROM base
+    """
+
+
+_GAMES_SQL = """
+SELECT g.game_date, g.season, g.game_number, g.source_file,
+       CASE WHEN regexp_full_match(g.source_file, '[0-9]{4}') THEN 'regular_season'
+            WHEN lower(g.source_file) = 'as' THEN 'all_star' ELSE 'postseason' END AS game_type,
+       g.v_team AS visitor_retro, g.h_team AS home_retro,
+       v.franch_id AS visitor_franch, h.franch_id AS home_franch,
+       g.v_score, g.h_score,
+       CASE WHEN g.forfeit_info = 'V' THEN g.v_team WHEN g.forfeit_info = 'H' THEN g.h_team
+            WHEN g.v_score > g.h_score THEN g.v_team
+            WHEN g.h_score > g.v_score THEN g.h_team END AS winner_retro
+FROM retrosheet_game_logs g
+LEFT JOIN (SELECT season, retro_code, min(franch_id) AS franch_id FROM xw_team_season
+           GROUP BY ALL) v ON v.season = g.season AND v.retro_code = g.v_team
+LEFT JOIN (SELECT season, retro_code, min(franch_id) AS franch_id FROM xw_team_season
+           GROUP BY ALL) h ON h.season = g.season AND h.retro_code = g.h_team
+"""
+
 VIEWS: tuple[View, ...] = (
     View(
         "xw_team_season",
@@ -220,6 +310,18 @@ VIEWS: tuple[View, ...] = (
         """,
     ),
     View("xw_ambiguous", ("xw_ids_seen", "lahman_people"), _ambiguous_sql),
+    View("games", ("retrosheet_game_logs", "xw_team_season"), _GAMES_SQL),
+    View(
+        "team_seasons",
+        (
+            "lahman_teams",
+            "retrosheet_game_logs",
+            "negro_league_teams",
+            "negro_league_club_xw",
+            "history_known_disagreements",
+        ),
+        _team_seasons_sql,
+    ),
     View(
         "statcast_pitch_events",
         ("statcast_all_pitches", "xw_register_ids"),
@@ -350,6 +452,70 @@ CHECKS: tuple[Check, ...] = (
         FROM seasons s
         WHERE (SELECT count(*) FROM m WHERE m.season = s.season) <> 30
            OR (SELECT count(*) FROM l WHERE l.season = s.season) <> 30
+        ORDER BY 1, 2
+        """,
+    ),
+    Check(
+        "C7",
+        ("team_seasons",),
+        "game-log W-L equals Lahman W-L where the logs cover the league; the difference set "
+        "equals history_known_disagreements",
+        """
+        WITH diff AS (
+            SELECT season, retro_code AS team_retro FROM team_seasons
+            WHERE in_retrosheet_major_logs AND (coalesce(gl_w, 0) <> W OR coalesce(gl_l, 0) <> L)
+        )
+        SELECT 'unlisted difference' AS problem, d.season, d.team_retro
+        FROM diff d LEFT JOIN history_known_disagreements k
+               ON k.season = d.season AND k.team_retro = d.team_retro
+        WHERE k.season IS NULL
+        UNION ALL
+        SELECT 'stale known disagreement', k.season, k.team_retro
+        FROM history_known_disagreements k LEFT JOIN diff d
+               ON k.season = d.season AND k.team_retro = d.team_retro
+        WHERE d.season IS NULL
+        ORDER BY 1, 2, 3
+        """,
+    ),
+    Check(
+        "C13",
+        ("negro_league_club_xw", "lahman_teams", "negro_league_teams"),
+        "every 1920-1948 Negro League club-season on either list maps one-to-one through "
+        "negro_league_club_xw",
+        f"""
+        SELECT 'Lahman club-season missing from the crosswalk' AS problem, t.yearID AS season,
+               t.teamID AS club
+        FROM lahman_teams t
+        WHERE t.lgID IN {_NEGRO_LEAGUES} AND t.yearID BETWEEN 1920 AND 1948
+          AND NOT EXISTS (SELECT 1 FROM negro_league_club_xw x
+                          WHERE x.season = t.yearID AND x.lahman_team_id = t.teamID)
+        UNION ALL
+        SELECT 'MLB club-season missing from the crosswalk', n.season, CAST(n.team_id AS VARCHAR)
+        FROM negro_league_teams n
+        WHERE NOT EXISTS (SELECT 1 FROM negro_league_club_xw x
+                          WHERE x.season = n.season AND x.mlb_team_id = n.team_id)
+        UNION ALL
+        SELECT 'Lahman club mapped more than once', season, lahman_team_id
+        FROM negro_league_club_xw WHERE lahman_team_id IS NOT NULL
+        GROUP BY season, lahman_team_id HAVING count(*) > 1
+        UNION ALL
+        SELECT 'MLB club mapped more than once', season, CAST(mlb_team_id AS VARCHAR)
+        FROM negro_league_club_xw WHERE mlb_team_id IS NOT NULL
+        GROUP BY season, mlb_team_id HAVING count(*) > 1
+        ORDER BY 1, 2, 3
+        """,
+    ),
+    Check(
+        "C14",
+        ("games", "team_seasons"),
+        "every game's two teams are team-seasons the game logs cover",
+        """
+        SELECT g.season, g.game_date, g.home_retro, g.visitor_retro
+        FROM games g
+        WHERE NOT EXISTS (SELECT 1 FROM team_seasons t WHERE t.season = g.season
+                          AND t.retro_code = g.home_retro AND t.in_retrosheet_major_logs)
+           OR NOT EXISTS (SELECT 1 FROM team_seasons t WHERE t.season = g.season
+                          AND t.retro_code = g.visitor_retro AND t.in_retrosheet_major_logs)
         ORDER BY 1, 2
         """,
     ),
