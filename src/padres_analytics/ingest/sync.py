@@ -36,8 +36,9 @@ def run_sync(
     """Refresh every table the engine reads, so they all reach the same date.
 
     Order matters: seasons are pulled before game logs and events (both read the
-    season's player list), and team events before the league fill, which then
-    skips them. The roster pull carries IL status, which keeps the availability
+    season's player list), the league pitch append before the per-player ingests (after
+    cutover they only record who is tracked), and team events before the league fill, which
+    then skips them. The roster pull carries IL status, which keeps the availability
     filter accurate. The league fill is throttled and takes a long time.
 
     Args:
@@ -85,6 +86,7 @@ def run_sync(
         ),
         ("game-logs", lambda c: ingest_game_logs(c, season)),
         ("league-windows", lambda c: _league_windows(c, season)),
+        ("league-pitches", lambda c: _league_pitches(c, season)),
         ("team-events", lambda c: _team_events(c, season)),
         ("league-events", lambda c: _league_events(c, season)),
     ]
@@ -123,6 +125,17 @@ def _league_windows(conn: duckdb.DuckDBPyConnection, season: int) -> int:
 
     # Anchored to the last game: windows ending "today" are empty all winter.
     return ingest_league_windows(conn, season, _last_game(conn, season))
+
+
+def _league_pitches(conn: duckdb.DuckDBPyConnection, season: int) -> str:
+    """Append the newest league Statcast pitches, never past the last stored game."""
+    from datetime import timedelta
+
+    from padres_analytics.ingest.league_append import run_append
+
+    end = min(date.today() - timedelta(days=1), _last_game(conn, season))
+    result = run_append(conn, None, end)
+    return f"{result.rows} rows" + (f"; {len(result.empty)} empty days" if result.empty else "")
 
 
 def _team_events(conn: duckdb.DuckDBPyConnection, season: int) -> str:
