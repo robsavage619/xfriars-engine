@@ -508,14 +508,15 @@ CHECKS: tuple[Check, ...] = (
     Check(
         "C14",
         ("games", "team_seasons"),
-        "every game's two teams are team-seasons the game logs cover",
+        "every non-All-Star game's two teams are team-seasons the game logs cover",
         """
         SELECT g.season, g.game_date, g.home_retro, g.visitor_retro
         FROM games g
-        WHERE NOT EXISTS (SELECT 1 FROM team_seasons t WHERE t.season = g.season
+        WHERE g.game_type <> 'all_star'
+          AND (NOT EXISTS (SELECT 1 FROM team_seasons t WHERE t.season = g.season
                           AND t.retro_code = g.home_retro AND t.in_retrosheet_major_logs)
            OR NOT EXISTS (SELECT 1 FROM team_seasons t WHERE t.season = g.season
-                          AND t.retro_code = g.visitor_retro AND t.in_retrosheet_major_logs)
+                          AND t.retro_code = g.visitor_retro AND t.in_retrosheet_major_logs))
         ORDER BY 1, 2
         """,
     ),

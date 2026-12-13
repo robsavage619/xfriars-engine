@@ -135,3 +135,11 @@ def test_c14_flags_a_game_with_a_team_the_logs_do_not_cover(
     game(conn, "1950-05-01", "SDN", "ZZZ", 1, 0)
     result = check(conn, "C14")
     assert (result.status, result.sample[0][2:]) == ("fail", ("SDN", "ZZZ"))
+
+
+def test_c14_ignores_all_star_games(conn: duckdb.DuckDBPyConnection) -> None:
+    conn.execute(
+        "INSERT INTO retrosheet_game_logs (game_date, season, source_file, game_number, h_team, "
+        "v_team, h_score, v_score) VALUES ('1950-07-11', 1950, 'as', '0', 'ALS', 'NLS', 4, 3)"
+    )
+    assert check(conn, "C14").status == "pass"
