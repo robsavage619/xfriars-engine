@@ -132,11 +132,13 @@ def init() -> None:
         attach_trades,
         connect,
     )
+    from padres_analytics.storage.history import create_views
     from padres_analytics.storage.schemas import initialize
 
     typer.echo(f"Initializing padres.db at {DUCKDB_PATH} …")
     with connect() as conn:
         initialize(conn)
+        create_views(conn, temporary=False)
 
     typer.echo("Schema initialized.")
 
