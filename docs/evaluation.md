@@ -293,3 +293,14 @@ launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.savage.padres-roster
 ```
 
 DuckDB allows one writer. A capture that lands during a long loader run fails and says so in the log, and the next run recovers.
+
+### Calibration table (series simulator)
+
+`pad study calibrate` needs held-out series with known outcomes. `pad study calibration-table` builds them from Retrosheet play by play (read only, gate window 1908 to 2025). The fit sees only the fit seasons, packets see only events before their series start, and the manifest records every parameter and file hash.
+
+```bash
+uv run pad study calibration-table --seed <text> --out private/calibration/run1
+uv run pad study calibrate private/calibration/run1/model.json private/calibration/run1/table.json --ledger private/calibration/ledger.jsonl
+```
+
+Defaults: fit 2010 to 2019 and 2021 to 2022, test 2023 to 2025, 600 series, prior weight 150 outs, 4 slots. Change a parameter and you get a new directory. Report every attempt: the ledger appends one line each time. The claim tested is narrow: given the bullpen usage that happened, do pitcher rates, fatigue and slot leverage predict series bullpen runs better than the league rate times the same outs. A pass removes the exploratory label from simulator diagnostics and nothing more. A fail means the simulator stays exploratory. Players are Retrosheet IDs mapped to opaque integers, and historical packets carry no availability.

@@ -3603,24 +3603,64 @@ def study_simulate(
 
 
 @study_app.command("calibrate")
-def study_calibrate(model: Path, table: Path) -> None:
+def study_calibrate(
+    model: Path,
+    table: Path,
+    ledger: Path | None = typer.Option(None, "--ledger", help="Append one line per attempt."),
+) -> None:
     """Check the series model against the benchmark on held-out series."""
     import json
 
     from padres_analytics.study import calibrate, series
 
     try:
+        model_raw = model.read_text(encoding="utf-8")
+        table_raw = table.read_text(encoding="utf-8")
         verdict = calibrate.calibrate(
-            series.load_model(model.read_text(encoding="utf-8")),
-            json.loads(table.read_text(encoding="utf-8")),
-            table.parent,
+            series.load_model(model_raw), json.loads(table_raw), table.parent
         )
     except (ValueError, KeyError, OSError) as exc:
         typer.echo(f"Rejected: {exc}", err=True)
         raise typer.Exit(2) from exc
+    if ledger is not None:
+        calibrate.append_ledger(ledger, verdict, model_raw, table_raw)
     typer.echo(json.dumps(verdict, sort_keys=True))
     if verdict["status"] != "passed":
         raise typer.Exit(1)
+
+
+@study_app.command("calibration-table")
+def study_calibration_table(
+    fit: str = typer.Option("2010-2019,2021-2022", "--fit"),
+    test: str = typer.Option("2023-2025", "--test"),
+    count: int = typer.Option(600, "--series"),
+    seed: str = typer.Option(..., "--seed"),
+    out: Path = typer.Option(..., "--out"),
+    draws: int = typer.Option(1000, "--draws"),
+    prior_outs: int = typer.Option(150, "--prior-outs"),
+    slots: int = typer.Option(4, "--slots"),
+) -> None:
+    """Build the frozen fit model and held-out series table from Retrosheet play by play."""
+    from padres_analytics.storage.db import connect
+    from padres_analytics.study import calibration_table as ct
+
+    try:
+        with connect(read_only=True) as conn:
+            files = ct.build(
+                conn,
+                ct.parse_seasons(fit),
+                ct.parse_seasons(test),
+                count,
+                seed,
+                prior_outs,
+                slots,
+                draws,
+            )
+        state = ct.write(out, files)
+    except (ValueError, OSError) as exc:
+        typer.echo(f"Rejected: {exc}", err=True)
+        raise typer.Exit(2) from exc
+    typer.echo(f"{state} {out} series={len(json.loads(files['table.json'])['series'])}")
 
 
 @study_app.command("decisions")

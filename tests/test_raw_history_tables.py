@@ -25,6 +25,10 @@ ALLOWLIST: dict[str, str] = {
     "detect/offseason.py": "reads retrosheet_transactions, which has no conformed view",
     "detect/drought.py": "Padres one-run records from games; one club, no team sums",
     "detect/historical.py": "Padres results on a calendar date from games; one club, no team sums",
+    "study/calibration_table.py": (
+        "bullpen outs and runs per pitcher and game from retrosheet_events; the conformed "
+        "views list games only and carry no pitcher columns"
+    ),
 }
 
 

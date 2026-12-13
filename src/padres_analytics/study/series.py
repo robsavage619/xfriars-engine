@@ -149,6 +149,7 @@ def run(
     *,
     fixed: bool = False,
     demand_override: list[int] | None = None,
+    only: set[str] | None = None,
 ) -> dict[str, list[int]]:
     """Simulate every option over the same shared variates.
 
@@ -161,6 +162,7 @@ def run(
         seed: Seed text. Each (seed, scenario, draw) gets its own stream.
         fixed: Hold latent rates and game shocks at 1, leaving run noise only.
         demand_override: Actual outs per game, replacing the sampled demand.
+        only: Pitcher keys to simulate. Defaults to every pitcher in the model.
 
     Returns:
         Series bullpen runs allowed per draw for each option.
@@ -172,7 +174,7 @@ def run(
     games = len(packet["schedule"])
     if demand_override is not None and len(demand_override) != games:
         raise ValueError("demand_override must have one value per game")
-    pids = sorted(model.rates, key=int)
+    pids = sorted(only if only is not None else model.rates, key=int)
     start = {p: packet["workload"][p]["consecutive_days"] for p in pids}
     out: dict[str, list[int]] = {name: [] for name in assignments}
     for i in range(draws):
@@ -191,7 +193,7 @@ def run(
             extra = dict.fromkeys(pids, 0)
             runs = 0
             for g in range(games):
-                left = dict(model.max_outs)
+                left = {p: model.max_outs[p] for p in pids}
                 today: set[str] = set()
                 placed = 0
                 for si, slot in enumerate(model.slots):

@@ -25,6 +25,23 @@ def _rng(text: str) -> random.Random:
     return random.Random(int(hashlib.sha256(text.encode()).hexdigest(), 16))
 
 
+def append_ledger(path: Path, verdict: dict[str, Any], model_raw: str, table_raw: str) -> None:
+    """Append one line per scoring attempt. Earlier lines are never rewritten."""
+    from datetime import UTC, datetime
+
+    line = {
+        "at": datetime.now(UTC).isoformat(),
+        "model_sha256": hashlib.sha256(model_raw.encode()).hexdigest(),
+        "table_sha256": hashlib.sha256(table_raw.encode()).hexdigest(),
+        "status": verdict["status"],
+        "interval": verdict["interval"],
+        "series": verdict["series"],
+        "excluded": verdict["excluded"],
+    }
+    with path.open("a", encoding="utf-8") as handle:
+        handle.write(json.dumps(line, sort_keys=True) + "\n")
+
+
 def calibrate(model: Model, table: dict[str, Any], base: Path) -> dict[str, Any]:
     """Score every held-out series, model against benchmark, and decide the label.
 
@@ -44,19 +61,28 @@ def calibrate(model: Model, table: dict[str, Any], base: Path) -> dict[str, Any]
         raise ValueError("series must be sorted by date")
     draws = table["draws"]
     diffs = []
+    excluded: dict[str, int] = {}
     for i, row in enumerate(rows):
         packet = json.loads((base / row["packet"]).read_text(encoding="utf-8"))
         mapping = {k: Assignment.model_validate(v) for k, v in row["assignment"].items()}
         outs = row["outs_by_game"]
-        simulated = run(
-            packet,
-            model,
-            {"actual": mapping},
-            "base",
-            draws,
-            f"{table['seed']}/{i}",
-            demand_override=outs,
-        )["actual"]
+        used = {str(p) for a in mapping.values() for p in (a.pitcher, *a.fallback)}
+        try:
+            simulated = run(
+                packet,
+                model,
+                {"actual": mapping},
+                "base",
+                draws,
+                f"{table['seed']}/{i}",
+                demand_override=outs,
+                only=used,
+            )["actual"]
+        except ValueError as exc:
+            if not str(exc).startswith("UNALLOCATED"):
+                raise
+            excluded["UNALLOCATED"] = excluded.get("UNALLOCATED", 0) + 1
+            continue
         rng = _rng(f"{table['seed']}/bench/{i}")
         mean = table["league_rate"] * sum(outs)
         bench = [_poisson(mean, rng.random()) for _ in range(draws)]
@@ -69,7 +95,8 @@ def calibrate(model: Model, table: dict[str, Any], base: Path) -> dict[str, Any]
     )
     low = means[int(0.025 * (len(means) - 1))] if means else None
     high = means[int(0.975 * (len(means) - 1))] if means else None
-    enough = len(diffs) >= table["minimum_series"]
+    skipped = sum(excluded.values())
+    enough = len(diffs) >= table["minimum_series"] and skipped <= 0.05 * len(rows)
     if not enough:
         status = "insufficient"
     else:
@@ -77,6 +104,7 @@ def calibrate(model: Model, table: dict[str, Any], base: Path) -> dict[str, Any]
     return {
         "status": status,
         "series": len(diffs),
+        "excluded": excluded,
         "mean_diff": fmean(diffs) if diffs else None,
         "interval": [low, high],
         "improved_fraction": (sum(d < 0 for d in diffs) / len(diffs)) if diffs else None,
