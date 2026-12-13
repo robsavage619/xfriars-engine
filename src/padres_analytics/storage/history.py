@@ -312,6 +312,34 @@ CHECKS: tuple[Check, ...] = (
         ORDER BY 1, 2
         """,
     ),
+    Check(
+        "C11",
+        ("retrosheet_events_by_season",),
+        "no season has more regular-season event games than game-log games; 1908-2025 is complete",
+        """
+        SELECT season, games, games_with_events,
+               CASE WHEN games_with_events > games THEN 'more event games than game-log games'
+                    ELSE 'a logged game has no events' END AS problem
+        FROM retrosheet_events_by_season
+        WHERE games_with_events > games OR (season >= 1908 AND NOT complete)
+        ORDER BY season
+        """,
+    ),
+    Check(
+        "C15",
+        ("retrosheet_event_games", "xw_team_season", "xw_allowlist"),
+        "every unmatched event game resolves to a club or sits on the reviewed list (source "
+        "'events_unmatched')",
+        """
+        SELECT g.season, g.GAME_ID, g.home, coalesce(t.lg_id, 'unknown') AS league_tag
+        FROM retrosheet_event_games g
+        LEFT JOIN (SELECT season, retro_code, min(lg_id) AS lg_id FROM xw_team_season
+                   GROUP BY ALL) t ON t.season = g.season AND t.retro_code = g.home
+        LEFT JOIN xw_allowlist a ON a.source = 'events_unmatched' AND a.source_id = g.GAME_ID
+        WHERE g.game_class = 'unmatched' AND t.lg_id IS NULL AND a.source_id IS NULL
+        ORDER BY g.season, g.GAME_ID
+        """,
+    ),
 )
 
 

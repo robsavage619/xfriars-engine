@@ -771,18 +771,60 @@ HISTORY_VIEWS: tuple[str, ...] = (
     CREATE OR REPLACE VIEW statcast_bat_tracking AS
     SELECT * FROM statcast_all_pitches WHERE bat_speed IS NOT NULL
     """,
+    # One row per distinct event game (GAME_ID). A regular-season match is a four-digit
+    # source_file row with the same season, date, home team and game number; "as" is the
+    # All-Star file and any other file is postseason. A game that matches none is unmatched.
+    """
+    CREATE OR REPLACE VIEW retrosheet_event_games AS
+    WITH eg AS (
+        SELECT DISTINCT season, GAME_ID, substr(GAME_ID, 1, 3) AS home,
+               substr(GAME_ID, 4, 8) AS game_day, substr(GAME_ID, 12, 1) AS game_number
+        FROM retrosheet_events
+    ), gl AS (
+        SELECT season, strftime(game_date, '%Y%m%d') AS game_day, h_team AS home,
+               CAST(game_number AS VARCHAR) AS game_number,
+               CASE WHEN regexp_full_match(source_file, '\\d{4}') THEN 'regular_season'
+                    WHEN lower(source_file) = 'as' THEN 'all_star'
+                    ELSE 'postseason' END AS game_class,
+               min(h_league) AS league_tag
+        FROM retrosheet_game_logs GROUP BY ALL
+    )
+    SELECT eg.season, eg.GAME_ID, eg.home, eg.game_day, eg.game_number,
+           coalesce(min(gl.game_class), 'unmatched') AS game_class,
+           min(gl.league_tag) AS league_tag
+    FROM eg LEFT JOIN gl USING (season, game_day, home, game_number)
+    GROUP BY ALL
+    """,
+    """
+    CREATE OR REPLACE VIEW retrosheet_events_matched AS
+    SELECT season, GAME_ID, home, game_day, game_number, league_tag
+    FROM retrosheet_event_games WHERE game_class = 'regular_season'
+    """,
     """
     CREATE OR REPLACE VIEW retrosheet_events_by_season AS
     WITH ev AS (
-        SELECT season, count(DISTINCT GAME_ID) AS games_with_events, count(*) AS events
-        FROM retrosheet_events GROUP BY 1
+        SELECT season,
+               count(*) FILTER (WHERE game_class = 'regular_season') AS games_with_events,
+               count(*) FILTER (WHERE game_class = 'postseason') AS postseason_games_with_events,
+               count(*) FILTER (WHERE game_class = 'all_star') AS allstar_games_with_events,
+               count(*) FILTER (WHERE game_class = 'unmatched') AS unmatched_games_with_events
+        FROM retrosheet_event_games GROUP BY 1
+    ), n AS (
+        SELECT season, count(*) AS events FROM retrosheet_events GROUP BY 1
     ), gl AS (
         SELECT season, count(*) AS games FROM retrosheet_game_logs
         WHERE regexp_full_match(source_file, '\\d{4}') GROUP BY 1
     )
     SELECT gl.season, gl.games, coalesce(ev.games_with_events, 0) AS games_with_events,
-           coalesce(ev.events, 0) AS events
-    FROM gl LEFT JOIN ev USING (season) ORDER BY 1
+           coalesce(ev.postseason_games_with_events, 0) AS postseason_games_with_events,
+           coalesce(ev.allstar_games_with_events, 0) AS allstar_games_with_events,
+           coalesce(ev.unmatched_games_with_events, 0) AS unmatched_games_with_events,
+           coalesce(ev.postseason_games_with_events, 0) + coalesce(ev.allstar_games_with_events, 0)
+               + coalesce(ev.unmatched_games_with_events, 0) AS other_games_with_events,
+           coalesce(n.events, 0) AS events,
+           coalesce(ev.games_with_events, 0) = gl.games AS complete,
+           coalesce(ev.games_with_events, 0)::DOUBLE / gl.games AS pbp_share
+    FROM gl LEFT JOIN ev USING (season) LEFT JOIN n USING (season) ORDER BY 1
     """,
 )
 
