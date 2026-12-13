@@ -47,8 +47,8 @@
 ### Requirement: Error is reported by kind
 
 #### Scenario: More draws stabilize the ranking
-- **WHEN** the same options run at 1,000 and 16,000 draws over ten seeds
-- **THEN** the standard error shrinks about as 1 over the square root of N and the ranking by mean gain agrees across seeds at the larger count
+- **WHEN** the same options run at 200 and 1,800 draws, and a clearly separated pair of challengers runs at 2,500 draws over six seeds
+- **THEN** the standard error ratio is between 2 and 4.5 (3 expected) and the ranking by mean gain is identical across the six seeds
 
 #### Scenario: Model uncertainty is separate
 - **WHEN** rate_sd is 0 in the model

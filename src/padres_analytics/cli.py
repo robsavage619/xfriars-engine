@@ -3288,6 +3288,67 @@ def study_bullpen_packet(
     typer.echo(f"{bullpen.sha256(packet)} complete={packet['complete']}")
 
 
+@study_app.command("simulate")
+def study_simulate(
+    packet: Path = typer.Option(..., "--packet"),
+    model: Path = typer.Option(..., "--model"),
+    options: Path = typer.Option(..., "--options"),
+    policy: Path = typer.Option(..., "--policy"),
+    out: Path = typer.Option(..., "--out"),
+    case: str = typer.Option(..., "--case"),
+    expires: str = typer.Option(..., "--expires"),
+    seed: str = typer.Option(..., "--seed"),
+    draws: int = typer.Option(2000, "--draws", min=2, max=100000),
+    mode: str = typer.Option("synthetic", "--mode"),
+    diagnostics: Path | None = typer.Option(None, "--diagnostics"),
+) -> None:
+    """Simulate paired bullpen alternatives into a replay input."""
+    import json
+
+    from padres_analytics.study import bullpen, series
+
+    try:
+        result, diag = series.replay_input(
+            packet_bytes=packet.read_bytes(),
+            model_raw=model.read_text(encoding="utf-8"),
+            options_raw=options.read_text(encoding="utf-8"),
+            policy=json.loads(policy.read_text(encoding="utf-8")),
+            draws=draws,
+            seed=seed,
+            case_id=case,
+            mode=mode,
+            expires=expires,
+        )
+        series.write_replay(out, result)
+        if diagnostics:
+            bullpen.publish(diagnostics, bullpen.canonical(diag))
+    except (ValueError, OSError) as exc:
+        typer.echo(f"Rejected: {exc}", err=True)
+        raise typer.Exit(2) from exc
+    typer.echo(f"wrote {out} exploratory")
+
+
+@study_app.command("calibrate")
+def study_calibrate(model: Path, table: Path) -> None:
+    """Check the series model against the benchmark on held-out series."""
+    import json
+
+    from padres_analytics.study import calibrate, series
+
+    try:
+        verdict = calibrate.calibrate(
+            series.load_model(model.read_text(encoding="utf-8")),
+            json.loads(table.read_text(encoding="utf-8")),
+            table.parent,
+        )
+    except (ValueError, KeyError, OSError) as exc:
+        typer.echo(f"Rejected: {exc}", err=True)
+        raise typer.Exit(2) from exc
+    typer.echo(json.dumps(verdict, sort_keys=True))
+    if verdict["status"] != "passed":
+        raise typer.Exit(1)
+
+
 @study_app.command("decisions")
 def study_decisions(case: str | None = typer.Option(None, "--case")) -> None:
     """List decision revisions and whether each is still current."""

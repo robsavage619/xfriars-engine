@@ -298,7 +298,11 @@ def build(
 
 def write(path: Path, packet: dict[str, Any]) -> None:
     """Publish atomically. An identical file is reused. A different one is never replaced."""
-    data = canonical(packet)
+    publish(path, canonical(packet))
+
+
+def publish(path: Path, data: bytes) -> None:
+    """Atomically create path, reusing identical bytes and refusing different ones."""
     with NamedTemporaryFile(dir=path.parent) as tmp:
         tmp.write(data)
         tmp.flush()

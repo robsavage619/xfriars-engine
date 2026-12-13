@@ -1,0 +1,83 @@
+"""Held-out check that the series model beats a no-pitcher-information benchmark."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import math
+import random
+from pathlib import Path
+from statistics import fmean
+from typing import Any
+
+from padres_analytics.study.series import Assignment, Model, _poisson, run
+
+
+def crps(sample: list[int], actual: int) -> float:
+    """Continuous ranked probability score of an equally weighted sample."""
+    n = len(sample)
+    ordered = sorted(sample)
+    spread = sum(x * (2 * i - n + 1) for i, x in enumerate(ordered))
+    return sum(abs(x - actual) for x in ordered) / n - spread / (n * n)
+
+
+def _rng(text: str) -> random.Random:
+    return random.Random(int(hashlib.sha256(text.encode()).hexdigest(), 16))
+
+
+def calibrate(model: Model, table: dict[str, Any], base: Path) -> dict[str, Any]:
+    """Score every held-out series, model against benchmark, and decide the label.
+
+    Args:
+        model: Frozen model.
+        table: Held-out table: minimum_series, league_rate, draws, seed, bootstrap and
+            series sorted by date. Each series has date, packet path, assignment, outs_by_game
+            and actual_runs.
+        base: Directory the packet paths are relative to.
+
+    Returns:
+        status (passed, failed or insufficient), mean_diff (model minus benchmark, negative is
+        better), a 95 percent interval, the series count and the share improved.
+    """
+    rows = table["series"]
+    if [r["date"] for r in rows] != sorted(r["date"] for r in rows):
+        raise ValueError("series must be sorted by date")
+    draws = table["draws"]
+    diffs = []
+    for i, row in enumerate(rows):
+        packet = json.loads((base / row["packet"]).read_text(encoding="utf-8"))
+        mapping = {k: Assignment.model_validate(v) for k, v in row["assignment"].items()}
+        outs = row["outs_by_game"]
+        simulated = run(
+            packet,
+            model,
+            {"actual": mapping},
+            "base",
+            draws,
+            f"{table['seed']}/{i}",
+            demand_override=outs,
+        )["actual"]
+        rng = _rng(f"{table['seed']}/bench/{i}")
+        mean = table["league_rate"] * sum(outs)
+        bench = [_poisson(mean, rng.random()) for _ in range(draws)]
+        diffs.append(crps(simulated, row["actual_runs"]) - crps(bench, row["actual_runs"]))
+    spec = table["bootstrap"]
+    rng = _rng(f"{spec['seed']}/bootstrap")
+    means = sorted(
+        fmean(rng.choices(diffs, k=len(diffs))) if diffs else math.nan
+        for _ in range(spec["resamples"])
+    )
+    low = means[int(0.025 * (len(means) - 1))] if means else None
+    high = means[int(0.975 * (len(means) - 1))] if means else None
+    enough = len(diffs) >= table["minimum_series"]
+    if not enough:
+        status = "insufficient"
+    else:
+        status = "passed" if high is not None and high < 0 else "failed"
+    return {
+        "status": status,
+        "series": len(diffs),
+        "mean_diff": fmean(diffs) if diffs else None,
+        "interval": [low, high],
+        "improved_fraction": (sum(d < 0 for d in diffs) / len(diffs)) if diffs else None,
+    }
