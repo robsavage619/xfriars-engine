@@ -42,9 +42,9 @@
 
 ### Requirement: A packet states what it proves
 
-#### Scenario: Proof not run
-- **WHEN** a required check has no stored status
-- **THEN** the proof entry is not_run and complete is false
+#### Scenario: Supplied proof fails
+- **WHEN** --proofs lists a check as fail or not_run
+- **THEN** the entry is copied as given and complete is false
 
 #### Scenario: Late scratch
 - **WHEN** a game in schedule is postponed in game_schedule after the packet was built

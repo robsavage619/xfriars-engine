@@ -1,7 +1,7 @@
 # Build order
 
 ## 1. Inputs
-- [ ] 1.1 Find the roster, transaction and coverage-status tables the packet reads. Record exact names and columns in design.md before coding. If no dated roster or status source exists, say so and ship the builder with roster unknown.
+- [x] 1.1 Find the roster, transaction and coverage-status tables the packet reads. Record exact names and columns in design.md before coding. If no dated roster or status source exists, say so and ship the builder with roster unknown.
 - [ ] 1.2 Test: vintage filtering on ingested_at, future-dated rows excluded, duplicate rows counted once.
 
 ## 2. Builder
