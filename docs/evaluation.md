@@ -207,9 +207,11 @@ uv run pad learn intelligence --through 2026-11-30
 uv run pad study replay openspec/changes/lab-decision-replay/example.json --out /tmp/series.json
 uv run pad study register packet.json --study STUDY_ID
 uv run pad study decisions --case synthetic-series
+uv run pad study bullpen-packet --as-of 2026-06-10T16:00:00Z --games 900,901,902 --out packet.json
+uv run pad study bullpen-packet --verify packet.json
 ```
 
-The [series contract](../openspec/changes/lab-decision-replay/design.md) compares supplied paired simulations. The synthetic example prefers a role swap because the higher-average alternative exceeds the downside limit. A blocked decision writes an explanation and exits nonzero. Malformed inputs write nothing. `pad study register` stores a packet and its verdict as an immutable revision (exit 0 recorded, 1 recorded as blocked, 2 rejected, nothing written). `pad study decisions` shows whether each revision is still current. No command changes a roster or publishes a claim.
+The [series contract](../openspec/changes/lab-decision-replay/design.md) compares supplied paired simulations. The synthetic example prefers a role swap because the higher-average alternative exceeds the downside limit. A blocked decision writes an explanation and exits nonzero. Malformed inputs write nothing. `pad study register` stores a packet and its verdict as an immutable revision (exit 0 recorded, 1 recorded as blocked, 2 rejected, nothing written). `pad study decisions` shows whether each revision is still current. `pad study bullpen-packet` freezes the pitching staff state at a cutoff (workload, dated status, gaps, supplied proofs) and its file hash is the evidence hash a replay cites; `--verify` exits 3 if the data changed and 4 if a scheduled game changed. Availability is never inferred from rest or absence. No command changes a roster or publishes a claim.
 
 The historical batting examination uses revised season totals and reports attrition. It estimates next-season error among hitters returning for 300 PA. It is exploratory. The [shortlist examination](shortlist-replay.sql) asks a separate question about selection. Neither can qualify a new model for promotion.
 

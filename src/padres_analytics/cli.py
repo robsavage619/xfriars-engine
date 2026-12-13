@@ -3250,6 +3250,44 @@ def study_register(
         raise typer.Exit(1)
 
 
+@study_app.command("bullpen-packet")
+def study_bullpen_packet(
+    team: int = typer.Option(135, "--team"),
+    as_of: str = typer.Option("", "--as-of", help="UTC cutoff, e.g. 2026-06-01T16:00:00Z"),
+    games: str = typer.Option("", "--games", help="Comma-separated game_pk values."),
+    vintage: str = typer.Option("live", "--vintage", help="live or retrospective"),
+    proofs: Path | None = typer.Option(None, "--proofs", help="JSON of check ID to status."),
+    out: Path | None = typer.Option(None, "--out"),
+    verify: Path | None = typer.Option(None, "--verify", help="Check a stored packet."),
+) -> None:
+    """Freeze or verify the as-of pitching staff state for a decision."""
+    import json
+
+    import duckdb
+
+    from padres_analytics.storage.db import connect
+    from padres_analytics.study import bullpen
+
+    try:
+        with connect(read_only=True) as conn:
+            if verify is not None:
+                code, lines = bullpen.verify(conn, verify)
+                for line in lines:
+                    typer.echo(line)
+                raise typer.Exit(code)
+            if out is None or not as_of or not games:
+                raise ValueError("--as-of, --games and --out are required to build")
+            checks = json.loads(proofs.read_text(encoding="utf-8")) if proofs else {}
+            packet = bullpen.build(
+                conn, team, as_of, [int(g) for g in games.split(",")], vintage, checks
+            )
+            bullpen.write(out, packet)
+    except (ValueError, OSError, duckdb.Error) as exc:
+        typer.echo(f"Rejected: {exc}", err=True)
+        raise typer.Exit(2) from exc
+    typer.echo(f"{bullpen.sha256(packet)} complete={packet['complete']}")
+
+
 @study_app.command("decisions")
 def study_decisions(case: str | None = typer.Option(None, "--case")) -> None:
     """List decision revisions and whether each is still current."""
