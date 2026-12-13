@@ -153,6 +153,12 @@ def decisions(
                 if latest.get(e["id"]) != e["sha256"]
             )
             res = payload["result"]
+            seen = conn.execute(
+                "SELECT payload FROM lab_events WHERE kind = 'assessment' AND item = ? "
+                "ORDER BY revision DESC LIMIT 1",
+                [f"decision:{case}:{revision}"],
+            ).fetchone()
+            assessed = json.loads(seen[0]) if seen else None
             out.append(
                 {
                     "case_id": case,
@@ -162,6 +168,8 @@ def decisions(
                     "selected": res["selected"],
                     "verdict_reasons": res["reasons"],
                     "studies": payload["studies"],
+                    "assessment": assessed["verdict"] if assessed else "unassessed",
+                    "assessed_packet": assessed["packet_sha256"] if assessed else None,
                     "current": not reasons,
                     "reasons": reasons,
                 }

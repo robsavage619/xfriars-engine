@@ -48,7 +48,9 @@ app.add_typer(learn_app, name="learn")
 study_app = typer.Typer(help="Deep-dive studies — decompose a finding into a frozen dossier.")
 app.add_typer(study_app, name="study")
 research_app = typer.Typer(help="Private research worker queue, budget and audit.")
+review_app = typer.Typer(help="Independent review: assessments, sealed scoring, comparison.")
 app.add_typer(research_app, name="research")
+app.add_typer(review_app, name="review")
 
 if TYPE_CHECKING:
     import duckdb
@@ -3328,6 +3330,124 @@ def research_resume() -> None:
         ledger.resume(conn)
 
 
+@review_app.command("packet")
+def review_packet(
+    decision: str | None = typer.Option(None, "--decision"),
+    revision: int = typer.Option(1, "--revision"),
+    exam: str | None = typer.Option(None, "--exam"),
+) -> None:
+    """Print the blinded packet and its hash, rebuilt from stored records."""
+    from padres_analytics.storage.db import connect
+    from padres_analytics.study import review
+
+    if (decision is None) == (exam is None):
+        typer.echo("Pass exactly one of --decision or --exam.", err=True)
+        raise typer.Exit(2)
+    try:
+        with connect(read_only=True) as conn:
+            packet, target, owner = review.blinded_packet(
+                conn, "decision" if decision else "exam", decision or exam or "", revision
+            )
+    except review.ReviewError as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(2) from exc
+    typer.echo(
+        json.dumps(
+            {
+                "packet_sha256": review.packet_sha(packet),
+                "target_digest": target,
+                "owner": owner or "unrecorded",
+                "packet": packet,
+            },
+            sort_keys=True,
+        )
+    )
+
+
+@review_app.command("assess")
+def review_assess(path: Path) -> None:
+    """Record an assessment of a blinded packet."""
+    from padres_analytics.storage.db import connect
+    from padres_analytics.study import review
+
+    try:
+        with connect() as conn:
+            digest, owner = review.assess(conn, path.read_text(encoding="utf-8"))
+    except (ValueError, OSError) as exc:
+        typer.echo(f"Rejected: {exc}", err=True)
+        raise typer.Exit(2) from exc
+    typer.echo(f"{digest} owner={owner or 'unrecorded'}")
+
+
+@review_app.command("seal")
+def review_seal(exam: str, path: Path) -> None:
+    """Store held-out outcomes behind the read-once scoring call."""
+    from padres_analytics.storage.db import connect
+    from padres_analytics.study import review
+
+    try:
+        with connect() as conn:
+            digest = review.seal(conn, exam, json.loads(path.read_text(encoding="utf-8")))
+    except (ValueError, OSError) as exc:
+        typer.echo(f"Rejected: {exc}", err=True)
+        raise typer.Exit(2) from exc
+    typer.echo(f"sealed {digest}")
+
+
+@review_app.command("score")
+def review_score(
+    exam: str,
+    reviewer: str = typer.Option(..., "--reviewer"),
+    lesson: str = typer.Option(..., "--lesson"),
+) -> None:
+    """Score a sealed exam. A second call is refused and logged."""
+    from padres_analytics.storage.db import connect
+    from padres_analytics.study import review
+
+    try:
+        with connect() as conn:
+            report = review.score(conn, exam, reviewer, lesson)
+    except (ValueError, OSError) as exc:
+        typer.echo(f"Rejected: {exc}", err=True)
+        raise typer.Exit(2) from exc
+    typer.echo(json.dumps(report, sort_keys=True, default=str))
+
+
+@review_app.command("config")
+def review_config(path: Path) -> None:
+    """Record one agent-configuration run, or a later revision of it."""
+    from padres_analytics.storage.db import connect
+    from padres_analytics.study import review
+
+    try:
+        with connect() as conn:
+            typer.echo(review.record_run(conn, path.read_text(encoding="utf-8")))
+    except (ValueError, OSError) as exc:
+        typer.echo(f"Rejected: {exc}", err=True)
+        raise typer.Exit(2) from exc
+
+
+@review_app.command("compare")
+def review_compare() -> None:
+    """Compare engine-only, one researcher and the full team on paired packets."""
+    from padres_analytics.storage.db import connect
+    from padres_analytics.study import review
+
+    with connect(read_only=True) as conn:
+        typer.echo(json.dumps(review.compare(conn), sort_keys=True))
+
+
+@review_app.command("find")
+def review_find(query: str, kind: str | None = typer.Option(None, "--kind")) -> None:
+    """Find rejected, revised, retired or unemitted work with its reason."""
+    from padres_analytics.storage.db import connect
+    from padres_analytics.study import review
+
+    with connect(read_only=True) as conn:
+        for hit in review.find(conn, query, kind):
+            typer.echo(json.dumps(hit, sort_keys=True))
+
+
 @study_app.command("replay")
 def study_replay(path: Path, out: Path = typer.Option(..., "--out")) -> None:
     """Compare paired private series simulations on frozen evidence."""
@@ -3473,7 +3593,7 @@ def study_decisions(case: str | None = typer.Option(None, "--case")) -> None:
         for d in decisions(conn, case):
             typer.echo(
                 f"{d['case_id']} r{d['revision']} {d['disposition']} {d['selected']} "
-                f"current={d['current']} {','.join(d['reasons'])}"
+                f"current={d['current']} assessment={d['assessment']} {','.join(d['reasons'])}"
             )
 
 

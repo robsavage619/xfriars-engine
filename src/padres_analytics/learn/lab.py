@@ -117,6 +117,7 @@ class Review(Record):
 
 
 Event = Exam | Resolution | Belief | Review
+PRIVATE_KINDS = ("decision", "assessment", "config_run")
 PARSER = TypeAdapter(Annotated[Event, Field(discriminator="kind")])
 
 
@@ -231,13 +232,15 @@ def evaluate(exam: Exam, result: Resolution) -> dict[str, Any]:
 
 def history(conn: duckdb.DuckDBPyConnection, through: date) -> list[Event]:
     """Replay only records known at the end of the specified UTC day."""
+    marks = ", ".join("?" for _ in PRIVATE_KINDS)
     rows = conn.execute(
-        """
+        f"""
         SELECT payload, digest FROM lab_events
-        WHERE kind <> 'decision' AND (recorded_at AT TIME ZONE 'UTC')::DATE <= ?
+        WHERE kind NOT IN ({marks})
+            AND (recorded_at AT TIME ZONE 'UTC')::DATE <= ?
         ORDER BY recorded_at, kind, item, revision
     """,
-        [through],
+        [*PRIVATE_KINDS, through],
     ).fetchall()
     events = []
     for raw, expected in rows:
@@ -500,7 +503,7 @@ def daily_packet(conn: duckdb.DuckDBPyConnection, through: date) -> dict[str, An
         "SELECT 1 FROM duckdb_tables() WHERE table_name='lab_events' "
         "AND database_name=current_database()"
     ).fetchone():
-        return {"status": "Lab unavailable: initialize schema v29"}
+        return {"status": "Lab unavailable: initialize schema v30"}
     card = report(conn, through)
     packet = {key: card[key] for key in ("beliefs", "challenge", "alerts")}
     packet["lessons"] = [

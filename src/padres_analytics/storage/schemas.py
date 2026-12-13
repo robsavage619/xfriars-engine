@@ -15,7 +15,7 @@ from padres_analytics.storage.history_tables import TABLES
 
 logger = logging.getLogger(__name__)
 
-SCHEMA_VERSION = 29
+SCHEMA_VERSION = 30
 
 DDL_STATEMENTS: tuple[str, ...] = (
     """
@@ -626,6 +626,25 @@ DDL_STATEMENTS: tuple[str, ...] = (
         result_sha256 VARCHAR NOT NULL,
         outcome_json  VARCHAR NOT NULL,
         PRIMARY KEY (job_id, attempt, result_sha256)
+    )
+    """,
+    # Held-out outcomes behind a read-once scoring call. Payload never leaves
+    # through a report; scoring_attempts logs every look, including refusals.
+    """
+    CREATE TABLE IF NOT EXISTS sealed_outcomes (
+        exam_id   VARCHAR PRIMARY KEY,
+        sha256    VARCHAR NOT NULL,
+        payload   JSON NOT NULL,
+        sealed_at TIMESTAMPTZ NOT NULL DEFAULT current_timestamp
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS scoring_attempts (
+        exam_id    VARCHAR NOT NULL,
+        attempt_no INTEGER NOT NULL,
+        at_time    TIMESTAMPTZ NOT NULL DEFAULT current_timestamp,
+        result     VARCHAR NOT NULL,
+        PRIMARY KEY (exam_id, attempt_no)
     )
     """,
     # Referee verdicts — the agentic reasoning gate. One row per lens per review.
