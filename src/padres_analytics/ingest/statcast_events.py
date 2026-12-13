@@ -20,6 +20,7 @@ from datetime import UTC, date, datetime
 from typing import TYPE_CHECKING
 
 from padres_analytics.ingest.runs import record_run
+from padres_analytics.storage.tracked import is_table, record_tracked, untrack
 
 if TYPE_CHECKING:
     import duckdb
@@ -51,6 +52,35 @@ def _s(v: object) -> str | None:
     return None if v is None or _nan(v) else str(v)
 
 
+_TRACKED_ID = {
+    "statcast_pitches": "pitcher_id",
+    "statcast_batter_pitches": "batter_id",
+    "statcast_batted_balls": "player_id",
+}
+
+
+def _track_only(
+    conn: duckdb.DuckDBPyConnection,
+    table: str,
+    season: int,
+    player_id: int,
+    name: str | None,
+    source: str,
+) -> int:
+    """After cutover the table is a view over the league table: record who is in, fetch nothing."""
+    keep = conn.execute(
+        "SELECT display_name FROM statcast_tracked_players "
+        "WHERE player_id = ? AND season = ? AND target_table = ?",
+        [player_id, season, table],
+    ).fetchone()
+    record_tracked(conn, table, player_id, season, source, name or (keep[0] if keep else None))
+    row = conn.execute(
+        f"SELECT count(*) FROM {table} WHERE {_TRACKED_ID[table]} = ? AND season = ?",
+        [player_id, season],
+    ).fetchone()
+    return int(row[0]) if row else 0
+
+
 def ingest_batted_balls(
     conn: duckdb.DuckDBPyConnection,
     season: int,
@@ -58,6 +88,7 @@ def ingest_batted_balls(
     player_name: str | None = None,
     start: str | None = None,
     end: str | None = None,
+    source: str = "single",
 ) -> int:
     """Fetch one hitter's balls in play for a season and store them.
 
@@ -68,10 +99,14 @@ def ingest_batted_balls(
         player_name: Display name; resolved from the data when omitted.
         start: ISO start date; defaults to ``{season}-03-01``.
         end: ISO end date; defaults to ``{season}-11-30``.
+        source: Which ingest is writing, recorded in ``statcast_tracked_players``.
 
     Returns:
         Number of batted-ball rows inserted.
     """
+    if not is_table(conn, "statcast_batted_balls"):
+        return _track_only(conn, "statcast_batted_balls", season, player_id, player_name, source)
+
     import pybaseball
 
     start = start or f"{season}-03-01"
@@ -84,6 +119,7 @@ def ingest_batted_balls(
             "DELETE FROM statcast_batted_balls WHERE player_id = ? AND season = ?",
             [player_id, season],
         )
+        untrack(conn, "statcast_batted_balls", player_id, season)
         return 0
 
     # Balls in play only — type 'X'. Strikeouts/walks (S/B) carry no batted-ball data.
@@ -93,6 +129,7 @@ def ingest_batted_balls(
             "DELETE FROM statcast_batted_balls WHERE player_id = ? AND season = ?",
             [player_id, season],
         )
+        untrack(conn, "statcast_batted_balls", player_id, season)
         return 0
 
     name = player_name
@@ -133,6 +170,7 @@ def ingest_batted_balls(
         "DELETE FROM statcast_batted_balls WHERE player_id = ? AND season = ?",
         [player_id, season],
     )
+    record_tracked(conn, "statcast_batted_balls", player_id, season, source, name)
     conn.executemany(
         """
         INSERT INTO statcast_batted_balls VALUES
@@ -153,6 +191,7 @@ def ingest_pitches(
     pitcher_name: str | None = None,
     start: str | None = None,
     end: str | None = None,
+    source: str = "single",
 ) -> int:
     """Fetch one pitcher's pitch-by-pitch data for a season and store it.
 
@@ -167,10 +206,14 @@ def ingest_pitches(
         pitcher_name: Display name; resolved from the data when omitted.
         start: ISO start date; defaults to ``{season}-03-01``.
         end: ISO end date; defaults to ``{season}-11-30``.
+        source: Which ingest is writing, recorded in ``statcast_tracked_players``.
 
     Returns:
         Number of pitch rows inserted.
     """
+    if not is_table(conn, "statcast_pitches"):
+        return _track_only(conn, "statcast_pitches", season, pitcher_id, pitcher_name, source)
+
     import pybaseball
 
     start = start or f"{season}-03-01"
@@ -183,6 +226,7 @@ def ingest_pitches(
             "DELETE FROM statcast_pitches WHERE pitcher_id = ? AND season = ?",
             [pitcher_id, season],
         )
+        untrack(conn, "statcast_pitches", pitcher_id, season)
         return 0
 
     df = df.query("pitch_type.notna()", engine="python")
@@ -191,6 +235,7 @@ def ingest_pitches(
             "DELETE FROM statcast_pitches WHERE pitcher_id = ? AND season = ?",
             [pitcher_id, season],
         )
+        untrack(conn, "statcast_pitches", pitcher_id, season)
         return 0
 
     name = pitcher_name
@@ -230,6 +275,7 @@ def ingest_pitches(
         "DELETE FROM statcast_pitches WHERE pitcher_id = ? AND season = ?",
         [pitcher_id, season],
     )
+    record_tracked(conn, "statcast_pitches", pitcher_id, season, source, name)
     conn.executemany(
         "INSERT INTO statcast_pitches VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
         rows,
@@ -245,6 +291,7 @@ def ingest_batter_pitches(
     batter_name: str | None = None,
     start: str | None = None,
     end: str | None = None,
+    source: str = "single",
 ) -> int:
     """Fetch every pitch a hitter faced for a season (not just balls in play).
 
@@ -259,10 +306,14 @@ def ingest_batter_pitches(
         batter_name: Display name; resolved from the data when omitted.
         start: ISO start date; defaults to ``{season}-03-01``.
         end: ISO end date; defaults to ``{season}-11-30``.
+        source: Which ingest is writing, recorded in ``statcast_tracked_players``.
 
     Returns:
         Number of pitch rows inserted.
     """
+    if not is_table(conn, "statcast_batter_pitches"):
+        return _track_only(conn, "statcast_batter_pitches", season, batter_id, batter_name, source)
+
     import pybaseball
 
     start = start or f"{season}-03-01"
@@ -275,6 +326,7 @@ def ingest_batter_pitches(
             "DELETE FROM statcast_batter_pitches WHERE batter_id = ? AND season = ?",
             [batter_id, season],
         )
+        untrack(conn, "statcast_batter_pitches", batter_id, season)
         return 0
 
     df = df.query("pitch_type.notna()", engine="python")
@@ -316,6 +368,7 @@ def ingest_batter_pitches(
         "DELETE FROM statcast_batter_pitches WHERE batter_id = ? AND season = ?",
         [batter_id, season],
     )
+    record_tracked(conn, "statcast_batter_pitches", batter_id, season, source, name)
     conn.executemany(
         "INSERT INTO statcast_batter_pitches VALUES "
         "(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
@@ -370,7 +423,9 @@ LEAGUE_GROUPS: dict[str, LeagueGroup] = {
         table="statcast_batter_pitches",
         id_col="batter_id",
         source="league-pitches",
-        fetch=lambda conn, season, pid: ingest_batter_pitches(conn, season, pid),
+        fetch=lambda conn, season, pid: ingest_batter_pitches(
+            conn, season, pid, source="league_fill"
+        ),
         describes="every pitch seen — the population behind swing-decision claims",
     ),
     "batted_balls": LeagueGroup(
@@ -378,7 +433,9 @@ LEAGUE_GROUPS: dict[str, LeagueGroup] = {
         table="statcast_batted_balls",
         id_col="player_id",
         source="league-batted-balls",
-        fetch=lambda conn, season, pid: ingest_batted_balls(conn, season, pid),
+        fetch=lambda conn, season, pid: ingest_batted_balls(
+            conn, season, pid, source="league_fill"
+        ),
         describes="balls in play — the population behind contact-quality claims",
     ),
 }
@@ -490,6 +547,7 @@ def ingest_batter_pitches_for(
     conn: duckdb.DuckDBPyConnection,
     season: int,
     players: list[tuple[int, str | None]],
+    track_source: str = "roster",
 ) -> dict[str, int]:
     """Ingest every pitch faced for several hitters; one ``ingest_runs`` row each.
 
@@ -502,6 +560,7 @@ def ingest_batter_pitches_for(
         conn: Write-mode padres.db connection.
         season: Season year.
         players: ``(player_id, player_name)`` pairs.
+        track_source: Which ingest is calling, recorded in ``statcast_tracked_players``.
 
     Returns:
         Dict mapping ``"<name|id>"`` → rows inserted. Per-player failures are
@@ -513,7 +572,7 @@ def ingest_batter_pitches_for(
         key = player_name or str(player_id)
         try:
             with record_run(conn, f"{source}/{player_id}") as run:
-                n = ingest_batter_pitches(conn, season, player_id)
+                n = ingest_batter_pitches(conn, season, player_id, source=track_source)
                 results[key] = n
                 run["rows_written"] = n
         except Exception as exc:
@@ -526,6 +585,7 @@ def ingest_batted_balls_for(
     conn: duckdb.DuckDBPyConnection,
     season: int,
     players: list[tuple[int, str | None]],
+    track_source: str = "roster",
 ) -> dict[str, int]:
     """Ingest batted balls for several hitters; one ``ingest_runs`` row each.
 
@@ -533,6 +593,7 @@ def ingest_batted_balls_for(
         conn: Write-mode padres.db connection.
         season: Season year.
         players: ``(player_id, player_name)`` pairs.
+        track_source: Which ingest is calling, recorded in ``statcast_tracked_players``.
 
     Returns:
         Dict mapping ``"<name|id>"`` → rows inserted. Per-player failures are
@@ -544,7 +605,7 @@ def ingest_batted_balls_for(
         key = player_name or str(player_id)
         try:
             with record_run(conn, f"{source}/{player_id}") as run:
-                n = ingest_batted_balls(conn, season, player_id, player_name)
+                n = ingest_batted_balls(conn, season, player_id, player_name, source=track_source)
                 results[key] = n
                 run["rows_written"] = n
         except Exception as exc:
@@ -557,6 +618,7 @@ def ingest_pitches_for(
     conn: duckdb.DuckDBPyConnection,
     season: int,
     pitchers: list[tuple[int, str | None]],
+    track_source: str = "roster",
 ) -> dict[str, int]:
     """Ingest pitch-by-pitch events for several pitchers; one ``ingest_runs`` row each.
 
@@ -564,6 +626,7 @@ def ingest_pitches_for(
         conn: Write-mode padres.db connection.
         season: Season year.
         pitchers: ``(pitcher_id, pitcher_name)`` pairs.
+        track_source: Which ingest is calling, recorded in ``statcast_tracked_players``.
 
     Returns:
         Dict mapping ``"<name|id>"`` → rows inserted. Per-pitcher failures are
@@ -575,7 +638,7 @@ def ingest_pitches_for(
         key = pitcher_name or str(pitcher_id)
         try:
             with record_run(conn, f"{source}/{pitcher_id}") as run:
-                n = ingest_pitches(conn, season, pitcher_id, pitcher_name)
+                n = ingest_pitches(conn, season, pitcher_id, pitcher_name, source=track_source)
                 results[key] = n
                 run["rows_written"] = n
         except Exception as exc:

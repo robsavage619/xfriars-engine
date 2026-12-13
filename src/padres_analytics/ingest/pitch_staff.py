@@ -64,7 +64,7 @@ def ingest_staff_pitches(conn: duckdb.DuckDBPyConnection, season: int) -> dict[s
             f"no Padres pitchers found for {season} in team_rosters or player_season_pitching; "
             "run `pad ingest roster` / pitcher seasons first"
         )
-    results = ingest_pitches_for(conn, season, staff)
+    results = ingest_pitches_for(conn, season, staff, track_source="pitch_staff")
     empty = sorted(name for name, n in results.items() if n == 0)
     if empty:
         logger.warning("staff pitches: %d of %d returned 0 rows: %s", len(empty), len(staff), empty)

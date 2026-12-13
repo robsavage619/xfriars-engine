@@ -267,6 +267,120 @@ LEFT JOIN (SELECT season, retro_code, min(franch_id) AS franch_id FROM xw_team_s
            GROUP BY ALL) h ON h.season = g.season AND h.retro_code = g.h_team
 """
 
+
+# Migration 2: per-player Statcast views over the league table, keeping today's population
+# through statcast_tracked_players. Each repeats the filter its ingest applies before storing
+# rows, and the date window the ingests fetch (March 1 to November 30 of the tracked season).
+_IN_SEASON = (
+    "CAST(a.game_date AS DATE) BETWEEN make_date(t.season, 3, 1) AND make_date(t.season, 11, 30)"
+)
+
+
+def _tracked_view(target: str, who: str, select: str, where: str) -> View:
+    """One same-population view; ``who`` is the league-table ID column the target keys on."""
+    return View(
+        f"{target}_tracked",
+        ("statcast_all_pitches", "statcast_tracked_players"),
+        f"""
+        SELECT {select}
+        FROM statcast_all_pitches a
+        JOIN statcast_tracked_players t
+          ON t.target_table = '{target}' AND t.player_id = a.{who}
+         AND t.season = year(CAST(a.game_date AS DATE))
+        WHERE {where} AND {_IN_SEASON}
+        """,
+    )
+
+
+_KEY = (
+    "CAST(a.game_pk AS INTEGER) AS game_pk, CAST(a.at_bat_number AS INTEGER) AS at_bat_number, "
+    "CAST(a.pitch_number AS INTEGER) AS pitch_number"
+)
+TRACKED_VIEWS: tuple[View, ...] = (
+    _tracked_view(
+        "statcast_pitches",
+        "pitcher",
+        "CAST(a.pitcher AS INTEGER) AS pitcher_id, t.display_name AS pitcher_name, t.season, "
+        f"a.game_type, CAST(a.game_date AS DATE) AS game_date, {_KEY}, a.pitch_type, "
+        "a.release_speed, a.pfx_x, a.pfx_z, a.plate_x, a.plate_z, a.sz_top, a.sz_bot, "
+        "a.release_pos_x, a.release_pos_z, a.description, a.stand, a.p_throws, "
+        "CAST(NULL AS TIMESTAMP) AS ingested_at",
+        "a.pitch_type IS NOT NULL",
+    ),
+    _tracked_view(
+        "statcast_batter_pitches",
+        "batter",
+        "CAST(a.batter AS INTEGER) AS batter_id, t.display_name AS batter_name, t.season, "
+        f"a.game_type, CAST(a.game_date AS DATE) AS game_date, {_KEY}, a.pitch_type, "
+        "a.plate_x, a.plate_z, a.sz_top, a.sz_bot, CAST(a.zone AS INTEGER) AS zone, "
+        "a.description, a.type, a.delta_run_exp, a.bat_speed, a.swing_length, "
+        "a.estimated_woba_using_speedangle AS estimated_woba, a.stand, a.p_throws, "
+        "CAST(NULL AS TIMESTAMP) AS ingested_at",
+        "a.pitch_type IS NOT NULL",
+    ),
+    _tracked_view(
+        "statcast_batted_balls",
+        "batter",
+        "CAST(a.batter AS INTEGER) AS player_id, t.display_name AS player_name, t.season, "
+        f"a.game_type, CAST(a.game_date AS DATE) AS game_date, {_KEY}, a.events, a.bb_type, "
+        "a.description, a.stand, a.p_throws, a.hc_x, a.hc_y, a.plate_x, a.plate_z, "
+        "a.launch_speed, CAST(a.launch_angle AS DOUBLE) AS launch_angle, "
+        "CAST(a.launch_speed_angle AS INTEGER) AS launch_speed_angle, "
+        "CAST(a.hit_distance_sc AS DOUBLE) AS hit_distance_sc, "
+        "a.estimated_woba_using_speedangle AS estimated_woba, "
+        "CAST(NULL AS TIMESTAMP) AS ingested_at",
+        "a.type = 'X'",
+    ),
+)
+
+# target -> (id column, columns C9 compares; ingested_at is the one the view cannot reproduce)
+_C9_TARGETS: dict[str, tuple[str, tuple[str, ...]]] = {
+    "statcast_pitches": (
+        "pitcher_id",
+        ("pitcher_name", "season", "game_type", "game_date", "pitch_type", "release_speed",
+         "pfx_x", "pfx_z", "plate_x", "plate_z", "sz_top", "sz_bot", "release_pos_x",
+         "release_pos_z", "description", "stand", "p_throws"),
+    ),
+    "statcast_batter_pitches": (
+        "batter_id",
+        ("batter_name", "season", "game_type", "game_date", "pitch_type", "plate_x", "plate_z",
+         "sz_top", "sz_bot", "zone", "description", "type", "delta_run_exp", "bat_speed",
+         "swing_length", "estimated_woba", "stand", "p_throws"),
+    ),
+    "statcast_batted_balls": (
+        "player_id",
+        ("player_name", "season", "game_type", "game_date", "events", "bb_type", "description",
+         "stand", "p_throws", "hc_x", "hc_y", "plate_x", "plate_z", "launch_speed",
+         "launch_angle", "launch_speed_angle", "hit_distance_sc", "estimated_woba"),
+    ),
+}  # fmt: skip
+
+
+def _c9_side(src: str, who: str, cols: tuple[str, ...]) -> str:
+    hashed = ", ".join(cols)
+    return (
+        f"SELECT {who} AS id, game_pk, at_bat_number, pitch_number, count(*) AS n, "
+        f"min(hash({hashed})) AS h FROM {src} GROUP BY ALL"
+    )
+
+
+def _c9_sql() -> str:
+    parts = []
+    for table, (who, cols) in _C9_TARGETS.items():
+        old = _c9_side(table, who, cols)
+        new = _c9_side(f"{table}_tracked", who, cols)
+        parts.append(
+            f"SELECT '{table}' AS target, coalesce(o.id, v.id) AS player_id, "
+            f"coalesce(o.game_pk, v.game_pk) AS game_pk, o.n AS table_rows, v.n AS view_rows, "
+            f"CASE WHEN o.n IS DISTINCT FROM v.n THEN 'row count' ELSE 'values differ' END AS why "
+            f"FROM ({old}) o FULL JOIN ({new}) v "
+            f"ON o.id = v.id AND o.game_pk = v.game_pk AND o.at_bat_number = v.at_bat_number "
+            f"AND o.pitch_number = v.pitch_number "
+            f"WHERE o.n IS DISTINCT FROM v.n OR o.h IS DISTINCT FROM v.h"
+        )
+    return "\nUNION ALL\n".join(parts) + "\nORDER BY 1, 2, 3"
+
+
 VIEWS: tuple[View, ...] = (
     View(
         "xw_team_season",
@@ -381,6 +495,8 @@ WHERE a.source = '{source}'
   AND a.source_id NOT IN (SELECT source_id FROM xw_unmapped WHERE source IN ({sources}))
 ORDER BY 1, 2
 """
+
+VIEWS = VIEWS + TRACKED_VIEWS
 
 CHECKS: tuple[Check, ...] = (
     Check(
@@ -519,6 +635,13 @@ CHECKS: tuple[Check, ...] = (
                           AND t.retro_code = g.visitor_retro AND t.in_retrosheet_major_logs))
         ORDER BY 1, 2
         """,
+    ),
+    Check(
+        "C9",
+        tuple(f"{t}{suffix}" for t in _C9_TARGETS for suffix in ("", "_tracked")),
+        "each per-player Statcast view equals the table it replaces: rows per key, both ways, "
+        "and the values detectors read",
+        _c9_sql(),
     ),
     Check(
         "C10",

@@ -31,6 +31,10 @@ live_app = typer.Typer(help="In-game (live) reads from the MLB GUMBO feed.")
 app.add_typer(live_app, name="live")
 predictions_app = typer.Typer(help="Self-grading predictions — log, grade, scorecard.")
 app.add_typer(predictions_app, name="predictions")
+statcast_app = typer.Typer(
+    help="League Statcast table: nightly append, tracked-player seed, cutover."
+)
+app.add_typer(statcast_app, name="statcast")
 metrics_app = typer.Typer(help="Engagement metrics — record what posts actually land.")
 app.add_typer(metrics_app, name="metrics")
 article_app = typer.Typer(help="Long-form deep dives — scaffold, render, list, publish to Medium.")
@@ -942,6 +946,90 @@ def ingest_all_events_cmd(
         typer.echo(f"{group}: {total} rows across {len(results)} players.")
         if empty:
             typer.echo(f"  no data for: {', '.join(empty)}")
+
+
+@statcast_app.command("append")
+def statcast_append_cmd(
+    start: str = typer.Option(
+        "", "--start", help="First day (YYYY-MM-DD). Default: last stored - 3."
+    ),
+    end: str = typer.Option("", "--end", help="Last day (YYYY-MM-DD). Default: yesterday."),
+) -> None:
+    """Append the newest league Statcast pitches. Idempotent; safe to run every night."""
+    configure_logging()
+    from padres_analytics.ingest.league_append import run_append
+    from padres_analytics.storage.db import connect
+    from padres_analytics.storage.schemas import initialize
+
+    last = date.fromisoformat(end) if end else _la_today() - timedelta(days=1)
+    with connect() as conn:
+        initialize(conn)
+        try:
+            result = run_append(conn, date.fromisoformat(start) if start else None, last)
+        except (RuntimeError, ValueError) as exc:
+            typer.echo(f"Error: {exc}", err=True)
+            raise typer.Exit(ERR) from exc
+    typer.echo(f"wrote {result.rows} rows over {len(result.days)} day(s)")
+    if result.empty:
+        typer.echo(f"empty, left untouched: {', '.join(result.empty)}")
+
+
+@statcast_app.command("seed")
+def statcast_seed_cmd() -> None:
+    """One-time: fill statcast_tracked_players from the three per-player tables."""
+    configure_logging()
+    from padres_analytics.storage.db import connect
+    from padres_analytics.storage.schemas import initialize
+    from padres_analytics.storage.tracked import CutoverRefusedError, seed_tracked
+
+    with connect() as conn:
+        initialize(conn)
+        try:
+            added = seed_tracked(conn)
+        except CutoverRefusedError as exc:
+            typer.echo(f"Error: {exc}", err=True)
+            raise typer.Exit(ERR) from exc
+    for table, n in added.items():
+        typer.echo(f"{table}: {n} player-seasons added")
+
+
+@statcast_app.command("check")
+def statcast_check_cmd() -> None:
+    """Run C9 (view vs table) and C10 (game logs) and print the verdicts."""
+    configure_logging()
+    from padres_analytics.storage.db import attach_trades, connect
+    from padres_analytics.storage.history import create_views, run_checks
+
+    with connect() as conn:
+        attach_trades(conn)
+        create_views(conn, temporary=True)
+        results = run_checks(conn, ("C9", "C10"))
+    bad = 0
+    for r in results:
+        typer.echo(f"{r.name}: {r.status} ({r.failing} failing) {r.detail}")
+        for row in r.sample[:5]:
+            typer.echo(f"    {row}")
+        bad += r.status != "pass"
+    raise typer.Exit(1 if bad else 0)
+
+
+@statcast_app.command("cutover")
+def statcast_cutover_cmd() -> None:
+    """Replace the per-player tables with views, only if C9 and C10 pass. Keeps the old tables."""
+    configure_logging()
+    from padres_analytics.storage.db import attach_trades, connect
+    from padres_analytics.storage.schemas import initialize
+    from padres_analytics.storage.tracked import CutoverRefusedError, cutover
+
+    with connect() as conn:
+        initialize(conn)
+        attach_trades(conn)
+        try:
+            done = cutover(conn)
+        except CutoverRefusedError as exc:
+            typer.echo(f"Refused: {exc}", err=True)
+            raise typer.Exit(ERR) from exc
+    typer.echo(f"views now: {', '.join(done)}; old tables kept as <name>_retired")
 
 
 @metrics_app.command("record")

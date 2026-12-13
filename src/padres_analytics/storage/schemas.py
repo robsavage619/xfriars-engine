@@ -7,6 +7,7 @@ Schemas evolve via additive migrations only. Every table carries
 from __future__ import annotations
 
 import logging
+import re
 
 import duckdb
 
@@ -14,7 +15,7 @@ from padres_analytics.storage.history_tables import TABLES
 
 logger = logging.getLogger(__name__)
 
-SCHEMA_VERSION = 25
+SCHEMA_VERSION = 26
 
 DDL_STATEMENTS: tuple[str, ...] = (
     """
@@ -896,10 +897,34 @@ CREATE TABLE IF NOT EXISTS negro_league_club_xw (
 )
 """
 
+# Migration 2: who each per-player Statcast view includes. The four ingests write it at fetch
+# time, one row per player-season per target table; the same-population views join the league
+# table to it, so the ingests stay the one place that decides who is in.
+STATCAST_TRACKED_PLAYERS = """
+CREATE TABLE IF NOT EXISTS statcast_tracked_players (
+    player_id INTEGER NOT NULL,
+    season INTEGER NOT NULL,
+    target_table VARCHAR NOT NULL
+        CHECK (target_table IN ('statcast_pitches', 'statcast_batter_pitches',
+                                'statcast_batted_balls')),
+    sources VARCHAR[] NOT NULL,
+    display_name VARCHAR,
+    PRIMARY KEY (player_id, season, target_table)
+)
+"""
+
+# Once a per-player table is retired its name belongs to a view, and these statements, which
+# name the table, can no longer run against it.
+CUTOVER_TABLES: tuple[str, ...] = (
+    "statcast_pitches",
+    "statcast_batter_pitches",
+    "statcast_batted_balls",
+)
+
 DDL_STATEMENTS = (
     DDL_STATEMENTS
     + tuple(t.ddl() for t in TABLES)
-    + (XW_ALLOWLIST, HISTORY_KNOWN_DISAGREEMENTS, NEGRO_LEAGUE_CLUB_XW)
+    + (XW_ALLOWLIST, HISTORY_KNOWN_DISAGREEMENTS, NEGRO_LEAGUE_CLUB_XW, STATCAST_TRACKED_PLAYERS)
     + HISTORY_KNOWN_DISAGREEMENTS_SEED
     + HISTORY_VIEWS
 )
@@ -923,16 +948,31 @@ COLUMN_MIGRATIONS: tuple[tuple[str, str], ...] = (
 )
 
 
+def _cut_over(conn: duckdb.DuckDBPyConnection) -> tuple[str, ...]:
+    """The per-player Statcast names that are views now, so their table DDL must not run."""
+    rows = conn.execute(
+        "SELECT table_name FROM information_schema.tables "
+        "WHERE table_schema = 'main' AND table_type = 'VIEW' AND table_name IN "
+        f"({', '.join(repr(t) for t in CUTOVER_TABLES)})"
+    ).fetchall()
+    return tuple(str(r[0]) for r in rows)
+
+
 def initialize(conn: duckdb.DuckDBPyConnection) -> None:
     """Create all tables idempotently, apply column migrations, record version.
 
     Args:
         conn: An open write-mode DuckDB connection to padres.db.
     """
+    retired = _cut_over(conn)
     for stmt in DDL_STATEMENTS:
+        if any(re.search(rf"\b(?:TABLE IF NOT EXISTS|ON) {t}\b", stmt) for t in retired):
+            continue
         conn.execute(stmt)
 
     for table, column in COLUMN_MIGRATIONS:
+        if table in retired:
+            continue
         try:
             conn.execute(f"ALTER TABLE {table} ADD COLUMN IF NOT EXISTS {column}")
         except duckdb.Error as exc:

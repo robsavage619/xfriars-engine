@@ -524,6 +524,29 @@ a season for 1934-1936. What's left gets measured during the build:
   holds it. `league_tag` on the matched view is the game log's `h_league`; C15 resolves
   an unmatched game's league through `xw_team_season`. Nothing has run on real data yet:
   expect C7, C11, C13 and C15 to fail on first run and become review lists.
+- Steps 7 and 8 as built (December 12, schema v26, local commits only, not yet run on the
+  real database). Migration 1: C10 compares `hist.game_logs` with `games` for the Padres,
+  1990-2024, per season (games, wins, losses). `detect/drought.py` and
+  `detect/historical.py` now read `games`, the coverage `ONE_RUN_HISTORY` capability moved to
+  the Retrosheet game-log domain, and the test fixtures build `games` rows. The detectors keep
+  their 1990 floor, so the published "since 1990" claims don't change; widening to 1969 is an
+  editorial call. `historical.py`'s coverage label reads 1990-2025 now because `games` holds
+  2025. Nothing drops `hist.game_logs`: it lives in `trades.db`, another project's file.
+  Migration 2: `statcast_tracked_players` (primary key player, season, target table); the
+  three base ingests record membership when they store rows and clear it on an empty fetch;
+  the roster, pitching-staff, single-player and league-fill ingests pass their name as
+  `sources`; `seed_tracked` fills it once from each table's own rows. The views
+  `statcast_pitches_tracked`, `statcast_batter_pitches_tracked` and
+  `statcast_batted_balls_tracked` repeat each ingest's filter and its March 1 to November 30
+  window; C9 compares each with its table, rows per key both ways plus the values detectors
+  read (`ingested_at` is the one column a view cannot reproduce). Cutover runs only when C9
+  and C10 both pass: it renames each table to `<name>_retired`, makes the original name a
+  view, and leaves the retired tables for a later hand drop. After cutover the base ingests
+  record membership and fetch nothing, since the nightly league append supplies the rows.
+  `initialize` skips DDL for a name that is a view. The append (`pad statcast append`)
+  replaces one day at a time in a transaction, leaves an empty day alone, re-fetches the last
+  three days for Statcast's corrections, and fails loudly on any failed day. Population is
+  unchanged.
 - Ordering rule for the allowlists. No C2, C3 or C4 allowlist entry is written
   until the per-claim `xw_unmapped` lookup is wired into `can_support`. Today
   nothing reads `xw_unmapped`, and `coverage.audit` and `can_support` never call
