@@ -42,13 +42,13 @@
 
 ### Requirement: Reconciliation names its gaps
 
-#### Scenario: Matching season
-- **WHEN** derived and official totals agree for every batter
-- **THEN** the check reports all players matching and exits 0
+#### Scenario: League totals gate
+- **WHEN** derived league PA matches Lahman's AB + BB + HBP + SF + SH within tolerance
+- **THEN** the check passes, and it fails when one extra appearance pushes the gap past tolerance
 
 #### Scenario: One batter off
-- **WHEN** one batter's derived PA differs from the official figure
-- **THEN** that batter is in the largest-differences list with both numbers
+- **WHEN** one batter's derived PA differs from `player_season_batting`
+- **THEN** that batter is in the largest-differences list with both numbers, and the check still passes if the league totals match
 
 ### Requirement: The append records its checks
 

@@ -17,9 +17,10 @@ For a season, optionally through a date:
 2. **Duplicates.** Pitch rows beyond one per (game_pk, at_bat_number, pitch_number).
 3. **Incomplete.** At-bats without an ending event, counted, with a sample.
 4. **Ending events.** Rows with an event on a pitch other than the last of its at-bat.
-5. **Reconciliation.** Derived PA, AB, H, 2B, 3B, HR, BB, SO per batter against `player_season_batting` summed over teams. The derived side is cut at the official data's ingest date minus one day, so an in-season check compares like with like. Reports players compared, players matching exactly, league totals on both sides, the summed absolute difference per stat, and the ten largest player differences.
+5. **Reconciliation, league totals (the gate).** Derived regular-season totals for PA, AB, H, 2B, 3B, HR, BB, SO, HBP, SF and SH against `lahman_batting` summed over every stint (through 2025). Lahman's PA is AB + BB + HBP + SF + SH, so it leaves out catcher interference, and the derived side is expected to run about that much higher (under 0.05 percent). With a `--through` date the check reports "partial season" and gates on nothing.
+6. **Reconciliation, players (information only).** Derived totals per batter against `player_season_batting`, cut at its ingest date minus one day. The first iMac run showed this table is built from per-team roster pulls, so a player who changed clubs can be missing a stint (Carlos Santana's 2025 row holds 8 games for one club). It cannot gate. For a season Lahman does not cover, such as 2026, it is the only official source and gates instead.
 
-`fail` is true on a missing or extra game, a duplicate, or a league PA total differing from the official by more than `PA_TOLERANCE` (0.1 percent as first set; the first iMac run is recorded in the docs and the figure is revisited there, not tuned silently).
+`fail` is true on a missing or extra game, a duplicate, or the gating league PA total differing from the official by more than `PA_TOLERANCE` (0.1 percent as first set; the first iMac run is recorded in the docs and the figure is revisited there, not tuned silently).
 
 ## Append check
 

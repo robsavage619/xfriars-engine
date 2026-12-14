@@ -82,10 +82,14 @@ def pitch_integrity(
     }
 
 
-def reconcile(
+def reconcile_players(
     conn: duckdb.DuckDBPyConnection, season: int, through: date | None = None
 ) -> dict[str, Any]:
-    """Derived season totals per batter against ``player_season_batting``."""
+    """Derived season totals per batter against ``player_season_batting``.
+
+    Informational only: that table is built from per-team roster pulls, so a player who
+    changed clubs can be missing a stint and look short. The first iMac run showed it.
+    """
     try:
         ing = conn.execute(
             "SELECT max(CAST(ingested_at AS DATE)) FROM player_season_batting WHERE season = ?",
@@ -145,20 +149,68 @@ def reconcile(
     }
 
 
+LAHMAN = {"ab": "AB", "h": "H", "doubles": '"2B"', "triples": '"3B"', "hr": "HR", "bb": "BB",
+          "so": "SO", "hbp": "HBP", "sf": "SF", "sh": "SH"}  # fmt: skip
+
+
+def reconcile_league(conn: duckdb.DuckDBPyConnection, season: int) -> dict[str, Any]:
+    """League totals for a finished season against Lahman, which sums every stint.
+
+    Lahman's plate appearances are AB + BB + HBP + SF + SH, so they leave out catcher
+    interference; the derived side counts it, and the gap is expected to be about that size.
+    """
+    try:
+        row = conn.execute(
+            "SELECT "
+            + ", ".join(f"coalesce(sum({c}), 0)" for c in LAHMAN.values())
+            + " FROM lahman_batting WHERE yearID = ?",
+            [season],
+        ).fetchone()
+    except duckdb.CatalogException:
+        return {"status": "lahman_batting does not exist"}
+    if row is None or not row[0]:
+        return {"status": f"no Lahman rows for {season}"}
+    off = dict(zip(LAHMAN, row, strict=True))
+    off["pa"] = off["ab"] + off["bb"] + off["hbp"] + off["sf"] + off["sh"]
+    dcols = ", ".join(f"coalesce(sum({k}), 0)" for k in ("pa", *LAHMAN))
+    drow = conn.execute(
+        f"SELECT {dcols} FROM league_hitter_days WHERE season = ? AND game_type = 'R'", [season]
+    ).fetchone()
+    der = dict(zip(("pa", *LAHMAN), drow or (), strict=False))
+    ratio = abs(der["pa"] - off["pa"]) / max(off["pa"], 1)
+    return {
+        "source": "lahman_batting",
+        "derived": der,
+        "official": off,
+        "diff": {k: der[k] - off[k] for k in der},
+        "league_pa_gap_ratio": round(ratio, 6),
+    }
+
+
 def check(
     conn: duckdb.DuckDBPyConnection, season: int, through: date | None = None
 ) -> dict[str, Any]:
     """All checks for a season. Writes nothing. ``fail`` is true on the conditions in design.md."""
     g = games(conn, season, through)
     integrity = pitch_integrity(conn, season, through)
-    rec = reconcile(conn, season, through)
+    players = reconcile_players(conn, season, through)
+    league = reconcile_league(conn, season) if through is None else {"status": "partial season"}
+    gate = league if "league_pa_gap_ratio" in league else players
     fail = bool(
         g["missing_count"]
         or g["extra_count"]
         or integrity["duplicate_pitch_keys"]
-        or rec.get("league_pa_gap_ratio", 0) > PA_TOLERANCE
+        or float(gate.get("league_pa_gap_ratio", 0)) > PA_TOLERANCE
     )
-    return {"season": season, "games": g, "pitches": integrity, "reconcile": rec, "fail": fail}
+    return {
+        "season": season,
+        "games": g,
+        "pitches": integrity,
+        "league": league,
+        "players": players,
+        "gate": "lahman_batting" if gate is league else "player_season_batting",
+        "fail": fail,
+    }
 
 
 def append_checks(

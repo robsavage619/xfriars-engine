@@ -120,10 +120,10 @@ def test_reconcile_match_and_one_batter_off(db):
     for ab, ev in ((1, "single"), (2, "strikeout")):
         pitch(db, 1, ab, 1, 10, event=ev)
     official(db, 10, pa=2, ab=2, hits=1, so=1)
-    rec = pa.reconcile(db, SEASON)
+    rec = pa.reconcile_players(db, SEASON)
     assert rec["exact_matches"] == 1 and rec["league_pa_gap_ratio"] == 0
     official(db, 20, pa=5, ab=5)
-    rec = pa.reconcile(db, SEASON)
+    rec = pa.reconcile_players(db, SEASON)
     assert rec["largest_pa_differences"][0] == {"player_id": 20, "derived": 0, "official": 5}
     assert pa.check(db, SEASON)["fail"] is True
 
@@ -159,7 +159,38 @@ def test_append_run_records_the_checks(db):
 
 
 def test_reconcile_without_official_table(db):
-    assert "does not exist" in pa.reconcile(db, SEASON)["status"]
+    assert "does not exist" in pa.reconcile_players(db, SEASON)["status"]
+
+
+def lahman(db, ab, h, bb, so, hbp=0, sf=0, sh=0):
+    db.execute(
+        "INSERT INTO lahman_batting (playerID, yearID, stint, AB, H, BB, SO, HBP, SF, SH, HR) "
+        "VALUES ('x', ?, 1, ?, ?, ?, ?, ?, ?, ?, 0)",
+        [SEASON, ab, h, bb, so, hbp, sf, sh],
+    )
+
+
+def test_league_reconcile_gates_on_lahman(db):
+    sched(db, 1)
+    for ab, ev in ((1, "single"), (2, "strikeout"), (3, "walk")):
+        pitch(db, 1, ab, 1, 10, event=ev)
+    lahman(db, ab=2, h=1, bb=1, so=1)
+    league = pa.reconcile_league(db, SEASON)
+    assert league["official"]["pa"] == 3 and league["league_pa_gap_ratio"] == 0
+    assert pa.check(db, SEASON)["gate"] == "lahman_batting"
+    pitch(db, 1, 4, 1, 11, event="single")
+    assert pa.reconcile_league(db, SEASON)["league_pa_gap_ratio"] > pa.PA_TOLERANCE
+    assert pa.check(db, SEASON)["fail"] is True
+
+
+def test_player_gap_alone_does_not_fail_when_lahman_matches(db):
+    sched(db, 1)
+    pitch(db, 1, 1, 1, 10, event="single")
+    lahman(db, ab=1, h=1, bb=0, so=0)
+    official(db, 10, pa=1, ab=1, hits=1)
+    official(db, 20, pa=400, ab=380)
+    out = pa.check(db, SEASON)
+    assert out["players"]["largest_pa_differences"] and out["fail"] is False
 
 
 def test_views_exist_after_init_and_version(db):
