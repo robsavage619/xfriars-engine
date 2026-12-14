@@ -103,6 +103,59 @@ def load_lines(conn: duckdb.DuckDBPyConnection, seasons: tuple[int, ...]) -> lis
     ]
 
 
+def load_responsible(
+    conn: duckdb.DuckDBPyConnection, seasons: tuple[int, ...]
+) -> dict[tuple[str, str], int]:
+    """Runs charged to the responsible pitcher, per game and pitcher.
+
+    A batter or runner scoring (destination 4 to 6) is charged to the pitcher responsible
+    for that batter or runner. Season totals must equal event runs within 0.1 percent.
+    """
+    marks = ", ".join("?" for _ in seasons)
+    legs = [
+        ("RESP_PIT_ID", "BAT_DEST_ID"),
+        ("RUN1_RESP_PIT_ID", "RUN1_DEST_ID"),
+        ("RUN2_RESP_PIT_ID", "RUN2_DEST_ID"),
+        ("RUN3_RESP_PIT_ID", "RUN3_DEST_ID"),
+    ]
+    parts = " UNION ALL ".join(
+        f"SELECT GAME_ID, season, {who} AS pit FROM retrosheet_events "
+        f"WHERE {dest} BETWEEN 4 AND 6 AND {who} IS NOT NULL"
+        for who, dest in legs
+    )
+    rows = conn.execute(
+        f"""
+        SELECT e.GAME_ID, e.pit, e.season, count(*)
+        FROM ({parts}) e JOIN retrosheet_events_matched m ON e.GAME_ID = m.GAME_ID
+        WHERE m.season IN ({marks})
+        GROUP BY e.GAME_ID, e.pit, e.season
+        """,
+        list(seasons),
+    ).fetchall()
+    totals = dict(
+        conn.execute(
+            f"""
+            SELECT m.season, sum(e.EVENT_RUNS_CT)
+            FROM retrosheet_events e JOIN retrosheet_events_matched m ON e.GAME_ID = m.GAME_ID
+            WHERE m.season IN ({marks}) GROUP BY m.season
+            """,
+            list(seasons),
+        ).fetchall()
+    )
+    charged: dict[int, int] = defaultdict(int)
+    out: dict[tuple[str, str], int] = {}
+    for gid, pit, season, n in rows:
+        out[(gid, pit)] = out.get((gid, pit), 0) + int(n)
+        charged[season] += int(n)
+    for season, total in totals.items():
+        if total and abs(charged[season] - total) > 0.001 * total:
+            raise ValueError(
+                f"RESPONSIBLE_MISMATCH: season {season} charged {charged[season]} runs, "
+                f"events hold {total}"
+            )
+    return out
+
+
 def _consecutive(days: set[int], day: int) -> int:
     run = 0
     while day - 1 - run in days:

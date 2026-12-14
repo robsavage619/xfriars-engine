@@ -332,3 +332,16 @@ uv run pad study usage-calibrate --test 2023-2025 --seed usage-2026-12-13 --name
 ```
 
 Labels: `improved` (beats the league arm and the placebo), `placebo_not_beaten`, `worse`, `no_detectable_effect` (interval spans 0 and the test could have seen a 2 percent CRPS gain), `inconclusive` (spans 0 and it could not). The output states `detectable`. Reusing a name with different settings is refused. Run the primary once, then the confirmation once; it is a second look at seasons attempt 1 already scored.
+
+#### Responsible-pitcher attribution (`--attribution responsible`)
+
+Contract: `openspec/changes/lab-usage-responsible/`. Rates use runs charged to the pitcher responsible for each batter and runner, shrunk with a prior of 600 decayed outs, and scaled to the league mound rate so the target stays the same. The run aborts if responsible runs do not match event runs within 0.1 percent for any season. The label comes from a calibration slope turned into runs per three-out reassignment between a 90th and a 10th percentile reliever, against a threshold fixed in the manifest.
+
+```bash
+uv run pad study usage-calibrate --attribution responsible --test 2010-2014 --seed usage-resp-2026-12-14 --name usage-resp-primary --ledger private/calibration/ledger.jsonl > private/calibration/usage-resp-primary.json
+uv run pad study usage-calibrate --attribution responsible --test 2015-2019 --seed usage-resp-2026-12-14 --name usage-resp-look-1 --second-look --ledger private/calibration/ledger.jsonl > private/calibration/usage-resp-look-1.json
+uv run pad study usage-calibrate --attribution responsible --test 2023-2025 --seed usage-resp-2026-12-14 --name usage-resp-look-2 --second-look --ledger private/calibration/ledger.jsonl > private/calibration/usage-resp-look-2.json
+uv run pad study usage-reconcile --primary private/calibration/usage-resp-primary.json --look private/calibration/usage-resp-look-1.json --look private/calibration/usage-resp-look-2.json
+```
+
+Labels: `information_detected` (slope interval above 0 and the placebo beaten), `no_decision_sized_information` (the upper bound of slope times the reassignment gap is under the threshold), `inconclusive`. Reconcile makes the primary label stand only if every second look has the same slope direction.

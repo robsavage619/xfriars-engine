@@ -55,7 +55,9 @@ def _window(origin: int) -> tuple[int, ...]:
     return tuple(s for s in range(origin - WINDOW, origin) if s not in SKIP_SEASONS)
 
 
-def fit_rates(lines: list[Line], origin: int, appeared: dict[str, set[int]]) -> Fit:
+def fit_rates(
+    lines: list[Line], origin: int, appeared: dict[str, set[int]], prior: int = PRIOR_OUTS
+) -> Fit:
     """Decayed, shrunk pitcher rates and pooled fatigue multipliers from seasons before origin."""
     seasons = set(_window(origin))
     pen = [x for x in lines if x.season in seasons and not x.starter]
@@ -76,7 +78,7 @@ def fit_rates(lines: list[Line], origin: int, appeared: dict[str, set[int]]) -> 
     if wo == 0:
         raise ValueError(f"NO_FIT_DATA: no bullpen outs before {origin}")
     league = wr / wo
-    rates = {p: (run_by[p] + PRIOR_OUTS * league) / (out_by[p] + PRIOR_OUTS) for p in out_by}
+    rates = {p: (run_by[p] + prior * league) / (out_by[p] + prior) for p in out_by}
     base = cell_r[0] / cell_o[0] if cell_o[0] else league
     fatigue = {"0": 1.0}
     for b in (1, 2, 3):
@@ -283,6 +285,214 @@ def append_ledger(path: Path, result: dict[str, Any]) -> None:
         "detectable": {a: c["detectable"] for a, c in result["comparisons"].items()},
         "series": result["series"],
         "second_look": result["second_look"],
+        "slope": result.get("slope"),
     }
     with path.open("a", encoding="utf-8") as handle:
         handle.write(json.dumps(line, sort_keys=True) + "\n")
+
+
+RESP_ARMS = {"resp_k600": ("resp", 600), "resp_k150": ("resp", 150), "mound_k600": ("mound", 600)}
+PRIMARY = "resp_k600"
+DECISION_THRESHOLD = 0.05
+ELIGIBLE_OUTS = 150
+REASSIGNED_OUTS = 3
+
+
+def fit_responsible(
+    lines: list[Line],
+    origin: int,
+    resp: dict[tuple[str, str], int],
+    prior: int,
+) -> tuple[Fit, dict[str, float]]:
+    """Shrunk relative quality from responsible runs, scaled to the league mound rate.
+
+    Returns the fit (rates in mound-run units, so the target stays comparable) and each
+    pitcher's decayed outs.
+    """
+    seasons = set(_window(origin))
+    pen = [x for x in lines if x.season in seasons and not x.starter]
+    wo = wr = wm = 0.0
+    out_by: dict[str, float] = defaultdict(float)
+    run_by: dict[str, float] = defaultdict(float)
+    for x in pen:
+        w = 0.5 ** ((origin - x.season) / HALF_LIFE)
+        r = resp.get((x.game_id, x.pit), 0)
+        wo += w * x.outs
+        wr += w * r
+        wm += w * x.runs
+        out_by[x.pit] += w * x.outs
+        run_by[x.pit] += w * r
+    if wo == 0 or wr == 0:
+        raise ValueError(f"NO_FIT_DATA: no bullpen outs or responsible runs before {origin}")
+    league_resp = wr / wo
+    league = wm / wo
+    rates = {
+        p: league * ((run_by[p] + prior * league_resp) / (out_by[p] + prior)) / league_resp
+        for p in out_by
+    }
+    return Fit(league, rates, dict.fromkeys("0123", 1.0)), dict(out_by)
+
+
+def decision_gap(fit: Fit, weighted_outs: dict[str, float]) -> float:
+    """Runs saved by moving three outs from a 10th to a 90th percentile reliever."""
+    rates = sorted(r for p, r in fit.rates.items() if weighted_outs.get(p, 0.0) >= ELIGIBLE_OUTS)
+    if len(rates) < 10:
+        raise ValueError("NO_DECISION_GAP: fewer than 10 eligible relievers")
+    lo, hi = rates[int(0.1 * (len(rates) - 1))], rates[int(0.9 * (len(rates) - 1))]
+    return REASSIGNED_OUTS * (hi - lo)
+
+
+def slope(x: list[float], y: list[float]) -> float:
+    """Least squares slope of y on x with an intercept."""
+    mx, my = fmean(x), fmean(y)
+    var = sum((a - mx) ** 2 for a in x)
+    return sum((a - mx) * (b - my) for a, b in zip(x, y, strict=True)) / var if var else 0.0
+
+
+def slope_interval(x: list[float], y: list[float], seed: str) -> dict[str, float]:
+    """Slope and a 95 percent bootstrap interval over series."""
+    rng = _rng(f"{seed}/slope")
+    idx = range(len(x))
+    draws = []
+    for _ in range(RESAMPLES):
+        pick_ = rng.choices(idx, k=len(x))
+        draws.append(slope([x[i] for i in pick_], [y[i] for i in pick_]))
+    draws.sort()
+    return {
+        "b": slope(x, y),
+        "low": draws[int(0.025 * (RESAMPLES - 1))],
+        "high": draws[int(0.975 * (RESAMPLES - 1))],
+    }
+
+
+def responsible_label(
+    b: dict[str, float], gap: float, vs_placebo: dict[str, float], threshold: float
+) -> str:
+    """Label from the slope interval, the decision gap and the placebo comparison."""
+    if b["low"] > 0 and vs_placebo["high"] < 0:
+        return "information_detected"
+    if b["high"] * gap < threshold:
+        return "no_decision_sized_information"
+    return "inconclusive"
+
+
+def reconcile(primary: dict[str, Any], looks: list[dict[str, Any]]) -> str:
+    """The primary label stands only if every second look has the same slope direction."""
+    sign = primary["slope"]["b"] > 0
+    if any((r["slope"]["b"] > 0) != sign for r in looks):
+        return "inconclusive"
+    return primary["labels"][PRIMARY]
+
+
+def run_responsible(
+    lines: list[Line],
+    resp: dict[tuple[str, str], int],
+    test: tuple[int, ...],
+    seed: str,
+    per_season: int,
+    draws: int,
+    second_look: bool = False,
+    name: str = "usage-responsible",
+    threshold: float = DECISION_THRESHOLD,
+) -> dict[str, Any]:
+    """Score responsible-run arms on held-out series and decide the decision-sized label."""
+    ctx = context(lines)
+    arms = ("league", *RESP_ARMS, "placebo")
+    scores: dict[str, list[float]] = {a: [] for a in arms}
+    xs: list[float] = []
+    ys: list[float] = []
+    season_of: list[int] = []
+    gaps: dict[str, float] = {}
+    shocks: dict[str, dict[str, float]] = {}
+    for t in test:
+        units = pick(find_units([x for x in lines if x.season == t])[0], per_season, seed)
+        prior_units, _ = find_units([x for x in lines if x.season == t - 1])
+        fits: dict[str, Fit] = {}
+        shock_fits: dict[str, Fit] = {}
+        for arm, (kind, k) in RESP_ARMS.items():
+            if kind == "resp":
+                fits[arm], weights = fit_responsible(lines, t, resp, k)
+                shock_fits[arm], _ = fit_responsible(lines, t - 1, resp, k)
+                if arm == PRIMARY:
+                    gaps[str(t)] = decision_gap(fits[arm], weights)
+            else:
+                fits[arm] = fit_rates(lines, t, ctx.appeared, k)
+                shock_fits[arm] = fit_rates(lines, t - 1, ctx.appeared, k)
+        fits["league"], shock_fits["league"] = fits[PRIMARY], shock_fits[PRIMARY]
+        fits["placebo"], shock_fits["placebo"] = fits[PRIMARY], shock_fits[PRIMARY]
+        kinds = {"league": "league", "placebo": "placebo"}
+        sd = {
+            a: fit_shock(prior_units, kinds.get(a, "pitcher"), shock_fits[a], ctx, f"{seed}/{a}")
+            for a in arms
+        }
+        shocks[str(t)] = sd
+        for u in units:
+            means = {
+                a: game_means(
+                    u, kinds.get(a, "pitcher"), fits[a], ctx, _rng(f"{seed}/{u.uid}/placebo")
+                )
+                for a in arms
+            }
+            for a in arms:
+                sample = draw(means[a], sd[a], _rng(f"{seed}/{u.uid}/{a}/draws"), draws)
+                scores[a].append(crps(sample, u.runs))
+            xs.append(sum(means[PRIMARY]) - sum(means["league"]))
+            ys.append(u.runs - sum(means["league"]))
+            season_of.append(t)
+    if not season_of:
+        raise ValueError("NO_SERIES: no held-out series in the test seasons")
+    base = fmean(scores["league"])
+    gap = fmean([gaps[str(t)] for t in season_of])
+    b = slope_interval(xs, ys, seed)
+    result: dict[str, Any] = {
+        "manifest": manifest_responsible(
+            test, seed, per_season, draws, second_look, name, threshold
+        ),
+        "series": len(season_of),
+        "mean_crps": {a: fmean(scores[a]) for a in arms},
+        "shock_sd": shocks,
+        "comparisons": {},
+        "slope": {**b, "gap": gap, "effect": b["b"] * gap, "effect_high": b["high"] * gap},
+        "decision_gap_by_season": gaps,
+        "labels": {},
+        "second_look": second_look,
+    }
+    for arm in RESP_ARMS:
+        d = [a - c for a, c in zip(scores[arm], scores["league"], strict=True)]
+        dp = [a - c for a, c in zip(scores[arm], scores["placebo"], strict=True)]
+        vs_league = bootstrap(d, f"{seed}/{arm}")
+        result["comparisons"][arm] = {
+            "vs_league": vs_league,
+            "vs_placebo": bootstrap(dp, f"{seed}/{arm}/placebo"),
+            "detectable": POWER_MULTIPLIER * vs_league["se"],
+            "meaningful_gain": MEANINGFUL * base,
+        }
+    result["labels"][PRIMARY] = responsible_label(
+        b, gap, result["comparisons"][PRIMARY]["vs_placebo"], threshold
+    )
+    return result
+
+
+def manifest_responsible(
+    test: tuple[int, ...],
+    seed: str,
+    per_season: int,
+    draws: int,
+    second_look: bool,
+    name: str,
+    threshold: float,
+) -> dict[str, Any]:
+    """The protocol, fixed before scoring."""
+    base = manifest(test, seed, per_season, draws, second_look, name)
+    base.update(
+        {
+            "arms": ["league", *RESP_ARMS, "placebo"],
+            "primary": PRIMARY,
+            "arm_priors": {a: k for a, (_, k) in RESP_ARMS.items()},
+            "decision_threshold_runs": threshold,
+            "reassigned_outs": REASSIGNED_OUTS,
+            "eligible_outs": ELIGIBLE_OUTS,
+            "prior_exposure": "2015-2019 and 2023-2025 were scored by usage-model v1",
+        }
+    )
+    return base

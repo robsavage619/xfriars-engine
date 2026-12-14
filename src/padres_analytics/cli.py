@@ -3638,6 +3638,8 @@ def study_usage_calibrate(
     name: str = typer.Option(..., "--name"),
     second_look: bool = typer.Option(False, "--second-look"),
     ledger: Path | None = typer.Option(None, "--ledger"),
+    attribution: str = typer.Option("mound", "--attribution", help="mound or responsible"),
+    threshold: float = typer.Option(0.05, "--decision-threshold"),
 ) -> None:
     """Score per-pitcher rates against the league rate on held-out series, given realized usage."""
     from padres_analytics.storage.db import connect
@@ -3648,13 +3650,36 @@ def study_usage_calibrate(
     try:
         with connect(read_only=True) as conn:
             lines = um.load(conn, seasons)
-        result = um.run(lines, seasons, seed, per_season, draws, second_look, name)
+            if attribution == "responsible":
+                first = min(seasons) - 1 - um.WINDOW
+                resp = ct.load_responsible(conn, tuple(range(first, max(seasons) + 1)))
+        if attribution == "responsible":
+            result = um.run_responsible(
+                lines, resp, seasons, seed, per_season, draws, second_look, name, threshold
+            )
+        elif attribution == "mound":
+            result = um.run(lines, seasons, seed, per_season, draws, second_look, name)
+        else:
+            raise ValueError(f"unknown attribution {attribution!r}")
         if ledger is not None:
             um.append_ledger(ledger, result)
     except (ValueError, OSError) as exc:
         typer.echo(f"Rejected: {exc}", err=True)
         raise typer.Exit(2) from exc
     typer.echo(json.dumps(result, indent=2, sort_keys=True))
+
+
+@study_app.command("usage-reconcile")
+def study_usage_reconcile(
+    primary: Path = typer.Option(..., "--primary"),
+    look: list[Path] = typer.Option(..., "--look"),
+) -> None:
+    """Apply the windows-disagree rule to a primary usage result and its second looks."""
+    from padres_analytics.study import usage_model as um
+
+    first = json.loads(primary.read_text(encoding="utf-8"))
+    looks = [json.loads(p.read_text(encoding="utf-8")) for p in look]
+    typer.echo(um.reconcile(first, looks))
 
 
 @study_app.command("calibration-table")

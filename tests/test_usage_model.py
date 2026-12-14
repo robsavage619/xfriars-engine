@@ -3,13 +3,16 @@ from __future__ import annotations
 import copy
 import random
 
+import duckdb
 import pytest
 
+from padres_analytics.storage.schemas import initialize
+from padres_analytics.study import calibration_table as ct
 from padres_analytics.study import usage_model as um
 from padres_analytics.study.calibration_table import Line
 
 TEAMS = ["AAA", "BBB", "CCC", "DDD"]
-PITCH = [f"r{i}" for i in range(8)]
+PITCH = [f"r{i}" for i in range(12)]
 
 
 def make_lines(seasons, true_rates=None, seed=1, series=40):
@@ -115,3 +118,100 @@ def test_no_series_is_refused():
     lines = make_lines(range(2008, 2015))
     with pytest.raises(ValueError):
         um.run(lines, (2016,), "s", 10, 20, name="x")
+
+
+def resp_of(lines):
+    return {(x.game_id, x.pit): x.runs for x in lines}
+
+
+@pytest.fixture
+def db(tmp_path):
+    conn = duckdb.connect(str(tmp_path / "t.db"))
+    initialize(conn)
+    conn.execute(
+        "INSERT INTO retrosheet_game_logs (game_date, season, source_file, h_team, game_number) "
+        "VALUES ('2021-04-05', 2021, '2021', 'AAA', 0)"
+    )
+    yield conn
+    conn.close()
+
+
+def event(conn, pit, runs, run1_resp=None, run1_dest=None, bat_dest=None, resp="B"):
+    conn.execute(
+        "INSERT INTO retrosheet_events (GAME_ID, season, HOME_TEAM_ID, AWAY_TEAM_ID, FLD_TEAM_ID, "
+        "PIT_ID, RESP_PIT_ID, BAT_DEST_ID, RUN1_RESP_PIT_ID, RUN1_DEST_ID, EVENT_RUNS_CT) "
+        "VALUES ('AAA202104050', 2021, 'AAA', 'BBB', 'AAA', ?, ?, ?, ?, ?, ?)",
+        [pit, resp, bat_dest, run1_resp, run1_dest, runs],
+    )
+
+
+def test_inherited_runner_is_charged_to_the_pitcher_who_left_him(db):
+    event(db, "B", 1, run1_resp="A", run1_dest=4)
+    out = ct.load_responsible(db, (2021,))
+    assert out == {("AAA202104050", "A"): 1}
+
+
+def test_batter_run_goes_to_the_responsible_pitcher(db):
+    event(db, "B", 1, bat_dest=4)
+    assert ct.load_responsible(db, (2021,)) == {("AAA202104050", "B"): 1}
+
+
+def test_totals_gate_aborts_when_runs_go_unattributed(db):
+    event(db, "B", 2, bat_dest=4)
+    with pytest.raises(ValueError, match="RESPONSIBLE_MISMATCH"):
+        ct.load_responsible(db, (2021,))
+
+
+def test_equal_responsible_rates_give_the_league_mean():
+    lines = make_lines(range(2008, 2017))
+    resp = {(x.game_id, x.pit): 0 for x in lines}
+    for x in lines:
+        if not x.starter:
+            resp[(x.game_id, x.pit)] = x.outs // 3
+    fit, _ = um.fit_responsible(lines, 2016, resp, 150)
+    rates = list(fit.rates.values())
+    assert max(rates) - min(rates) < 0.02
+
+
+def test_slope_recovers_one_and_zero():
+    x = [i / 10 for i in range(-20, 21)]
+    assert um.slope(x, x) == pytest.approx(1.0)
+    assert um.slope(x, [0.5] * len(x)) == pytest.approx(0.0)
+
+
+def test_responsible_run_informative_and_flat():
+    lines = make_lines(range(2008, 2017), series=60)
+    hot = um.run_responsible(lines, resp_of(lines), (2015, 2016), "s", 100, 100)
+    assert hot["slope"]["low"] > 0
+    flat = make_lines(range(2008, 2017), true_rates=dict.fromkeys(PITCH, 0.18), series=60)
+    cold = um.run_responsible(flat, resp_of(flat), (2015, 2016), "s", 100, 100)
+    assert cold["labels"][um.PRIMARY] != "information_detected"
+
+
+def test_responsible_labels():
+    ok = {"b": 1.0, "low": 0.5, "high": 1.5}
+    zero = {"b": 0.0, "low": -0.3, "high": 0.3}
+    win = {"mean": -0.1, "low": -0.2, "high": -0.05, "se": 0.03}
+    lose = {"mean": 0.0, "low": -0.1, "high": 0.1, "se": 0.05}
+    assert um.responsible_label(ok, 0.1, win, 0.05) == "information_detected"
+    assert um.responsible_label(zero, 0.1, lose, 0.05) == "no_decision_sized_information"
+    assert um.responsible_label(zero, 0.5, lose, 0.05) == "inconclusive"
+
+
+def test_windows_that_disagree_are_inconclusive():
+    primary = {"slope": {"b": 0.8}, "labels": {um.PRIMARY: "information_detected"}}
+    same = {"slope": {"b": 0.2}}
+    opposite = {"slope": {"b": -0.2}}
+    assert um.reconcile(primary, [same]) == "information_detected"
+    assert um.reconcile(primary, [same, opposite]) == "inconclusive"
+
+
+def test_responsible_manifest_changes_are_refused(tmp_path):
+    lines = make_lines(range(2008, 2017))
+    res = um.run_responsible(lines, resp_of(lines), (2016,), "s", 10, 20, name="r")
+    path = tmp_path / "ledger.jsonl"
+    um.append_ledger(path, res)
+    changed = copy.deepcopy(res)
+    changed["manifest"]["decision_threshold_runs"] = 0.5
+    with pytest.raises(ValueError, match="MANIFEST_CHANGED"):
+        um.append_ledger(path, changed)
