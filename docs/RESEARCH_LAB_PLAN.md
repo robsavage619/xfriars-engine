@@ -67,7 +67,7 @@ Each line is a separate contract, then a build, then a run, in the pattern alrea
 2. **D2, evidence provenance (built, schema v34).** One manifest per load, with source version, retrieval time, coverage-through, counts and checks. Applies to D1 and every feed after it. About half a day.
 3. **D3, minor-league feed (built, schema v37; 2026 loaded and checked, earlier seasons not yet loaded).** All organizations, hitting and pitching, daily lines, assignments, season-specific membership. About a day.
 4. **D4, absence history (built, no new table).** Classify injured-list actions, build episodes, keep open spells open. About a day.
-5. **D5, rights import.** Built and run on the iMac. Left: reconcile the imported counts against the source (see section 2), then the consent source.
+5. **D5, rights import.** Built and run on the iMac. Consent source built (schema v38): ten-and-five derived from service time, everything else needs a named source entered by hand. Left: reconcile the imported counts against the source (see section 2).
 6. **D6, plate-appearance table and nightly league append check (built, schema v35).** About a day.
 7. **D7, pregame availability freeze for relievers (built, schema v36; first in-season freeze is the real test).** Needs D1 and D4. About half a day.
 8. **D8, dated archives for projections, depth charts and prospect lists.** Needs your decision on permitted use before any automation.
