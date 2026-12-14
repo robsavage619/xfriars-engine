@@ -213,3 +213,19 @@ def test_cli_import_and_check(tmp_path, monkeypatch):
         run.invoke(app, ["lab", "import-transactions", "--db", str(tmp_path / "no.db")]).exit_code
         == 2
     )
+
+
+def test_cli_load_requires_exactly_one_of_start_and_days(tmp_path, monkeypatch):
+    from typer.testing import CliRunner
+
+    from padres_analytics.cli import app
+
+    path = tmp_path / "cli2.db"
+    conn = duckdb.connect(str(path))
+    initialize(conn)
+    conn.close()
+    monkeypatch.setattr("padres_analytics.storage.db.DUCKDB_PATH", path)
+    run = CliRunner()
+    assert run.invoke(app, ["lab", "load-transactions"]).exit_code == 2
+    both = ["lab", "load-transactions", "--start", "2026-12-01", "--days", "3"]
+    assert run.invoke(app, both).exit_code == 2

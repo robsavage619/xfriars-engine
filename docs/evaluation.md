@@ -398,7 +398,7 @@ Of the 40 players on the newest Padres snapshot, 35 have a contract row, 34 have
 ```bash
 uv run pad init
 uv run pad lab import-transactions --db /path/to/savage-trade-evaluator/data/duckdb/trades.db
-uv run pad lab load-transactions --start 2026-11-13
+uv run pad lab load-transactions --start 2026-11-13   # or --days 7 for the trailing week
 uv run pad lab transactions-check
 uv run pad roster snapshot-all
 uv run pad roster snapshots --check-all --max-age-hours 36

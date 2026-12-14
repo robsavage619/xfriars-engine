@@ -3376,8 +3376,9 @@ def lab_import_transactions(
 
 @lab_app.command("load-transactions")
 def lab_load_transactions(
-    start: str = typer.Option(..., "--start", help="YYYY-MM-DD"),
+    start: str | None = typer.Option(None, "--start", help="YYYY-MM-DD"),
     end: str | None = typer.Option(None, "--end", help="YYYY-MM-DD, default today."),
+    days: int | None = typer.Option(None, "--days", help="Load the trailing N days instead."),
 ) -> None:
     """Load league-wide transaction legs from the Stats API in windows."""
     from padres_analytics.ingest import league_transactions as lt
@@ -3386,9 +3387,13 @@ def lab_load_transactions(
 
     configure_logging()
     stop = date.fromisoformat(end) if end else date.today()
+    if (start is None) == (days is None):
+        typer.echo("Refused: give exactly one of --start and --days", err=True)
+        raise typer.Exit(2)
+    first = date.fromisoformat(start) if start else stop - timedelta(days=days or 0)
     try:
         with connect() as conn, MlbStatsClient() as client:
-            out = lt.load_window_range(conn, date.fromisoformat(start), stop, client)
+            out = lt.load_window_range(conn, first, stop, client)
     except lt.LegsError as exc:
         typer.echo(f"Refused: {exc}", err=True)
         raise typer.Exit(2) from exc
