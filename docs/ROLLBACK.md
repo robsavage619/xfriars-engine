@@ -10,6 +10,10 @@ It does not hold the raw history and feed tables (Statcast, Lahman, Retrosheet, 
 
 `ops.py` refuses to back up when a table exists that it has no decision for, and a test fails when `initialize` creates one. That caught 11 tables on the live database that only an ingest creates. Each now has a decision.
 
+## The scheduled backup
+
+`com.savage.padres-lab-backup` runs `pad lab backup-run` at 13:00 local on the iMac. Each run writes a dated directory under `~/lab-backups`, rehearses the restore into a scratch database, stores the result and deletes the scratch files. After a passing run it keeps the newest seven dated directories and deletes the rest. A failing run keeps its directory renamed with `-failed` and prunes nothing. The job's log is `data/lab-backup.log`. If another process holds the database it retries three times, a minute apart, then fails. `pad lab ops` lists `backup_missing` or `backup_stale` when no restore rehearsal has passed in 48 hours.
+
 ## Before enabling or changing a scheduled write
 
 ```bash
@@ -43,4 +47,6 @@ uv run python -c "import duckdb, pathlib; from padres_analytics.config import DU
 
 Proved: a backup restores into a freshly initialized database with every one of 59 tables matching its row count and content fingerprint, in 33 seconds, and a changed or missing file, a restore that drops rows, or a table with no decision each fail with the table named.
 
-Not proved: a restore over the live database (steps 2 to 4 above were not run on it), the reload of the raw history tables, and the scheduled backup itself, which does not exist yet. Restoring into a fresh database exposed two differences from the live schema, so the same difference may exist in the other direction: the live `predictions` table has a `detector` column that `initialize` does not create, and `standings` and `team_rosters` exist only because an ingest created them.
+Also proved on 2026-12-14: the scheduled job ran under launchd (`kickstart`), exit code 0, and the run by hand and the launchd run each passed in about 45 seconds.
+
+Not proved: a restore over the live database (steps 2 to 4 above were not run on it), the reload of the raw history tables, and off-machine copies: every backup sits on the same disk as the database. Restoring into a fresh database exposed two differences from the live schema, so the same difference may exist in the other direction: the live `predictions` table has a `detector` column that `initialize` does not create, and `standings` and `team_rosters` exist only because an ingest created them.

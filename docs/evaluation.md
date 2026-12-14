@@ -534,3 +534,9 @@ First iMac runs (2026-12-14). Metrics: no halt reasons, the 40-man snapshot 3.77
 The first backup was refused because 11 tables on the live database had no backup decision (they exist only because an ingest creates them). Each now has one: standings and team rosters are backed up, the rest are rebuildable. The restore then failed twice for real reasons. The live `predictions` table has a `detector` column that `initialize` does not create, and `standings` does not exist in a freshly initialized database. The restore script now creates missing tables and adds missing columns. The third version passed: 59 tables, 1,316,316 rows, 98 MB, backup in 19 seconds, restore and comparison in 33 seconds, every fingerprint matching. The result is stored in `lab_restore_rehearsals`.
 
 The rehearsal restores into a new database. A restore over the live database, the reload of the raw history tables and a scheduled backup are not done. `docs/ROLLBACK.md` says so.
+
+## Scheduled backup
+
+`com.savage.padres-lab-backup` (13:00 local, between the 10:00 and 16:00 roster snapshots) runs `pad lab backup-run`: back up, rehearse the restore, store the result, prune to the newest seven. It deletes only dated directories it made. `pad lab ops` now lists `backup_missing` and `backup_stale` (no passing rehearsal in 48 hours) as halt reasons.
+
+iMac run, 2026-12-14: installed, run once by hand (pass, 59 tables, 1,316,317 rows, rehearsal 8.9 seconds, 44 seconds end to end) and once under launchd with `kickstart` (pass, exit 0). The `pad lab ops` halt list was empty afterward. The 13:00 schedule itself has not fired yet; the first scheduled run is 2026-12-15. Backups are on the same disk as the database, so a disk loss still loses both.
