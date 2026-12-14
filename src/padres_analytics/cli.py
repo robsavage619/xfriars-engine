@@ -3724,6 +3724,94 @@ def lab_question_queue(slots: int = typer.Option(3, "--slots")) -> None:
     typer.echo(json.dumps(out, sort_keys=True, indent=2))
 
 
+@lab_app.command("decision-open")
+def lab_decision_open(path: Path = typer.Argument(..., exists=True)) -> None:
+    """Open a decision record from a cutoff JSON file."""
+    from padres_analytics.storage.db import connect
+    from padres_analytics.study import decisions
+
+    configure_logging()
+    try:
+        with connect() as conn:
+            out = decisions.open_decision(conn, json.loads(path.read_text()))
+    except decisions.DecisionError as exc:
+        typer.echo(f"refused: {exc}", err=True)
+        raise typer.Exit(2) from exc
+    typer.echo(json.dumps(out, sort_keys=True))
+
+
+@lab_app.command("decision-add")
+def lab_decision_add(
+    decision_id: str = typer.Argument(...),
+    section: str = typer.Argument(..., help="forecast, verdict or resolution"),
+    path: Path = typer.Argument(..., exists=True),
+) -> None:
+    """Append a forecast, verdict or resolution to a decision."""
+    from padres_analytics.storage.db import connect
+    from padres_analytics.study import decisions
+
+    configure_logging()
+    try:
+        with connect() as conn:
+            out = decisions.add_section(conn, decision_id, section, json.loads(path.read_text()))
+    except decisions.DecisionError as exc:
+        typer.echo(f"refused: {exc}", err=True)
+        raise typer.Exit(2) from exc
+    typer.echo(json.dumps(out, sort_keys=True))
+
+
+@lab_app.command("decision-invalidate")
+def lab_decision_invalidate(
+    decision_id: str = typer.Argument(...),
+    reason: str = typer.Argument(..., help="transaction, correction, role_change, expired_source"),
+    detail: str = typer.Option(..., "--detail"),
+) -> None:
+    """Invalidate a decision. The original call stays in its earlier revisions."""
+    from padres_analytics.storage.db import connect
+    from padres_analytics.study import decisions
+
+    configure_logging()
+    try:
+        with connect() as conn:
+            rev = decisions.invalidate(conn, decision_id, reason, detail)
+    except decisions.DecisionError as exc:
+        typer.echo(f"refused: {exc}", err=True)
+        raise typer.Exit(2) from exc
+    typer.echo(f"{decision_id} revision {rev} invalidated")
+
+
+@lab_app.command("decision-link")
+def lab_decision_link(
+    decision_id: str = typer.Argument(...),
+    kind: str = typer.Argument(..., help="roster_board, dossier, scorecard, article"),
+    ref: str = typer.Argument(...),
+) -> None:
+    """Record where a decision ID appears."""
+    from padres_analytics.storage.db import connect
+    from padres_analytics.study import decisions
+
+    configure_logging()
+    try:
+        with connect() as conn:
+            decisions.link(conn, decision_id, kind, ref)
+    except decisions.DecisionError as exc:
+        typer.echo(f"refused: {exc}", err=True)
+        raise typer.Exit(2) from exc
+    typer.echo("linked")
+
+
+@lab_app.command("decision-check")
+def lab_decision_check(decision_id: str | None = typer.Option(None, "--id")) -> None:
+    """List unresolved decisions that expired or cite corrected evidence; with --id, show one."""
+    from padres_analytics.storage.db import connect
+    from padres_analytics.study import decisions
+
+    configure_logging()
+    with connect(read_only=True) as conn:
+        out = decisions.show(conn, decision_id) if decision_id else decisions.check(conn)
+    typer.echo(json.dumps(out, sort_keys=True, indent=2, default=str))
+
+
 @lab_app.command("rights-coverage")
 def lab_rights_coverage(
     as_of: str | None = typer.Option(None, "--as-of", help="YYYY-MM-DD decision date."),
