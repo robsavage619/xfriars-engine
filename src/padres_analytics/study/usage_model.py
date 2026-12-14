@@ -496,3 +496,159 @@ def manifest_responsible(
         }
     )
     return base
+
+
+SELECTION_NOTE = (
+    "Relievers are chosen by game state, so the slope is an association under realized "
+    "usage, not proof that assigning a better reliever would save runs."
+)
+
+
+class UnitSums(NamedTuple):
+    """One series' weighted cross products after removing its own mean."""
+
+    sxy: float
+    sxx: float
+
+
+def within_data(
+    units: list[Unit], fit: Fit, ctx: Context
+) -> tuple[list[UnitSums], list[tuple[float, float]], int]:
+    """Per series fixed effect sums, pitcher deviations weighted by outs, and skipped series."""
+    sums: list[UnitSums] = []
+    devs: list[tuple[float, float]] = []
+    skipped = 0
+    for u in units:
+        games = []
+        for gid in u.games:
+            rows = ctx.mine[(gid, u.team)]
+            outs = sum(x.outs for x in rows)
+            if outs > 0:
+                games.append((rows, outs))
+        if len(games) < 2:
+            skipped += 1
+            continue
+        rate = {p: fit.rates.get(p, fit.league) for p in u.pitchers}
+        total = sum(o for _, o in games)
+        rbar = sum(rate.get(x.pit, fit.league) * x.outs for rows, _ in games for x in rows) / total
+        obs = [
+            (
+                sum(x.outs * (rate.get(x.pit, fit.league) - rbar) for x in rows) / o,
+                sum(x.runs for x in rows) / o - rbar,
+                float(o),
+            )
+            for rows, o in games
+        ]
+        w = sum(o for _, _, o in obs)
+        xm = sum(o * x for x, _, o in obs) / w
+        ym = sum(o * y for _, y, o in obs) / w
+        sums.append(
+            UnitSums(
+                sum(o * (x - xm) * (y - ym) for x, y, o in obs),
+                sum(o * (x - xm) ** 2 for x, _, o in obs),
+            )
+        )
+        by_pit: dict[str, int] = defaultdict(int)
+        for rows, _ in games:
+            for x in rows:
+                by_pit[x.pit] += x.outs
+        devs.extend((rate.get(p, fit.league) - rbar, float(o)) for p, o in by_pit.items())
+    return sums, devs, skipped
+
+
+def pooled_slope(sums: list[UnitSums]) -> float:
+    """Weighted least squares slope from per series sums."""
+    sxx = sum(s.sxx for s in sums)
+    return sum(s.sxy for s in sums) / sxx if sxx else 0.0
+
+
+def within_slope(sums: list[UnitSums], seed: str) -> dict[str, float]:
+    """Slope and a 95 percent bootstrap interval over series."""
+    rng = _rng(f"{seed}/within")
+    n = len(sums)
+    draws = sorted(
+        pooled_slope([sums[i] for i in rng.choices(range(n), k=n)]) for _ in range(RESAMPLES)
+    )
+    return {
+        "b": pooled_slope(sums),
+        "low": draws[int(0.025 * (RESAMPLES - 1))],
+        "high": draws[int(0.975 * (RESAMPLES - 1))],
+    }
+
+
+def weighted_quantile(pairs: list[tuple[float, float]], q: float) -> float:
+    """Quantile of values with weights."""
+    ordered = sorted(pairs)
+    cut = q * sum(w for _, w in ordered)
+    run = 0.0
+    for v, w in ordered:
+        run += w
+        if run >= cut:
+            return v
+    return ordered[-1][0]
+
+
+def within_gap(devs: list[tuple[float, float]]) -> float:
+    """Runs saved by moving three outs between a 10th and a 90th percentile bullpen mate."""
+    if not devs:
+        raise ValueError("NO_DECISION_GAP: no pitcher deviations")
+    return REASSIGNED_OUTS * (weighted_quantile(devs, 0.9) - weighted_quantile(devs, 0.1))
+
+
+def within_label(b: dict[str, float], gap: float, threshold: float) -> str:
+    """Label from the slope interval and the within-bullpen gap."""
+    if b["low"] > 0:
+        return "association_detected"
+    if b["high"] * gap < threshold:
+        return "none_detected_bounded"
+    return "inconclusive"
+
+
+def run_within(
+    lines: list[Line],
+    resp: dict[tuple[str, str], int],
+    test: tuple[int, ...],
+    seed: str,
+    per_season: int,
+    second_look: bool = False,
+    name: str = "usage-within",
+    threshold: float = DECISION_THRESHOLD,
+) -> dict[str, Any]:
+    """Within-series slope of actual on predicted run rate with a fixed effect per series."""
+    ctx = context(lines)
+    sums: list[UnitSums] = []
+    devs: list[tuple[float, float]] = []
+    gap_by_season: dict[str, float] = {}
+    skipped = 0
+    for t in test:
+        units = pick(find_units([x for x in lines if x.season == t])[0], per_season, seed)
+        fit, _ = fit_responsible(lines, t, resp, RESP_ARMS[PRIMARY][1])
+        s, d, n = within_data(units, fit, ctx)
+        sums.extend(s)
+        devs.extend(d)
+        skipped += n
+        if d:
+            gap_by_season[str(t)] = within_gap(d)
+    if not sums:
+        raise ValueError("NO_SERIES: no held-out series in the test seasons")
+    gap = within_gap(devs)
+    b = within_slope(sums, seed)
+    ceiling = f"D_within {gap:.4f} runs per three-out swap" + (
+        f" is below the threshold {threshold}: no calibration of these rates can reach it"
+        if gap < threshold
+        else f" is at or above the threshold {threshold}"
+    )
+    base = manifest_responsible(test, seed, per_season, 0, second_look, name, threshold)
+    base.update({"measure": "within_series_slope", "arms": [PRIMARY], "draws": 0})
+    return {
+        "ceiling": ceiling,
+        "manifest": base,
+        "series": len(sums),
+        "skipped_series": skipped,
+        "slope": {**b, "gap": gap, "effect": b["b"] * gap, "effect_high": b["high"] * gap},
+        "gap_by_season": gap_by_season,
+        "labels": {PRIMARY: within_label(b, gap, threshold)},
+        "comparisons": {},
+        "second_look": second_look,
+        "note": SELECTION_NOTE,
+    }

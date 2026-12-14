@@ -345,3 +345,16 @@ uv run pad study usage-reconcile --primary private/calibration/usage-resp-primar
 ```
 
 Labels: `information_detected` (slope interval above 0 and the placebo beaten), `no_decision_sized_information` (the upper bound of slope times the reassignment gap is under the threshold), `inconclusive`. Reconcile makes the primary label stand only if every second look has the same slope direction.
+
+#### Within-bullpen slope (`--attribution within`)
+
+Contract: `openspec/changes/lab-usage-within/`. A game-level regression of actual run rate on predicted rate deviation with a fixed effect per team-series, so team, park and opponent context drop out. The output opens with the ceiling: the runs per three-out swap between a 10th and a 90th percentile bullpen mate. Usage is chosen by game state, so a positive slope is an association, not a counterfactual.
+
+```bash
+uv run pad study usage-calibrate --attribution within --test 2005-2009 --seed usage-within-2026-12-14 --name usage-within-primary --ledger private/calibration/ledger.jsonl > private/calibration/usage-within-primary.json
+uv run pad study usage-calibrate --attribution within --test 2010-2014 --seed usage-within-2026-12-14 --name usage-within-look-1 --second-look --ledger private/calibration/ledger.jsonl > private/calibration/usage-within-look-1.json
+uv run pad study usage-calibrate --attribution within --test 2015-2019 --seed usage-within-2026-12-14 --name usage-within-look-2 --second-look --ledger private/calibration/ledger.jsonl > private/calibration/usage-within-look-2.json
+uv run pad study usage-calibrate --attribution within --test 2023-2025 --seed usage-within-2026-12-14 --name usage-within-look-3 --second-look --ledger private/calibration/ledger.jsonl > private/calibration/usage-within-look-3.json
+```
+
+Labels: `association_detected`, `none_detected_bounded` (the upper slope bound times the gap is under the threshold), `inconclusive`. `usage-reconcile` applies as before.

@@ -3638,7 +3638,7 @@ def study_usage_calibrate(
     name: str = typer.Option(..., "--name"),
     second_look: bool = typer.Option(False, "--second-look"),
     ledger: Path | None = typer.Option(None, "--ledger"),
-    attribution: str = typer.Option("mound", "--attribution", help="mound or responsible"),
+    attribution: str = typer.Option("mound", "--attribution", help="mound, responsible or within"),
     threshold: float = typer.Option(0.05, "--decision-threshold"),
 ) -> None:
     """Score per-pitcher rates against the league rate on held-out series, given realized usage."""
@@ -3650,10 +3650,14 @@ def study_usage_calibrate(
     try:
         with connect(read_only=True) as conn:
             lines = um.load(conn, seasons)
-            if attribution == "responsible":
+            if attribution in ("responsible", "within"):
                 first = min(seasons) - 1 - um.WINDOW
                 resp = ct.load_responsible(conn, tuple(range(first, max(seasons) + 1)))
-        if attribution == "responsible":
+        if attribution == "within":
+            result = um.run_within(
+                lines, resp, seasons, seed, per_season, second_look, name, threshold
+            )
+        elif attribution == "responsible":
             result = um.run_responsible(
                 lines, resp, seasons, seed, per_season, draws, second_look, name, threshold
             )

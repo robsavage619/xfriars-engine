@@ -215,3 +215,85 @@ def test_responsible_manifest_changes_are_refused(tmp_path):
     changed["manifest"]["decision_threshold_runs"] = 0.5
     with pytest.raises(ValueError, match="MANIFEST_CHANGED"):
         um.append_ledger(path, changed)
+
+
+def team_world(seasons, within, series=60, seed=3):
+    """Pitchers belong to one team. `within` true rates per pitcher index, else team level only."""
+    rng = random.Random(seed)
+    team_rate = {"AAA": 0.06, "BBB": 0.10, "CCC": 0.28, "DDD": 0.32}
+    lines = []
+    for season in seasons:
+        day = 735000 + (season - 2000) * 400
+        for k in range(series):
+            home, away = TEAMS[k % 4], TEAMS[(k + 1) % 4]
+            for g in range(3):
+                d = day + k * 5 + g
+                gid = f"{home}{season}{k:03d}{g}"
+                for team in (home, away):
+                    lines.append(
+                        Line(gid, season, d, "0", home, away, team, f"{team}s", 15, 2, True)
+                    )
+                    for p in rng.sample(range(6), 3):
+                        rate = team_rate[team] + (within[p] if within else 0.0)
+                        outs = rng.choice([3, 3, 6])
+                        runs = sum(rng.random() < rate for _ in range(outs * 2)) // 2
+                        lines.append(
+                            Line(
+                                gid,
+                                season,
+                                d,
+                                "0",
+                                home,
+                                away,
+                                team,
+                                f"{team}{p}",
+                                outs,
+                                runs,
+                                False,
+                            )
+                        )
+    return lines
+
+
+def test_within_slope_ignores_team_context_and_finds_real_differences():
+    flat = team_world(range(2008, 2017), None)
+    res = um.run_within(flat, resp_of(flat), (2015, 2016), "s", 120)
+    assert res["slope"]["low"] <= 0 <= res["slope"]["high"]
+    real = team_world(range(2008, 2017), [-0.12, -0.06, 0.0, 0.0, 0.06, 0.12])
+    res = um.run_within(real, resp_of(real), (2015, 2016), "s", 120)
+    assert res["slope"]["low"] > 0
+
+
+def test_within_slope_is_shift_invariant():
+    lines = make_lines(range(2008, 2017))
+    ctx = um.context(lines)
+    fit, _ = um.fit_responsible(lines, 2016, resp_of(lines), 600)
+    units, _ = um.find_units([x for x in lines if x.season == 2016])
+    base = um.pooled_slope(um.within_data(units, fit, ctx)[0])
+    shifted = fit._replace(
+        rates={p: r + 0.1 for p, r in fit.rates.items()}, league=fit.league + 0.1
+    )
+    assert um.pooled_slope(um.within_data(units, shifted, ctx)[0]) == pytest.approx(base)
+
+
+def test_ceiling_message_and_labels():
+    lines = make_lines(range(2008, 2017))
+    res = um.run_within(lines, resp_of(lines), (2016,), "s", 30, threshold=10.0)
+    assert "no calibration of these rates can reach it" in res["ceiling"]
+    assert res["note"]
+    ok = {"b": 1.0, "low": 0.5, "high": 1.5}
+    zero = {"b": 0.0, "low": -0.3, "high": 0.3}
+    assert um.within_label(ok, 0.01, 0.05) == "association_detected"
+    assert um.within_label(zero, 0.01, 0.05) == "none_detected_bounded"
+    assert um.within_label(zero, 0.5, 0.05) == "inconclusive"
+
+
+def test_within_manifest_changes_are_refused(tmp_path):
+    lines = make_lines(range(2008, 2017))
+    res = um.run_within(lines, resp_of(lines), (2016,), "s", 20, name="w")
+    path = tmp_path / "ledger.jsonl"
+    um.append_ledger(path, res)
+    changed = copy.deepcopy(res)
+    changed["manifest"]["decision_threshold_runs"] = 0.5
+    with pytest.raises(ValueError, match="MANIFEST_CHANGED"):
+        um.append_ledger(path, changed)
