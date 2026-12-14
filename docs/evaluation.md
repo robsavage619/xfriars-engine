@@ -371,3 +371,18 @@ uv run pad study usage-calibrate --attribution state --test 2023-2025 --seed usa
 ```
 
 Labels: `association_survives_state`, `explained_by_state`, `inconclusive`. `usage-reconcile` applies as before.
+
+## Rights and cost inputs (schema v32)
+
+The Trade Lab holds contract, payroll, prospect and draft tables. `pad lab import-trade-lab` copies them into this database as dated, append-only snapshots so the roster strategy row has inputs it can cite. It opens the Trade Lab file read-only.
+
+```bash
+uv run pad init
+uv run pad lab import-trade-lab --db /path/to/savage-trade-evaluator/data/duckdb/trades.db
+uv run pad lab rights-coverage
+uv run pad lab rights-coverage --as-of 2026-06-01
+```
+
+Each row carries `observed_on`, the date the source last held it, never earlier. A row observed in November 2026 cannot feed a June decision: `known_as_of(table, date)` takes a required date and returns only rows observed by then, and an empty answer stays empty. Consent has no source anywhere, so `consent_state` returns `unknown` for every player and term until a sourced entry is recorded. `disputed` blocks the same as `unknown`.
+
+The import stops with `COUNT_MISMATCH` when imported plus rejected rows differ from the source count, and with `PAYROLL_MISMATCH` when a team-season's summed active cap hits fall outside 0.5 to 1.5 of its payroll figure. Both figures come from Spotrac, so the check proves the copy and says nothing about whether Spotrac is right. Rejected rows (no player ID, duplicate key) are counted in the manifest, never dropped quietly. Importing identical data a second time changes nothing.

@@ -15,7 +15,7 @@ from padres_analytics.storage.history_tables import TABLES
 
 logger = logging.getLogger(__name__)
 
-SCHEMA_VERSION = 31
+SCHEMA_VERSION = 32
 
 DDL_STATEMENTS: tuple[str, ...] = (
     """
@@ -671,6 +671,94 @@ DDL_STATEMENTS: tuple[str, ...] = (
         status        VARCHAR,
         jersey_number VARCHAR,
         PRIMARY KEY (snapshot_id, player_id)
+    )
+    """,
+    # Dated, append-only copies of the Trade Lab's contract, payroll, prospect and draft
+    # tables. observed_on is when the source last held the row, never earlier, so a
+    # present-day download cannot stand in for what was known on a past date.
+    """
+    CREATE TABLE IF NOT EXISTS rights_imports (
+        import_id    VARCHAR PRIMARY KEY,
+        imported_at  TIMESTAMP NOT NULL,
+        source_path  VARCHAR NOT NULL,
+        table_counts VARCHAR NOT NULL,
+        table_hashes VARCHAR NOT NULL,
+        rejected     VARCHAR NOT NULL,
+        payroll_ratios VARCHAR NOT NULL,
+        spans        VARCHAR NOT NULL
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS contract_years (
+        import_id VARCHAR NOT NULL,
+        source VARCHAR NOT NULL,
+        team_bref VARCHAR NOT NULL,
+        player_id INTEGER NOT NULL,
+        season INTEGER NOT NULL,
+        kind VARCHAR NOT NULL,
+        amount BIGINT,
+        option_type VARCHAR,
+        option_value BIGINT,
+        status_if_declined VARCHAR,
+        contract_years_n INTEGER,
+        aav BIGINT,
+        free_agent_year INTEGER,
+        observed_on DATE NOT NULL,
+        PRIMARY KEY (import_id, source, team_bref, player_id, season, kind)
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS team_payroll (
+        import_id VARCHAR NOT NULL,
+        team_bref VARCHAR NOT NULL,
+        season INTEGER NOT NULL,
+        active_payroll BIGINT,
+        dead_money BIGINT,
+        injured_payroll BIGINT,
+        total_payroll BIGINT,
+        observed_on DATE NOT NULL,
+        PRIMARY KEY (import_id, team_bref, season)
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS prospect_evaluations (
+        import_id VARCHAR NOT NULL,
+        rank_year INTEGER NOT NULL,
+        rank INTEGER NOT NULL,
+        player_name VARCHAR NOT NULL,
+        fangraphs_player_id VARCHAR,
+        org VARCHAR,
+        position VARCHAR,
+        fv INTEGER,
+        risk VARCHAR,
+        eta INTEGER,
+        observed_on DATE NOT NULL,
+        PRIMARY KEY (import_id, rank_year, rank, player_name)
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS draft_signings (
+        import_id VARCHAR NOT NULL,
+        draft_year INTEGER NOT NULL,
+        pick_round VARCHAR NOT NULL,
+        pick_number INTEGER NOT NULL,
+        player_name VARCHAR NOT NULL,
+        player_id INTEGER,
+        signing_bonus BIGINT,
+        team_id INTEGER,
+        observed_on DATE NOT NULL,
+        PRIMARY KEY (import_id, draft_year, pick_round, pick_number, player_name)
+    )
+    """,
+    # No importer writes here and nothing infers a value: a missing row means unknown.
+    """
+    CREATE TABLE IF NOT EXISTS consent_terms (
+        player_id   INTEGER NOT NULL,
+        term_kind   VARCHAR NOT NULL,
+        state       VARCHAR NOT NULL,
+        source      VARCHAR NOT NULL,
+        recorded_at TIMESTAMP NOT NULL,
+        PRIMARY KEY (player_id, term_kind, recorded_at)
     )
     """,
     # Referee verdicts — the agentic reasoning gate. One row per lens per review.

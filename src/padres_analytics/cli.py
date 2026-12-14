@@ -42,6 +42,8 @@ app.add_typer(article_app, name="article")
 hypothesis_app = typer.Typer(help="LLM-driven discovery — context, enqueue, scan, log.")
 app.add_typer(hypothesis_app, name="hypothesize")
 roster_app = typer.Typer(help="Append-only roster snapshots for live packets.")
+lab_app = typer.Typer(help="Research lab inputs: dated rights and cost data.")
+app.add_typer(lab_app, name="lab")
 review_app = typer.Typer(help="Referee — agentic reasoning review before anything posts.")
 app.add_typer(review_app, name="review")
 app.add_typer(roster_app, name="roster")
@@ -3330,6 +3332,39 @@ def research_resume() -> None:
 
     with connect() as conn:
         ledger.resume(conn)
+
+
+@lab_app.command("import-trade-lab")
+def lab_import_trade_lab(
+    db: Path = typer.Option(..., "--db", help="Trade Lab DuckDB file, opened read-only."),
+) -> None:
+    """Copy the Trade Lab's contract, payroll, prospect and draft tables, dated."""
+    import duckdb
+
+    from padres_analytics.storage.db import connect
+    from padres_analytics.study import rights_import
+
+    configure_logging()
+    try:
+        with connect() as conn:
+            out = rights_import.import_trade_lab(conn, db)
+    except (rights_import.RightsImportError, duckdb.Error, OSError) as exc:
+        typer.echo(f"Refused: {exc}", err=True)
+        raise typer.Exit(2) from exc
+    typer.echo(json.dumps(out, sort_keys=True, default=str))
+
+
+@lab_app.command("rights-coverage")
+def lab_rights_coverage(
+    as_of: str | None = typer.Option(None, "--as-of", help="YYYY-MM-DD decision date."),
+) -> None:
+    """Show what the newest import covers for the Padres 40-man. Writes nothing."""
+    from padres_analytics.storage.db import connect
+    from padres_analytics.study import rights_import
+
+    with connect(read_only=True) as conn:
+        out = rights_import.coverage(conn, date.fromisoformat(as_of) if as_of else None)
+    typer.echo(json.dumps(out, sort_keys=True, default=str, indent=2))
 
 
 @roster_app.command("snapshot")
