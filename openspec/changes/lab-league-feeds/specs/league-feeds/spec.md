@@ -66,9 +66,17 @@
 - **WHEN** loaded windows leave 2019-03-01 to 2019-03-31 uncovered
 - **THEN** that range is printed and the command exits 1
 
-#### Scenario: Padres miss
-- **WHEN** a transaction in `mlb_transactions` is absent from `transaction_legs` inside a loaded window
+#### Scenario: Base miss
+- **WHEN** a transaction ID in `mlb_transactions_league` dated 2010 to 2025 is absent from `transaction_legs`
 - **THEN** its ID is listed and the command exits 1
+
+#### Scenario: Base is a subset
+- **WHEN** `transaction_legs` holds IDs the base lacks
+- **THEN** the report counts them by type and year and does not fail
+
+#### Scenario: Live vintage depth
+- **WHEN** the check runs
+- **THEN** it prints the count and the first and last dates of legs first observed within 3 days of their effective date, and backfilled rows add nothing to that count
 
 #### Scenario: Missing club-season
 - **WHEN** a club has no transaction in a loaded season

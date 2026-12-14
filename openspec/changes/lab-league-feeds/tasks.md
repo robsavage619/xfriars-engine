@@ -7,13 +7,13 @@
 - [ ] 2.1 Leg hashing and `leg_index`. Test that feed order does not change the key and that a changed description changes the hash.
 - [ ] 2.2 `import-transactions`: read-only, scope, count match, rejected reasons, idempotent. Test the Retrosheet exclusion.
 - [ ] 2.3 `load-transactions`: windows, date limits, failure handling, idempotence, quiet window row. Test with a stub client.
-- [ ] 2.4 `dated_by`, `known_by`, and `transactions-check` with the four checks.
+- [ ] 2.4 `dated_by`, `known_by`, and `transactions-check` with the five checks.
 
 ## 3. Rosters
 - [ ] 3.1 `roster snapshot-all` over the 30 clubs with per-club failure handling, and `--check-all`. Test with a stub client, one failing club and a stale club.
 
 ## 4. Run on the iMac
-- [ ] 4.1 `pad init` for v33, the backfill from the iMac's Trade Lab copy, one forward load from the newest backfilled date to today, then `transactions-check`. Record counts, gaps, Padres misses and one-sided trades.
+- [ ] 4.1 `pad init` for v33, the backfill from the iMac's Trade Lab copy, one forward load from the newest backfilled date to today, then `transactions-check`. Record counts, gaps, base misses, the by-type gap against the base and one-sided trades.
 - [ ] 4.2 One `snapshot-all` for both roster types. Record the status codes seen. Re-run during the season to confirm injured-list and minors codes arrive; until then the offseason Active-only answer is expected.
 
 ## 5. Close

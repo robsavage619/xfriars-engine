@@ -2,6 +2,8 @@
 
 ## Why a new store
 
+`mlb_transactions_league` is a partial record and has no writer here (see the proposal), so it is neither extended nor trusted as complete. This archive is built from the Trade Lab, which is a superset of it for every year checked.
+
 `mlb_transactions` is keyed on `transaction_id` and written with `INSERT OR REPLACE`. A correction overwrites the earlier text and no row records when the lab first saw anything. The research charter needs both: a replay must know what was observable on a date, and a corrected description must not rewrite history. The old table stays as it is for its current readers.
 
 ## Storage (schema v33)
@@ -40,10 +42,11 @@ Neither has a default date. A past date returns what qualifies and nothing else.
 
 1. **Sides of a trade.** For each transaction with type `TR`, list those where no leg names a from-club or no leg names a to-club. Reported, not failed, because the feed omits clubs for some old rows.
 2. **Window coverage.** `transaction_loads` windows are tiled from 2010-01-01 to the newest loaded end. Gaps are printed as dates, never filled by assumption.
-3. **Padres cross-check.** Every `transaction_id` in `mlb_transactions` whose date falls inside a loaded window must appear in `transaction_legs`. Misses are listed. This compares two separate queries of the same feed (one team-filtered, one league-wide), so it catches loading faults and not feed errors.
+3. **Base cross-check.** Every `transaction_id` in `mlb_transactions_league` dated 2010 to 2025 must appear in `transaction_legs`, and so must every ID in `mlb_transactions` inside a loaded window. Misses are listed and fail the check. The reverse is reported, not failed: counts by type and year of legs the base does not hold, since the base is a known subset. Both come from the same feed through different queries, so this catches loading faults and not feed errors.
+5. **Live vintage depth.** The number of distinct dates on which legs were first observed within 3 days of their effective date, and the first and last such date. A decision replay can only use dates inside this span, so the report prints it every time. Backfilled history does not count toward it.
 4. **Club-season counts.** Per club and season, the number of distinct transactions. A club-season with zero is listed as missing, not as zero.
 
-`pad lab transactions-check` prints all four and exits 1 when check 2 or check 3 finds anything. It writes nothing.
+`pad lab transactions-check` prints all five and exits 1 when check 2 or check 3 finds anything. It writes nothing.
 
 ## All-club rosters
 

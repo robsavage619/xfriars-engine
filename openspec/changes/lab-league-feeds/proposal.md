@@ -7,6 +7,7 @@ Step D1 of the [plan for what is left](../../../docs/RESEARCH_LAB_PLAN.md) asks 
 Three facts found while drafting shape this change:
 
 - The MLB transactions feed takes no team filter. One league-wide query returns every club's moves, so no 30-club loop is needed.
+- The iMac's `mlb_transactions_league` (206,017 rows, 30 clubs, 2010 to 2025, keyed on transaction and club) is a subset of what the Trade Lab holds, not a full league record. For 2024 it has 14,451 transaction IDs against 62,291 in the Trade Lab, and every one of its IDs is in the Trade Lab. By type, 2024 trades are 247 against 335, designations for assignment 258 against 950, and assignments 3,306 against 27,254. Nothing in this repository writes that table, so it cannot be kept current. It stays untouched.
 - The Trade Lab already holds 837,430 league transaction legs from that feed, from 1992 to 2026-11-12, with transaction, effective and resolution dates and both clubs per leg. Re-fetching 2010 to 2026 would copy what it has.
 - The 40-man roster feed carries the injured list and minors status in season. For 2026-07-15 the Padres showed D10 (2 players), D15 (5), D60 (4), RM reassigned to minors (6) and a bereavement list entry. In the offseason it shows all 40 as Active.
 
