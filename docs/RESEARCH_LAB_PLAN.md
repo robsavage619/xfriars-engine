@@ -77,7 +77,7 @@ Each line is a separate contract, then a build, then a run, in the pattern alrea
 10. **R2, question intake, dossier fields and the scheduling queue (built, schema v39).** Questions get a stable ID from six fields, revisions append, and the queue orders work by the charter's rule.
 11. **R3, decision record with one immutable ID (built, schema v40).** Four validated sections, append-only revisions, invalidation that keeps the original call.
 12. **R4, the three scorecards and the production-change protocol (built, schema v41).** Paired baseball scoring, agent and journalism counts, and a frozen change that can only be held, reverted or marked eligible.
-13. **R5, per-study release check and the person-level identity lookup.** About half a day.
+13. **R5, per-study release check and the person-level identity lookup (built, schema v42).** Explicit passes, a per-person lookup that drops no one, and exceptions only after the lookup shows the ID.
 14. **R6, operational metrics and the restore rehearsal.** About half a day.
 
 **After the feeds**
