@@ -321,3 +321,14 @@ Any further attempt is a new directory and a new ledger line. The 2023 to 2025 s
 #### Benchmark change after attempt 1
 
 `pad study calibrate` now scores against the league rate times realized outs with the model's own per-game shock, not a plain Poisson, so the model has to earn its score from pitcher information rather than dispersion. Ledger lines before this change used the Poisson benchmark and are not comparable to later ones. The shock is taken from the model file, so a challenger's shock must be refit to its own residuals when it is built; calibrate cannot check that. Any report must say that 2023 to 2025 was scored once already.
+
+### Usage-conditional pitcher model (`pad study usage-calibrate`)
+
+Asks one question: given who actually threw each out, do decayed, shrunk pitcher rates predict series bullpen runs better than the league rate? Rolling origin over Retrosheet, four arms (league, pitcher, pitcher plus fatigue, placebo with shuffled rates), each with its own game shock fit on a held-out season. Contract: `openspec/changes/lab-usage-model/`.
+
+```bash
+uv run pad study usage-calibrate --test 2015-2019 --seed usage-2026-12-13 --name usage-primary --ledger private/calibration/ledger.jsonl
+uv run pad study usage-calibrate --test 2023-2025 --seed usage-2026-12-13 --name usage-confirmation --second-look --ledger private/calibration/ledger.jsonl
+```
+
+Labels: `improved` (beats the league arm and the placebo), `placebo_not_beaten`, `worse`, `no_detectable_effect` (interval spans 0 and the test could have seen a 2 percent CRPS gain), `inconclusive` (spans 0 and it could not). The output states `detectable`. Reusing a name with different settings is refused. Run the primary once, then the confirmation once; it is a second look at seasons attempt 1 already scored.

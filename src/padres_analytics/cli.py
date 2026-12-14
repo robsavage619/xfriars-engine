@@ -3629,6 +3629,34 @@ def study_calibrate(
         raise typer.Exit(1)
 
 
+@study_app.command("usage-calibrate")
+def study_usage_calibrate(
+    test: str = typer.Option("2015-2019", "--test"),
+    seed: str = typer.Option(..., "--seed"),
+    per_season: int = typer.Option(400, "--per-season"),
+    draws: int = typer.Option(1000, "--draws"),
+    name: str = typer.Option(..., "--name"),
+    second_look: bool = typer.Option(False, "--second-look"),
+    ledger: Path | None = typer.Option(None, "--ledger"),
+) -> None:
+    """Score per-pitcher rates against the league rate on held-out series, given realized usage."""
+    from padres_analytics.storage.db import connect
+    from padres_analytics.study import calibration_table as ct
+    from padres_analytics.study import usage_model as um
+
+    seasons = ct.parse_seasons(test)
+    try:
+        with connect(read_only=True) as conn:
+            lines = um.load(conn, seasons)
+        result = um.run(lines, seasons, seed, per_season, draws, second_look, name)
+        if ledger is not None:
+            um.append_ledger(ledger, result)
+    except (ValueError, OSError) as exc:
+        typer.echo(f"Rejected: {exc}", err=True)
+        raise typer.Exit(2) from exc
+    typer.echo(json.dumps(result, indent=2, sort_keys=True))
+
+
 @study_app.command("calibration-table")
 def study_calibration_table(
     fit: str = typer.Option("2010-2019,2021-2022", "--fit"),
