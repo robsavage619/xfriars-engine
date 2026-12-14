@@ -175,7 +175,10 @@ def _read(src: duckdb.DuckDBPyConnection) -> dict[str, Any]:
         )
     ]
     rej = {}
-    out["draft_signings"] = _dedupe(draft, 4, rej)
+    named = [r for r in draft if r[3] is not None]
+    if len(named) < len(draft):
+        rej["no_player_name"] = len(draft) - len(named)
+    out["draft_signings"] = _dedupe(named, 4, rej)
     out["counts"]["draft_picks"] = {"source": len(draft), "imported": len(out["draft_signings"])}
     out["rejected"]["draft_picks"] = rej
 

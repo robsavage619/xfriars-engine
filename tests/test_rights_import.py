@@ -71,6 +71,7 @@ def make_source(path: Path, *, payroll: int = 100, extra_contract: bool = False)
         "ingested_at TIMESTAMP)"
     )
     c.execute("INSERT INTO draft_picks VALUES (2025, '1', 5, 'P One', 11, 4000000, 135, ?)", [LATE])
+    c.execute("INSERT INTO draft_picks VALUES (2025, '6', 165, NULL, NULL, NULL, 115, ?)", [LATE])
     c.close()
     return path
 
@@ -91,6 +92,8 @@ def test_import_counts_rejects_and_leaves_source_untouched(lab_db, tmp_path):
     assert c == {"source": 3, "imported": 2}
     assert out["rejected"]["spotrac_player_contracts"] == {"no_player_id": 1}
     assert lab_db.execute("SELECT COUNT(*) FROM contract_years").fetchone()[0] == 4
+    assert out["rejected"]["draft_picks"] == {"no_player_name": 1}
+    assert out["table_counts"]["draft_picks"] == {"source": 2, "imported": 1}
     assert src.read_bytes() == before
 
 
