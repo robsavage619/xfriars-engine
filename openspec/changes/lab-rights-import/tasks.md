@@ -13,7 +13,7 @@
 - [x] 3.3 `pad lab rights-coverage` against the newest roster snapshot.
 
 ## 4. Run on the iMac
-- [ ] 4.1 `pad init` for v32, then one import from the Trade Lab database. Record the manifest, the observation spans and the Padres coverage counts in `reference_imac_ops.md` and `docs/evaluation.md`. Report plainly how much of the 40-man has any option state and that consent is unknown for all.
+- [x] 4.1 `pad init` for v32, then one import from the Trade Lab database. Record the manifest, the observation spans and the Padres coverage counts in `reference_imac_ops.md` and `docs/evaluation.md`. Report plainly how much of the 40-man has any option state and that consent is unknown for all.
 
 ## 5. Close
-- [ ] 5.1 Ruff, pyright, full suite against the 22-test baseline, docs, commit. Update the row 7 line in `docs/RESEARCH_LAB.md` to say which inputs now exist and which remain unsourced.
+- [x] 5.1 Ruff, pyright, full suite against the 22-test baseline, docs, commit. Update the row 7 line in `docs/RESEARCH_LAB.md` to say which inputs now exist and which remain unsourced.
