@@ -202,3 +202,13 @@ def test_restore_adds_columns_the_live_table_gained_after_initialize(db, tmp_pat
     assert out["verdict"] == "pass", out["problems"]
     back = duckdb.connect(str(tmp_path / "s.db"))
     assert back.execute("SELECT extra_note FROM predictions").fetchone() == ("x",)
+
+
+def test_restore_creates_tables_that_only_an_ingest_makes(db, tmp_path):
+    db.execute("CREATE TABLE standings (team_id INTEGER, wins INTEGER)")
+    db.execute("INSERT INTO standings VALUES (135, 90)")
+    ops.backup(db, tmp_path / "bk", NOW)
+    out = ops.rehearse_restore(tmp_path / "bk", tmp_path / "s.db")
+    assert out["verdict"] == "pass", out["problems"]
+    back = duckdb.connect(str(tmp_path / "s.db"))
+    assert back.execute("SELECT team_id, wins FROM standings").fetchone() == (135, 90)

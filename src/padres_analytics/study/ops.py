@@ -208,6 +208,10 @@ def backup(
         rows, fp = fingerprint(conn, t)
         tables[t] = {"rows": rows, "fingerprint": fp, "sha256": _sha_file(file),
                      "bytes": file.stat().st_size}  # fmt: skip
+        sql.append(
+            f'CREATE TABLE IF NOT EXISTS "{t}" AS '
+            f"SELECT * FROM read_parquet('{_plain(file)}') LIMIT 0;"
+        )
         for col, kind in conn.execute(
             "SELECT column_name, data_type FROM information_schema.columns "
             "WHERE table_schema = 'main' AND table_name = ? ORDER BY ordinal_position",
