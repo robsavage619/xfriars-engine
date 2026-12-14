@@ -3463,6 +3463,36 @@ def lab_pa_check(
         raise typer.Exit(1)
 
 
+@lab_app.command("rehearse-forecast")
+def lab_rehearse_forecast(
+    out: Path | None = typer.Option(None, "--out", help="Also write the JSON report here."),
+) -> None:
+    """Exploratory 30-day forecast rehearsal on completed seasons. Registers nothing."""
+    from padres_analytics.ingest.runs import record_run
+    from padres_analytics.storage.db import connect
+    from padres_analytics.study import forecast_rehearsal
+
+    configure_logging()
+    with connect() as conn, record_run(conn, "lab/forecast-rehearsal") as run:
+        report = forecast_rehearsal.rehearse(conn)
+        run["rows_written"] = 0
+        run["source_version"] = "league_plate_appearances"
+        run["counts"] = report["attrition"]
+        run["checks"] = {
+            "seasons_all_run": {
+                "ok": not report["seasons_refused"],
+                "detail": json.dumps(report["seasons_refused"]) or "all seasons ran",
+            }
+        }
+        run["content_sha256"] = report["plan_sha256"]
+    text = json.dumps(report, sort_keys=True, indent=2)
+    if out:
+        out.write_text(text + "\n", encoding="utf-8")
+    typer.echo(text)
+    if report["seasons_refused"]:
+        raise typer.Exit(1)
+
+
 @lab_app.command("rights-coverage")
 def lab_rights_coverage(
     as_of: str | None = typer.Option(None, "--as-of", help="YYYY-MM-DD decision date."),
