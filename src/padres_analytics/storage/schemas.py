@@ -15,7 +15,7 @@ from padres_analytics.storage.history_tables import TABLES
 
 logger = logging.getLogger(__name__)
 
-SCHEMA_VERSION = 38
+SCHEMA_VERSION = 39
 
 DDL_STATEMENTS: tuple[str, ...] = (
     """
@@ -796,6 +796,37 @@ DDL_STATEMENTS: tuple[str, ...] = (
         changed_count INTEGER NOT NULL,
         status VARCHAR NOT NULL,
         source VARCHAR NOT NULL
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS lab_questions (
+        question_id VARCHAR NOT NULL, revision INTEGER NOT NULL, state VARCHAR NOT NULL,
+        decision VARCHAR NOT NULL, intervention VARCHAR NOT NULL, comparison VARCHAR NOT NULL,
+        population VARCHAR NOT NULL, outcome VARCHAR NOT NULL, horizon VARCHAR NOT NULL,
+        disconfirming_result VARCHAR NOT NULL, simpler_explanation VARCHAR NOT NULL,
+        decision_changing_fact VARCHAR NOT NULL,
+        prior_belief VARCHAR, competing_explanation VARCHAR, cohort VARCHAR, as_of DATE,
+        evidence_ids VARCHAR[], code_revision VARCHAR, forecast VARCHAR,
+        observed_outcome VARCHAR, uncertainty VARCHAR, verdict VARCHAR, lesson VARCHAR,
+        owner VARCHAR, revisit_trigger VARCHAR, supersedes VARCHAR,
+        registered_design VARCHAR, blocked_reason VARCHAR,
+        kind VARCHAR, decision_by TIMESTAMP, expires_on DATE, revisit_on DATE,
+        est_cost DOUBLE, est_days INTEGER, reversal_plausible BOOLEAN, is_long BOOLEAN,
+        prohibited_source BOOLEAN, player_ids INTEGER[], club_ids INTEGER[],
+        mechanisms VARCHAR[], recorded_at TIMESTAMP NOT NULL,
+        PRIMARY KEY (question_id, revision)
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS lab_question_aliases (
+        question_id VARCHAR NOT NULL, phrasing VARCHAR NOT NULL, recorded_at TIMESTAMP NOT NULL,
+        PRIMARY KEY (question_id, phrasing)
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS lab_queue_log (
+        run_at TIMESTAMP NOT NULL, question_id VARCHAR NOT NULL, revision INTEGER NOT NULL,
+        rank INTEGER, reason VARCHAR NOT NULL, detail VARCHAR
     )
     """,
     """

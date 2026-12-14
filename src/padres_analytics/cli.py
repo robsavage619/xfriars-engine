@@ -3661,6 +3661,69 @@ def lab_consent_summary() -> None:
         typer.echo(json.dumps(consent.summary(conn, _dt.now()), sort_keys=True, indent=2))
 
 
+@lab_app.command("question-add")
+def lab_question_add(path: Path = typer.Argument(..., exists=True)) -> None:
+    """Propose a question from a JSON file of its fields. Refuses an incomplete proposal."""
+    from padres_analytics.storage.db import connect
+    from padres_analytics.study import questions
+
+    configure_logging()
+    try:
+        with connect() as conn:
+            qid = questions.propose(conn, json.loads(path.read_text()))
+    except questions.QuestionError as exc:
+        typer.echo(f"refused: {exc}", err=True)
+        raise typer.Exit(2) from exc
+    typer.echo(qid)
+
+
+@lab_app.command("question-revise")
+def lab_question_revise(
+    question_id: str = typer.Argument(...),
+    path: Path = typer.Argument(..., exists=True, help="JSON of the fields to change."),
+) -> None:
+    """Append a revision to a question. Illegal state moves are refused."""
+    from padres_analytics.storage.db import connect
+    from padres_analytics.study import questions
+
+    configure_logging()
+    try:
+        with connect() as conn:
+            rev = questions.revise(conn, question_id, json.loads(path.read_text()))
+    except questions.QuestionError as exc:
+        typer.echo(f"refused: {exc}", err=True)
+        raise typer.Exit(2) from exc
+    typer.echo(f"{question_id} revision {rev}")
+
+
+@lab_app.command("question-search")
+def lab_question_search(
+    player_id: int | None = typer.Option(None, "--player-id"),
+    club_id: int | None = typer.Option(None, "--club-id"),
+    mechanism: str | None = typer.Option(None, "--mechanism"),
+) -> None:
+    """Newest revision of every question matching the given player, club and mechanism."""
+    from padres_analytics.storage.db import connect
+    from padres_analytics.study import questions
+
+    configure_logging()
+    with connect(read_only=True) as conn:
+        for q in questions.search(conn, player_id, club_id, mechanism):
+            typer.echo(f"{q['question_id']} r{q['revision']} {q['state']}: {q['decision']}")
+
+
+@lab_app.command("question-queue")
+def lab_question_queue(slots: int = typer.Option(3, "--slots")) -> None:
+    """Order today's schedulable questions and log why each was taken or waited."""
+    from padres_analytics.storage.db import connect
+    from padres_analytics.study import questions
+
+    configure_logging()
+    with connect() as conn:
+        out = questions.queue(conn, slots=slots)
+    typer.echo(json.dumps(out, sort_keys=True, indent=2))
+
+
 @lab_app.command("rights-coverage")
 def lab_rights_coverage(
     as_of: str | None = typer.Option(None, "--as-of", help="YYYY-MM-DD decision date."),
