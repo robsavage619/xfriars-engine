@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import logging
 import sys
@@ -57,6 +58,8 @@ app.add_typer(research_app, name="research")
 app.add_typer(review_app, name="review")
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
+
     import duckdb
 
     from padres_analytics.final_cards import FinalCardsResult
@@ -3913,6 +3916,110 @@ def lab_change_evaluate(change_id: str = typer.Argument(...)) -> None:
     except scorecards.ScorecardError as exc:
         typer.echo(f"refused: {exc}", err=True)
         raise typer.Exit(2) from exc
+    typer.echo(json.dumps(out, sort_keys=True, indent=2, default=str))
+
+
+@contextlib.contextmanager
+def _release_connection() -> Iterator[duckdb.DuckDBPyConnection]:
+    """A write connection with Trade Lab attached and the crosswalk views created."""
+    from padres_analytics.storage.db import attach_trades, connect
+    from padres_analytics.storage.history import create_views
+
+    with connect() as conn:
+        attach_trades(conn)
+        create_views(conn, temporary=True)
+        yield conn
+
+
+@lab_app.command("release-check")
+def lab_release_check(
+    study_id: str = typer.Argument(...),
+    requires: str = typer.Option("", "--requires", help="Comma-separated check names, e.g. C6."),
+    cross_source: bool = typer.Option(False, "--cross-source", help="Needs C1-C5 and the gate."),
+    capability: list[str] = typer.Option([], "--capability", help="Repeat for each capability."),
+    source: str | None = typer.Option(None, "--source", help="ID source of the cohort."),
+    ids_file: Path | None = typer.Option(None, "--ids-file", help="One cohort ID per line."),
+    field: list[str] = typer.Option([], "--field", help="table.column that must exist."),
+    window: list[str] = typer.Option([], "--window", help="table.column=START:END (ISO dates)."),
+) -> None:
+    """Run the named join proofs on the pinned inputs and store the release. Takes minutes."""
+    from datetime import date as _date
+
+    from padres_analytics.storage.coverage import audit, can_support
+    from padres_analytics.storage.history import run_checks
+    from padres_analytics.study import release
+
+    configure_logging()
+    names = [n.strip() for n in requires.split(",") if n.strip()]
+    if cross_source:
+        names = list(dict.fromkeys([*names, *release.PERSON_CHECKS]))
+    cohort = None
+    if ids_file is not None:
+        if source is None:
+            typer.echo("refused: --ids-file needs --source", err=True)
+            raise typer.Exit(2)
+        ids = [ln.strip() for ln in ids_file.read_text().splitlines() if ln.strip()]
+        cohort = {"source": source, "ids": ids}
+    try:
+        dates = {}
+        for w in window:
+            spec, span = w.split("=", 1)
+            lo, hi = span.split(":", 1)
+            dates[spec] = (_date.fromisoformat(lo), _date.fromisoformat(hi))
+    except ValueError as exc:
+        typer.echo(f"refused: --window must be table.column=START:END ({exc})", err=True)
+        raise typer.Exit(2) from exc
+    with _release_connection() as conn:
+        statuses = (
+            {r.name: r.status for r in run_checks(conn, tuple(names) or None)} if names else {}
+        )
+        wanted = [*capability, *([release.CROSS_SOURCE] if cross_source else [])]
+        reports = audit(conn, checks=statuses)
+        caps = {c: can_support(reports, c)[0] for c in wanted}
+        row = conn.execute(
+            "SELECT path FROM duckdb_databases() WHERE database_name = 'hist'"
+        ).fetchone()
+        pin = release.trade_lab_version(Path(row[0])) if row and row[0] else None
+        try:
+            out = release.release(conn, study_id, names, statuses, caps, capability, cohort,
+                                  field, dates, cross_source, pin)  # fmt: skip
+        except release.ReleaseError as exc:
+            typer.echo(f"refused: {exc}", err=True)
+            raise typer.Exit(2) from exc
+    typer.echo(json.dumps(out, sort_keys=True, indent=2, default=str))
+    raise typer.Exit(0 if out["verdict"] == "pass" else 1)
+
+
+@lab_app.command("release-exception")
+def lab_release_exception(
+    study_id: str = typer.Argument(...),
+    source: str = typer.Argument(...),
+    source_id: str = typer.Argument(...),
+    reason: str = typer.Option(..., "--reason"),
+    by: str = typer.Option(..., "--by"),
+) -> None:
+    """Accept one excluded ID for a study. Refused unless the lookup shows it excluded."""
+    from padres_analytics.study import release
+
+    configure_logging()
+    try:
+        with _release_connection() as conn:
+            release.accept_exception(conn, study_id, source, source_id, reason, by)
+    except release.ReleaseError as exc:
+        typer.echo(f"refused: {exc}", err=True)
+        raise typer.Exit(2) from exc
+    typer.echo("recorded")
+
+
+@lab_app.command("release-show")
+def lab_release_show(study_id: str = typer.Argument(...)) -> None:
+    """The newest stored release for a study."""
+    from padres_analytics.storage.db import connect
+    from padres_analytics.study import release
+
+    configure_logging()
+    with connect(read_only=True) as conn:
+        out = release.latest(conn, study_id)
     typer.echo(json.dumps(out, sort_keys=True, indent=2, default=str))
 
 
