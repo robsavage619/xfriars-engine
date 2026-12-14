@@ -20,10 +20,10 @@
 
 | Item | What exists | What is missing |
 |---|---|---|
-| Transactions | `ingest_transactions(team_id)` runs in the daily sync for the Padres only | The other 29 clubs, 2010 onward, per-club-season verification, both sides of every deal reconciled, a first-observed time |
+| Transactions | iMac `mlb_transactions_league` holds 206,017 rows for 30 clubs (a closed backfill, 2010 to 2025 by the coverage definition). The daily sync adds the Padres only (`mlb_transactions`, 585 rows) | Keeping the league table current after 2025, per-club-season verification on the exact data used, both sides of every deal reconciled, a first-observed time (the table has `ingested_at` only) |
 | Minor leagues | `ingest_milb`: Padres affiliates, hitting, one season snapshot that is replaced | Pitching, daily game lines, assignment dates, all 30 organizations, season-specific club and level membership |
 | Roster evidence | Padres 40-man only | All clubs; active roster, injured list and option assignments; effective time kept separate from first-observed time |
-| Contracts, payroll, prospects, draft | Trade Lab holds them. `lab-rights-import` contract is committed (`ec45b55`), build in progress in the main session | The import itself, observation dates, the consent table |
+| Contracts, payroll, prospects, draft | Imported on the iMac by `pad lab import-trade-lab`: `contract_years` 162,270, `team_payroll` 480, `prospect_evaluations` 498, `draft_signings` 46,875 | A check of those counts against the Trade Lab source: `contract_years` is about six times the roughly 26,000 source rows I counted, and `team_payroll` is 480 against 510. Consent defaults to unknown; no source for it exists |
 | Dossiers | Study dossiers exist | Stable question ID, prior belief, competing explanation, decision, cohort, as-of date, evidence IDs, revisit trigger, lesson, superseded-belief links |
 | Bullpen decision | Packet, simulator and four models | Pregame availability frozen as confirmed available, confirmed unavailable or unknown, with source and prior workload |
 
@@ -54,7 +54,7 @@
 
 ## 5. Open verification
 
-One read-only pass on the iMac closes the gap in this audit: row counts and date ranges for `mlb_transactions` (distinct clubs and rows per year), `milb_batting` by season, `player_game_logs`, `statcast_pitches`, `retrosheet_events`, `roster_snapshots` and `game_schedule`. The script is at `/private/tmp/claude-501/s/329277813681/scratchpad/inv.py`. Run it from the repo on the iMac with `uv run --frozen python inv.py`; the open takes 2 to 4 minutes. The charter itself says to treat each proof as unknown until it passes on the exact data used.
+Two read-only inventories ran on the iMac on December 14. Findings: league Statcast is loaded (`statcast_all_pitches` 8,723,645 rows; `statcast_pitch_events` and `statcast_thrown_pitches` views over it), `mlb_transactions_league` has 30 clubs and 206,017 rows, Retrosheet events 16,540,502 and transactions 74,298, the league schedule runs 2010 to 2026, and only 3 roster snapshots exist, all Padres. `milb_batting` has 115 rows, all 2026. `research_jobs`, `lab_events` and `evidence_manifest` are empty: the lab machinery has not yet been used on a live decision. `statcast_league_windows` is empty. The first audit wrongly listed league transactions as not wired. Still unverified: date ranges and per-club-season coverage of `mlb_transactions_league`, and the rights import counts against the source. The charter says to treat each proof as unknown until it passes on the exact data used.
 
 ## 6. Plan, in order
 
@@ -63,11 +63,11 @@ Each line is a separate contract, then a build, then a run, in the pattern alrea
 **Housekeeping, about an hour.** Tick the four stale `tasks.md` run items (usage-model, within, responsible, state) and record the calibration-table run, which failed.
 
 **Data feeds**
-1. **D1, all-club roster and transaction archive.** Extend snapshots to 30 clubs (40-man, active, injured list, options) and load league transactions from 2010 with effective and first-observed times. About a day.
+1. **D1, all-club roster archive and a current league transaction feed.** Extend snapshots to 30 clubs (40-man, active, injured list, options). Keep `mlb_transactions_league` current after 2025 with first-observed times, and verify per-club-season coverage on the exact data. About a day.
 2. **D2, evidence provenance.** One manifest per load, with source version, retrieval time, coverage-through, counts and checks. Applies to D1 and every feed after it. About half a day.
 3. **D3, minor-league feed.** All organizations, hitting and pitching, daily lines, assignments, season-specific membership. About a day.
 4. **D4, absence history.** Classify injured-list actions, build episodes, keep open spells open. About a day.
-5. **D5, rights import (contract already drafted).** Contracts, payroll, prospects, draft, consent defaulting to unknown. Build is underway in the main session.
+5. **D5, rights import.** Built and run on the iMac. Left: reconcile the imported counts against the source (see section 2), then the consent source.
 6. **D6, plate-appearance table and nightly league append check.** About a day.
 7. **D7, pregame availability freeze for relievers.** Needs D1 and D4. About half a day.
 8. **D8, dated archives for projections, depth charts and prospect lists.** Needs your decision on permitted use before any automation.
