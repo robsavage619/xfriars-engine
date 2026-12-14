@@ -3430,6 +3430,21 @@ def lab_provenance(
         raise typer.Exit(1)
 
 
+@lab_app.command("absence-check")
+def lab_absence_check(
+    as_of: str | None = typer.Option(None, "--as-of", help="YYYY-MM-DD, default today."),
+) -> None:
+    """Classification coverage and anomalies for absence episodes. Writes nothing."""
+    from padres_analytics.storage.db import connect
+    from padres_analytics.study import absence
+
+    with connect(read_only=True) as conn:
+        out = absence.check(conn, date.fromisoformat(as_of) if as_of else date.today())
+    typer.echo(json.dumps(out, sort_keys=True, indent=2))
+    if out["fail"]:
+        raise typer.Exit(1)
+
+
 @lab_app.command("rights-coverage")
 def lab_rights_coverage(
     as_of: str | None = typer.Option(None, "--as-of", help="YYYY-MM-DD decision date."),
