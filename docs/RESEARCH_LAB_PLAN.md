@@ -74,7 +74,7 @@ Each line is a separate contract, then a build, then a run, in the pattern alrea
 
 **Research machinery (no new data)**
 9. **R1, 30-day forecast rehearsal (built; exploratory report recorded in evaluation.md).** Runs on data already loaded. About a day, plus an iMac run.
-10. **R2, question intake, dossier fields and the scheduling queue.** About a day.
+10. **R2, question intake, dossier fields and the scheduling queue (built, schema v39).** Questions get a stable ID from six fields, revisions append, and the queue orders work by the charter's rule.
 11. **R3, decision record with one immutable ID.** About half a day.
 12. **R4, the three scorecards and the production-change protocol.** About a day.
 13. **R5, per-study release check and the person-level identity lookup.** About half a day.

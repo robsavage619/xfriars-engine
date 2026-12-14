@@ -5,5 +5,5 @@
 - [x] 2.1 `search` by player, club and mechanism. Test.
 - [x] 3.1 `queue`: exclusions, order, deep slot, log. Tests.
 - [x] 4.1 CLI verbs.
-- [ ] 5.1 iMac: apply v39, record one real question, run the queue, note it in the docs.
-- [ ] 6.1 Ruff, pyright, suite against the 22-test baseline, mark R2 built, commit.
+- [x] 5.1 iMac: apply v39, record one real question, run the queue, note it in the docs.
+- [x] 6.1 Ruff, pyright, suite against the 22-test baseline, mark R2 built, commit.
