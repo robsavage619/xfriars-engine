@@ -17,7 +17,9 @@ Legs with a player and a classification are ordered by (event date, transaction 
 - `transferred` appends to the open episode's list history. With none open it is counted as an orphan and ignored.
 - `activated` closes the open episode at the event date. With none open it is counted as an orphan.
 - `rehab` is counted on the open episode. With none open it is counted and ignored.
-- An episode never closed stays `open`. No return date is guessed.
+- A bare `activated X.` (no list named) closes every open episode of that player.
+- A second placement on the same date as the open one is a duplicate leg and is ignored, counted.
+- An episode never closed stays `open`. No return date is guessed. Instead each unclosed episode records `next_move_date` and `next_move_kind`: the player's first later non-list move (optioned, designated, released, retired, elected free agency, traded, selected, outright, recalled, assigned, claimed, signed). Reading the iMac data showed most spells end that way, and a trade can carry an injury to the new club, so the lab records the move and leaves the call to the consumer.
 
 Each episode keeps `start_date` (onset), `placed_date`, `end_date`, `start_observed_at` and `end_observed_at` (the legs' first-observed times), `level`, `reason`, `list_history`, `rehab_count`, `injury_text` and `status` (`closed`, `open`, `superseded`).
 

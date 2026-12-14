@@ -137,3 +137,17 @@ def test_check_fails_on_unclassified_wording(db):
     put(db, 2, "2026-05-02", "Padres moved RHP A to the pandemic injured list thing.", "2026-05-02")
     out = absence.check(db, date(2026, 12, 1))
     assert out["fail"] is True and out["unclassified"]["count"] == 1
+
+
+def test_bare_activation_closes_duplicates_ignored_and_next_move_recorded(db):
+    put(db, 1, "2026-05-01", "Padres placed RHP A on the 10-day injured list.", "2026-05-01")
+    put(db, 2, "2026-05-01", "Padres placed RHP A on the 10-day injured list.", "2026-05-01")
+    put(db, 3, "2026-06-01", "Padres activated RHP A.", "2026-06-01")
+    out = one(db)
+    assert out["duplicate_placements"] == 1 and len(out["episodes"]) == 1
+    assert out["episodes"][0]["status"] == "closed"
+    put(db, 4, "2026-07-01", "Padres placed RHP B on the 60-day injured list.", "2026-07-01", pid=9)
+    put(db, 5, "2026-08-01", "Padres released RHP B.", "2026-08-01", pid=9)
+    ep = next(e for e in one(db)["episodes"] if e["player_id"] == 9)
+    assert ep["status"] == "open" and ep["next_move_kind"] == "released"
+    assert str(ep["next_move_date"]) == "2026-08-01"

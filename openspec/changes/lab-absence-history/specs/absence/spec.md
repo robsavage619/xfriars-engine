@@ -38,6 +38,18 @@
 - **WHEN** an activation has no open episode
 - **THEN** it is counted as an orphan and no episode is made
 
+#### Scenario: Bare activation
+- **WHEN** a leg says "activated X." with no list named and an episode is open
+- **THEN** the episode closes at that date
+
+#### Scenario: Duplicate leg
+- **WHEN** a second placement arrives for the same player and list on the placement date
+- **THEN** it is ignored and counted in `duplicate_placements`
+
+#### Scenario: Ended by a move
+- **WHEN** an open episode's player is released on a later date
+- **THEN** the episode stays `open` and records `next_move_kind` released with that date
+
 #### Scenario: Rehab
 - **WHEN** a rehab assignment arrives during an open episode
 - **THEN** `rehab_count` rises and the episode stays open

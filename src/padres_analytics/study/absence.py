@@ -21,6 +21,11 @@ PLACED = re.compile(rf"\bplaced\b.*?\bon the {_LIST}")
 ACTIVATED = re.compile(rf"\b(?:activated|reinstated|returned)\b.*?\bfrom the {_LIST}")
 _OLD = _LIST.replace("days", "old_days").replace("name", "old_name")
 TRANSFERRED = re.compile(rf"\btransferred\b.*?\bfrom the {_OLD} to the {_LIST}")
+BARE_ACTIVATED = re.compile(r"\bactivated\b")
+MOVE = re.compile(
+    r"\b(optioned|designated|released|retired|elected|traded|selected|outright|recalled|"
+    r"assigned|claimed|signed|status changed|acquired|returned|reinstated|suspended)"
+)
 REHAB = re.compile(r"rehab assignment")
 RETRO = re.compile(r"retroactive to ([a-z]+ \d{1,2}, \d{4})")
 ANY_LIST = re.compile(
@@ -54,6 +59,8 @@ def classify(leg: dict[str, Any]) -> dict[str, Any] | None:
         return {**base, "kind": "activated", "reason": _reason(m["name"])}
     if REHAB.search(text):
         return {**base, "kind": "rehab", "reason": "injury"}
+    if BARE_ACTIVATED.search(text) and not ANY_LIST.search(text):
+        return {**base, "kind": "activated_bare", "reason": None}
     return None
 
 
@@ -79,11 +86,17 @@ def episodes(conn: duckdb.DuckDBPyConnection, as_of: date, basis: Basis) -> dict
         raise ValueError(f"basis must be 'dated' or 'known', got {basis!r}")
     legs = dated_by(conn, as_of) if basis == "dated" else known_by(conn, as_of)
     events, unclassified, no_player = [], [], 0
+    moves: dict[int, list[tuple[date, str, str]]] = {}
     for leg in legs:
         c = classify(leg)
         if c is None:
-            if ANY_LIST.search((leg.get("description") or "").lower()):
+            text = (leg.get("description") or "").lower()
+            if ANY_LIST.search(text):
                 unclassified.append(leg)
+            elif leg.get("player_id") is not None and (m := MOVE.search(text)):
+                day = _day(leg.get("effective_date") or leg.get("txn_date"))
+                if day:
+                    moves.setdefault(leg["player_id"], []).append((day, m[1], text[:120]))
             continue
         if leg.get("player_id") is None:
             no_player += 1
@@ -95,11 +108,20 @@ def episodes(conn: duckdb.DuckDBPyConnection, as_of: date, basis: Basis) -> dict
     open_by: dict[tuple[int, str], dict[str, Any]] = {}
     done: list[dict[str, Any]] = []
     orphans = {"activated": 0, "transferred": 0, "rehab": 0}
-    superseded = 0
+    superseded = duplicates = 0
     for _, leg, c in events:
+        if c["kind"] == "activated_bare":
+            for k in [k for k in open_by if k[0] == leg["player_id"]]:
+                open_by[k].update(status="closed", end_date=_day(c["event_date"]),
+                                  end_observed_at=leg["first_observed_at"])  # fmt: skip
+                done.append(open_by.pop(k))
+            continue
         k = (leg["player_id"], c["reason"])
         cur = open_by.get(k)
         if c["kind"] == "placed":
+            if cur and cur["placed_date"] == _day(c["event_date"]):
+                duplicates += 1
+                continue
             if cur:
                 cur.update(status="superseded", end_date=_day(c["event_date"]))
                 done.append(open_by.pop(k))
@@ -122,8 +144,18 @@ def episodes(conn: duckdb.DuckDBPyConnection, as_of: date, basis: Basis) -> dict
             cur.update(status="closed", end_date=_day(c["event_date"]),
                        end_observed_at=leg["first_observed_at"])  # fmt: skip
             done.append(open_by.pop(k))
+    all_eps = done + list(open_by.values())
+    for e in all_eps:
+        if e["status"] == "closed":
+            continue
+        later = [m for m in moves.get(e["player_id"], []) if m[0] >= e["placed_date"]]
+        later.sort()
+        e["next_move_date"], e["next_move_kind"] = (
+            (later[0][0], later[0][1]) if later else (None, None)
+        )
     return {
-        "episodes": done + list(open_by.values()),
+        "duplicate_placements": duplicates,
+        "episodes": all_eps,
         "unclassified": unclassified,
         "no_player": no_player,
         "orphans": orphans,
@@ -143,6 +175,19 @@ def check(conn: duckdb.DuckDBPyConnection, as_of: date) -> dict[str, Any]:
         e for e in eps
         if e["status"] == "open" and e["level"] == "mlb" and (as_of - e["start_date"]).days > 365
     ]  # fmt: skip
+    dangling = [e for e in long_open if e["next_move_date"] is None]
+    explained = sum(
+        1
+        for e in eps
+        if e["status"] == "superseded"
+        and e["next_move_date"]
+        and e["next_move_date"] <= e["end_date"]
+    )
+    open_kinds: dict[str, int] = {}
+    for e in eps:
+        if e["status"] == "open":
+            key = e["next_move_kind"] or "none"
+            open_kinds[key] = open_kinds.get(key, 0) + 1
     return {
         "episodes": len(eps),
         "by_year": {str(y): v for y, v in sorted(by_year.items())},
@@ -153,6 +198,10 @@ def check(conn: duckdb.DuckDBPyConnection, as_of: date) -> dict[str, Any]:
         "no_player": out["no_player"],
         "orphans": out["orphans"],
         "superseded": out["superseded"],
+        "superseded_after_a_move": explained,
+        "duplicate_placements": out["duplicate_placements"],
+        "open_by_next_move": dict(sorted(open_kinds.items(), key=lambda kv: -kv[1])),
         "mlb_open_over_365_days": len(long_open),
+        "mlb_open_over_365_days_no_later_move": len(dangling),
         "fail": bool(out["unclassified"]),
     }
