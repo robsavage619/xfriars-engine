@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Any
 from padres_analytics.config import PADRES_TEAM_ID
 from padres_analytics.ingest.league_transactions import CLUB_IDS
 from padres_analytics.ingest.mlb_api import MlbApiError
+from padres_analytics.ingest.runs import record_run
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -196,7 +197,7 @@ def capture_all(
 
     captured: list[dict[str, Any]] = []
     failed: list[dict[str, Any]] = []
-    with MlbStatsClient() as client:
+    with MlbStatsClient() as client, record_run(conn, "lab/roster-snapshot-all") as run:
         if club_ids is None:
             club_ids = client.club_ids(_now().year)
         source = fetch or (lambda team, kind: client.roster(team, None, kind))
@@ -208,6 +209,19 @@ def capture_all(
                     failed.append({"club": club, "type": kind, "reason": str(exc)})
                     continue
                 captured.append({"club": club, "type": kind, **info})
+        want = len(club_ids) * len(roster_types)
+        run["rows_written"] = len(captured)
+        run["source_version"] = "statsapi.mlb.com/api/v1/teams/{id}/roster"
+        run["coverage_start"] = run["coverage_through"] = _now().date()
+        run["counts"] = {"captured": len(captured), "failed": len(failed), "expected": want}
+        run["checks"] = {
+            "all_clubs_captured": {
+                "ok": not failed and len(captured) == want,
+                "detail": f"{len(captured)} of {want}",
+            }
+        }
+        digests = sorted(c["sha256"] for c in captured)
+        run["content_sha256"] = hashlib.sha256("\n".join(digests).encode()).hexdigest()
     return {"captured": captured, "failed": failed}
 
 

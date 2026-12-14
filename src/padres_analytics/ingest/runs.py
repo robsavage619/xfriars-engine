@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+import json
 import logging
 import uuid
 from collections.abc import Generator
 from contextlib import contextmanager
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -23,7 +24,10 @@ def record_run(
 ) -> Generator[dict[str, object], None, None]:
     """Context manager that records an ingest_runs row.
 
-    Yields a mutable dict so callers can set ``rows_written`` before exit.
+    Yields a mutable dict so callers can set ``rows_written`` before exit, and optionally
+    ``source_version``, ``coverage_start``, ``coverage_through`` (dates), ``counts`` (dict),
+    ``checks`` (name to ``{"ok": bool, "detail": str}``) and ``content_sha256``. They are
+    written only on a clean exit, so a failed run never looks recorded.
     On clean exit sets ``complete=True`` and ``finished_at``. On exception
     sets ``complete=False`` so detectors can refuse stale inputs.
 
@@ -60,10 +64,22 @@ def record_run(
         conn.execute(
             """
             UPDATE ingest_runs
-            SET finished_at = ?, complete = TRUE, rows_written = ?
+            SET finished_at = ?, complete = TRUE, rows_written = ?, source_version = ?,
+                coverage_start = ?, coverage_through = ?, counts_json = ?, checks_json = ?,
+                content_sha256 = ?
             WHERE run_id = ?
             """,
-            [finished_at, result["rows_written"], run_id],
+            [
+                finished_at,
+                result["rows_written"],
+                result.get("source_version"),
+                result.get("coverage_start"),
+                result.get("coverage_through"),
+                json.dumps(result["counts"]) if "counts" in result else None,
+                json.dumps(result["checks"]) if "checks" in result else None,
+                result.get("content_sha256"),
+                run_id,
+            ],
         )
         logger.info(
             "ingest_run %s complete: source=%s rows=%s",
@@ -107,3 +123,74 @@ def last_complete_run(
         [source],
     ).fetchone()
     return row[0] if row and row[0] is not None else None
+
+
+def known_run(
+    conn: duckdb.DuckDBPyConnection, source: str, as_of: date
+) -> dict[str, object] | None:
+    """The newest complete run of a source finished by the end of ``as_of``, or None.
+
+    Args:
+        conn: Read-mode padres.db connection.
+        source: Logical source name.
+        as_of: Required date; there is no default.
+    """
+    cur = conn.execute(
+        "SELECT * FROM ingest_runs WHERE source = ? AND complete = TRUE "
+        "AND finished_at < CAST(? AS TIMESTAMP) + INTERVAL 1 DAY "
+        "ORDER BY finished_at DESC LIMIT 1",
+        [source, as_of],
+    )
+    row = cur.fetchone()
+    if row is None:
+        return None
+    return dict(zip([d[0] for d in cur.description], row, strict=True))
+
+
+def report(
+    conn: duckdb.DuckDBPyConnection, max_age_days: int | None = None, today: date | None = None
+) -> dict[str, object]:
+    """Latest run per source with flags. Writes nothing.
+
+    Flags: UNRECORDED (latest complete run has no coverage), INCOMPLETE (latest run failed),
+    CHECK_FAILED, NO_CHECKS, and STALE only when ``max_age_days`` is given.
+    """
+    today = today or datetime.now(UTC).date()
+    cur = conn.execute(
+        "SELECT * FROM ingest_runs QUALIFY row_number() OVER "
+        "(PARTITION BY source ORDER BY started_at DESC) = 1 ORDER BY source"
+    )
+    cols = [d[0] for d in cur.description]
+    sources, unrecorded = [], 0
+    for row in cur.fetchall():
+        r = dict(zip(cols, row, strict=True))
+        checks = json.loads(r["checks_json"]) if r["checks_json"] else {}
+        flags = []
+        if not r["complete"]:
+            flags.append("INCOMPLETE")
+        else:
+            if any(not c.get("ok") for c in checks.values()):
+                flags.append("CHECK_FAILED")
+            if r["coverage_through"] is None:
+                if not checks:
+                    flags.append("UNRECORDED")
+                    unrecorded += 1
+            else:
+                if not checks:
+                    flags.append("NO_CHECKS")
+                age = (today - r["coverage_through"]).days
+                if max_age_days is not None and age > max_age_days:
+                    flags.append("STALE")
+        sources.append(
+            {
+                "source": r["source"],
+                "finished_at": str(r["finished_at"]),
+                "complete": r["complete"],
+                "coverage_through": str(r["coverage_through"]) if r["coverage_through"] else None,
+                "counts": json.loads(r["counts_json"]) if r["counts_json"] else None,
+                "failed_checks": [k for k, c in checks.items() if not c.get("ok")],
+                "flags": flags,
+            }
+        )
+    fail = any({"INCOMPLETE", "CHECK_FAILED"} & set(s["flags"]) for s in sources)  # type: ignore[arg-type]
+    return {"sources": sources, "unrecorded": unrecorded, "fail": fail}

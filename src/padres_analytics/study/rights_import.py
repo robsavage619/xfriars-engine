@@ -209,7 +209,7 @@ def _spans(data: dict[str, Any]) -> dict[str, list[str]]:
     return spans
 
 
-def import_trade_lab(
+def _import_trade_lab(
     conn: duckdb.DuckDBPyConnection,
     source_db: Path,
     now: Callable[[], datetime] | None = None,
@@ -283,6 +283,35 @@ def import_trade_lab(
         conn.execute("ROLLBACK")
         raise
     return {"import_id": import_id, "status": "imported", **summary}
+
+
+def import_trade_lab(
+    conn: duckdb.DuckDBPyConnection,
+    source_db: Path,
+    now: Callable[[], datetime] | None = None,
+) -> dict[str, Any]:
+    """Run the import and record its provenance. See ``_import_trade_lab`` for the rules."""
+    from padres_analytics.ingest.runs import record_run
+
+    with record_run(conn, "lab/rights-import", note=str(source_db)) as run:
+        out = _import_trade_lab(conn, source_db, now)
+        spans = [d for v in out["spans"].values() for d in v]
+        stat = source_db.stat()
+        run["source_version"] = f"{source_db.name} {stat.st_size} bytes mtime {int(stat.st_mtime)}"
+        if spans:
+            run["coverage_start"] = date.fromisoformat(min(spans))
+            run["coverage_through"] = date.fromisoformat(max(spans))
+        run["counts"] = {"status": out["status"], "tables": out["table_counts"],
+                         "rejected": out["rejected"]}  # fmt: skip
+        run["checks"] = {
+            "counts_match": {"ok": True, "detail": "imported plus rejected equals source"},
+            "payroll_in_band": {"ok": True, "detail": f"{PAYROLL_LOW}..{PAYROLL_HIGH}"},
+        }
+        row = conn.execute(
+            "SELECT table_hashes FROM rights_imports WHERE import_id = ?", [out["import_id"]]
+        ).fetchone()
+        run["content_sha256"] = hashlib.sha256((row[0] if row else "").encode()).hexdigest()
+    return out
 
 
 def known_as_of(conn: duckdb.DuckDBPyConnection, table: str, as_of: date) -> list[dict[str, Any]]:

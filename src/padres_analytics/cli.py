@@ -3415,6 +3415,21 @@ def lab_transactions_check() -> None:
         raise typer.Exit(1)
 
 
+@lab_app.command("provenance")
+def lab_provenance(
+    max_age_days: int | None = typer.Option(None, "--max-age-days", help="Flag older coverage."),
+) -> None:
+    """Latest run per source with coverage, counts, checks and flags. Writes nothing."""
+    from padres_analytics.ingest.runs import report
+    from padres_analytics.storage.db import connect
+
+    with connect(read_only=True) as conn:
+        out = report(conn, max_age_days)
+    typer.echo(json.dumps(out, sort_keys=True, indent=2))
+    if out["fail"]:
+        raise typer.Exit(1)
+
+
 @lab_app.command("rights-coverage")
 def lab_rights_coverage(
     as_of: str | None = typer.Option(None, "--as-of", help="YYYY-MM-DD decision date."),

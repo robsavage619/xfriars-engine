@@ -152,6 +152,12 @@ def run_append(
     with record_run(conn, "baseball-savant/league-pitches-append", note=f"{first}..{end}") as run:
         result = append_league_pitches(conn, first, end, fetch)
         run["rows_written"] = result.rows
+        run["source_version"] = "baseball-savant statcast search csv"
+        run["counts"] = {"days": len(result.days), "empty": len(result.empty),
+                         "failed": len(result.failed)}  # fmt: skip
+        if result.days:
+            run["coverage_start"] = date.fromisoformat(min(result.days))
+            run["coverage_through"] = date.fromisoformat(max(result.days))
         if result.failed:
             raise RuntimeError(f"{len(result.failed)} day(s) failed: {sorted(result.failed)}")
     return result

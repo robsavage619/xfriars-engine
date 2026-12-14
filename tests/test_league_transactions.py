@@ -11,7 +11,7 @@ import pytest
 from padres_analytics.ingest import league_transactions as lt
 from padres_analytics.ingest import roster_snapshots as rs
 from padres_analytics.ingest.mlb_api import MlbApiError
-from padres_analytics.storage.schemas import initialize
+from padres_analytics.storage.schemas import SCHEMA_VERSION, initialize
 
 NOW = datetime(2026, 12, 14, 12, 0)
 
@@ -181,7 +181,7 @@ def test_capture_all_survives_one_failing_club_and_check_all_flags_stale(db):
 def test_schema_v33_migrates_from_v32(db):
     for t in ("transaction_legs", "transaction_loads"):
         db.execute(f"DROP TABLE {t}")
-    db.execute("DELETE FROM schema_version WHERE version = 33")
+    db.execute("DELETE FROM schema_version WHERE version > 32")
     db.execute("INSERT INTO schema_version (version) VALUES (32)")
     initialize(db)
     initialize(db)
@@ -189,7 +189,7 @@ def test_schema_v33_migrates_from_v32(db):
         r[0] for r in db.execute("SELECT table_name FROM information_schema.tables").fetchall()
     }
     assert {"transaction_legs", "transaction_loads"} <= names
-    assert db.execute("SELECT MAX(version) FROM schema_version").fetchone()[0] == 33
+    assert db.execute("SELECT MAX(version) FROM schema_version").fetchone()[0] == SCHEMA_VERSION
 
 
 def test_cli_import_and_check(tmp_path, monkeypatch):

@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Any, Protocol
 import duckdb
 
 from padres_analytics.ingest.mlb_api import MlbApiError
+from padres_analytics.ingest.runs import record_run
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -182,23 +183,38 @@ def import_from_trade_lab(
         for leg in indexed
     }
     at = now or _now()
-    conn.execute("BEGIN")
-    try:
-        new, changed, held = _store(conn, indexed, observed, "trade_lab")
-        if new + held + rejected != len(raw):
-            raise LegsError(f"COUNT_MISMATCH: {new}+{held}+{rejected}!={len(raw)}")
-        days = [d for d in (_iso(leg["txn_date"]) for leg in indexed) if d]
-        _record_load(
-            conn, "import", FIRST_DATE,
-            date.fromisoformat(max(days)) if days else FIRST_DATE, at,
-            (len(raw), new, changed), "ok", str(source_db),
-        )  # fmt: skip
-        conn.execute("COMMIT")
-    except BaseException:
-        conn.execute("ROLLBACK")
-        raise
+    with record_run(conn, "lab/transactions-import", note=str(source_db)) as run:
+        conn.execute("BEGIN")
+        try:
+            new, changed, held = _store(conn, indexed, observed, "trade_lab")
+            if new + held + rejected != len(raw):
+                raise LegsError(f"COUNT_MISMATCH: {new}+{held}+{rejected}!={len(raw)}")
+            days = [d for d in (_iso(leg["txn_date"]) for leg in indexed) if d]
+            last = date.fromisoformat(max(days)) if days else FIRST_DATE
+            _record_load(
+                conn, "import", FIRST_DATE, last, at, (len(raw), new, changed), "ok", str(source_db)
+            )
+            conn.execute("COMMIT")
+        except BaseException:
+            conn.execute("ROLLBACK")
+            raise
+        run["rows_written"] = new
+        run["source_version"] = f"{source_db.name} {source_db.stat().st_size} bytes"
+        run["coverage_start"], run["coverage_through"] = FIRST_DATE, last
+        run["counts"] = {"source": len(raw), "new": new, "changed": changed, "held": held,
+                         "rejected": {"no_transaction_id": rejected}}  # fmt: skip
+        run["checks"] = {
+            "count_matches": {"ok": True, "detail": f"{new}+{held}+{rejected}={len(raw)}"}
+        }
+        run["content_sha256"] = _content_hash(indexed)
     return {"status": "imported", "source_rows": len(raw), "rejected": rejected,
             "new": new, "changed": changed}  # fmt: skip
+
+
+def _content_hash(legs: list[dict[str, Any]]) -> str:
+    """SHA-256 of the sorted per-leg keys and hashes a run saw."""
+    keys = sorted(f"{x['transaction_id']}:{x['leg_index']}:{x['payload_sha256']}" for x in legs)
+    return hashlib.sha256("\n".join(keys).encode()).hexdigest()
 
 
 def windows(start: date, end: date) -> list[tuple[date, date]]:
@@ -227,26 +243,47 @@ def load_window_range(
     today = today or _now().date()
     if end > today or start < FIRST_DATE or start > end:
         raise LegsError(f"BAD_RANGE: {start}..{end} (today {today}, first {FIRST_DATE})")
-    results, failed = [], []
-    for lo, hi in windows(start, end):
-        at = now or _now()
-        try:
-            legs = client.league_transaction_legs(lo, hi)
-        except MlbApiError as exc:
-            logger.warning("window %s..%s failed: %s", lo, hi, exc)
-            _record_load(conn, "api", lo, hi, at, (0, 0, 0), "failed", "stats_api")
-            failed.append(f"{lo}..{hi}")
-            continue
-        conn.execute("BEGIN")
-        try:
-            new, changed, _ = _store(conn, index_legs(legs), at, "stats_api")
-            _record_load(conn, "api", lo, hi, at, (len(legs), new, changed), "ok", "stats_api")
-            conn.execute("COMMIT")
-        except BaseException:
-            conn.execute("ROLLBACK")
-            raise
-        results.append({"start": lo.isoformat(), "end": hi.isoformat(), "rows": len(legs),
-                        "new": new, "changed": changed})  # fmt: skip
+    results, failed, hashes = [], [], []
+    with record_run(conn, "lab/transactions-load", note=f"{start}..{end}") as run:
+        for lo, hi in windows(start, end):
+            at = now or _now()
+            try:
+                legs = client.league_transaction_legs(lo, hi)
+            except MlbApiError as exc:
+                logger.warning("window %s..%s failed: %s", lo, hi, exc)
+                _record_load(conn, "api", lo, hi, at, (0, 0, 0), "failed", "stats_api")
+                failed.append(f"{lo}..{hi}")
+                continue
+            indexed = index_legs(legs)
+            conn.execute("BEGIN")
+            try:
+                new, changed, held = _store(conn, indexed, at, "stats_api")
+                _record_load(conn, "api", lo, hi, at, (len(legs), new, changed), "ok", "stats_api")
+                conn.execute("COMMIT")
+            except BaseException:
+                conn.execute("ROLLBACK")
+                raise
+            hashes.extend(indexed)
+            results.append({"start": lo.isoformat(), "end": hi.isoformat(), "rows": len(legs),
+                            "new": new, "changed": changed, "held": held})  # fmt: skip
+        fetched = sum(r["rows"] for r in results)
+        new_total = sum(r["new"] for r in results)
+        held_total = sum(r["held"] for r in results)
+        run["rows_written"] = new_total
+        run["source_version"] = "statsapi.mlb.com/api/v1/transactions"
+        if results:
+            run["coverage_start"] = date.fromisoformat(results[0]["start"])
+            run["coverage_through"] = date.fromisoformat(results[-1]["end"])
+        run["counts"] = {"fetched": fetched, "new": new_total, "held": held_total,
+                         "failed_windows": len(failed)}  # fmt: skip
+        run["checks"] = {
+            "every_window_ok": {"ok": not failed, "detail": ", ".join(failed) or "all windows"},
+            "fetched_equals_new_plus_held": {
+                "ok": fetched == new_total + held_total,
+                "detail": f"{fetched} vs {new_total}+{held_total}",
+            },
+        }
+        run["content_sha256"] = _content_hash(hashes)
     return {"windows": results, "failed": failed}
 
 

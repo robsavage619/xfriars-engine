@@ -409,3 +409,14 @@ The import takes the Trade Lab's Stats API legs from 2010-01-01 and leaves its R
 `snapshot-all` captures the 40-man and active rosters of all 30 clubs through the same rules as the Padres snapshot: database clock, no date override, empty answers refused. A failing club does not stop the others and the command exits 2 listing it. In season the 40-man status carries the injured list and minors codes (checked for the Padres on 2026-07-15); in the offseason it reads Active for everyone.
 
 First iMac run (2026-12-14): backfill 812,240 legs, 0 rejected; forward load from 2026-11-01 added 23 rows; no coverage gaps through 2026-12-14; 0 base misses against `mlb_transactions_league` and `mlb_transactions`; 53 one-sided trades reported; every club-season present; live vintage depth 38 days (first 2026-05-15). `snapshot-all` captured 60 snapshots (30 clubs, two types), none failed. Scheduled on the iMac: `com.savage.padres-league-transactions` daily 05:30 (`--days 7`) and `com.savage.padres-roster-snapshot-all` at 10:20 and 16:20. The weekly rights import is not scheduled yet.
+
+## Evidence provenance (schema v34)
+
+`ingest_runs` now carries `source_version`, `coverage_start`, `coverage_through`, `counts_json`, `checks_json` and `content_sha256`, written only when a run ends cleanly. The league transaction load and import, `snapshot-all`, the rights import and the nightly Statcast append record them; the other writers show as unrecorded. `known_run(conn, source, as_of)` returns the run the lab held on a date.
+
+```bash
+uv run pad lab provenance
+uv run pad lab provenance --max-age-days 3
+```
+
+Flags: `UNRECORDED`, `INCOMPLETE`, `CHECK_FAILED`, `NO_CHECKS`, and `STALE` only with `--max-age-days`. Exit 1 on `INCOMPLETE` or `CHECK_FAILED`.
