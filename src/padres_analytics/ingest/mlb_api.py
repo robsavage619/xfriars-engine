@@ -407,6 +407,43 @@ class MlbStatsClient:
                 row["player_names"].append(person.get("fullName"))
         return list(merged.values())
 
+    def league_transaction_legs(self, start: date, end: date) -> list[dict[str, Any]]:
+        """Every transaction leg in a window, league-wide, one dict per feed row.
+
+        Args:
+            start: First date, inclusive.
+            end: Last date, inclusive.
+
+        Returns:
+            Dicts with transaction_id, txn_date, effective_date, resolution_date, type_code,
+            type_desc, description, from_team_id, to_team_id, player_id and player_name.
+        """
+        data = self._get("transactions", startDate=start.isoformat(), endDate=end.isoformat())
+        legs = []
+        for t in data.get("transactions", []):
+            person = t.get("person") or {}
+            legs.append(
+                {
+                    "transaction_id": t["id"],
+                    "txn_date": (t.get("date") or "")[:10] or None,
+                    "effective_date": (t.get("effectiveDate") or "")[:10] or None,
+                    "resolution_date": (t.get("resolutionDate") or "")[:10] or None,
+                    "type_code": t.get("typeCode"),
+                    "type_desc": t.get("typeDesc"),
+                    "description": t.get("description"),
+                    "from_team_id": (t.get("fromTeam") or {}).get("id"),
+                    "to_team_id": (t.get("toTeam") or {}).get("id"),
+                    "player_id": person.get("id"),
+                    "player_name": person.get("fullName"),
+                }
+            )
+        return legs
+
+    def club_ids(self, season: int) -> list[int]:
+        """The MLB club IDs for a season, from the teams endpoint."""
+        data = self._get("teams", sportId=1, season=season)
+        return sorted(t["id"] for t in data.get("teams", []))
+
     # ── Live (GUMBO) ──────────────────────────────────────────────────────
 
     def live_games(self, date: str, team_id: int = PADRES_TEAM_ID) -> list[dict[str, Any]]:

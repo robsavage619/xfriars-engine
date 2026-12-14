@@ -6,7 +6,7 @@ from pathlib import Path
 import duckdb
 import pytest
 
-from padres_analytics.storage.schemas import initialize
+from padres_analytics.storage.schemas import SCHEMA_VERSION, initialize
 from padres_analytics.study import rights_import as ri
 
 LATE = datetime(2026, 11, 29, 12, 0)
@@ -192,7 +192,7 @@ def test_schema_v32_migrates_from_v31_and_init_is_idempotent(lab_db):
     )
     for t in new:
         lab_db.execute(f"DROP TABLE {t}")
-    lab_db.execute("DELETE FROM schema_version WHERE version = 32")
+    lab_db.execute("DELETE FROM schema_version WHERE version = 33")
     lab_db.execute("INSERT INTO schema_version (version) VALUES (31)")
     initialize(lab_db)
     initialize(lab_db)
@@ -200,7 +200,7 @@ def test_schema_v32_migrates_from_v31_and_init_is_idempotent(lab_db):
         r[0] for r in lab_db.execute("SELECT table_name FROM information_schema.tables").fetchall()
     }
     assert set(new) <= have
-    assert lab_db.execute("SELECT MAX(version) FROM schema_version").fetchone()[0] == 32
+    assert lab_db.execute("SELECT MAX(version) FROM schema_version").fetchone()[0] == SCHEMA_VERSION
 
 
 def test_cli_import_then_coverage(tmp_path, monkeypatch):

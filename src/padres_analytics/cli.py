@@ -3354,6 +3354,62 @@ def lab_import_trade_lab(
     typer.echo(json.dumps(out, sort_keys=True, default=str))
 
 
+@lab_app.command("import-transactions")
+def lab_import_transactions(
+    db: Path = typer.Option(..., "--db", help="Trade Lab DuckDB file, opened read-only."),
+) -> None:
+    """Backfill league transaction legs from the Trade Lab, 2010 on, dated."""
+    import duckdb
+
+    from padres_analytics.ingest import league_transactions as lt
+    from padres_analytics.storage.db import connect
+
+    configure_logging()
+    try:
+        with connect() as conn:
+            out = lt.import_from_trade_lab(conn, db)
+    except (lt.LegsError, duckdb.Error, OSError) as exc:
+        typer.echo(f"Refused: {exc}", err=True)
+        raise typer.Exit(2) from exc
+    typer.echo(json.dumps(out, sort_keys=True))
+
+
+@lab_app.command("load-transactions")
+def lab_load_transactions(
+    start: str = typer.Option(..., "--start", help="YYYY-MM-DD"),
+    end: str | None = typer.Option(None, "--end", help="YYYY-MM-DD, default today."),
+) -> None:
+    """Load league-wide transaction legs from the Stats API in windows."""
+    from padres_analytics.ingest import league_transactions as lt
+    from padres_analytics.ingest.mlb_api import MlbStatsClient
+    from padres_analytics.storage.db import connect
+
+    configure_logging()
+    stop = date.fromisoformat(end) if end else date.today()
+    try:
+        with connect() as conn, MlbStatsClient() as client:
+            out = lt.load_window_range(conn, date.fromisoformat(start), stop, client)
+    except lt.LegsError as exc:
+        typer.echo(f"Refused: {exc}", err=True)
+        raise typer.Exit(2) from exc
+    typer.echo(json.dumps(out, sort_keys=True))
+    if out["failed"]:
+        raise typer.Exit(2)
+
+
+@lab_app.command("transactions-check")
+def lab_transactions_check() -> None:
+    """Run the five league transaction checks. Writes nothing."""
+    from padres_analytics.ingest import league_transactions as lt
+    from padres_analytics.storage.db import connect
+
+    with connect(read_only=True) as conn:
+        out = lt.check(conn)
+    typer.echo(json.dumps(out, sort_keys=True, indent=2))
+    if out["fail"]:
+        raise typer.Exit(1)
+
+
 @lab_app.command("rights-coverage")
 def lab_rights_coverage(
     as_of: str | None = typer.Option(None, "--as-of", help="YYYY-MM-DD decision date."),
@@ -3383,10 +3439,34 @@ def roster_snapshot(roster_type: str = typer.Option("40Man", "--type")) -> None:
     typer.echo(json.dumps(info, sort_keys=True))
 
 
+@roster_app.command("snapshot-all")
+def roster_snapshot_all(
+    roster_type: list[str] = typer.Option(
+        ["40Man", "active"], "--type", help="Roster type; repeat for several."
+    ),
+) -> None:
+    """Capture every club's rosters as new immutable snapshots."""
+    from padres_analytics.ingest import roster_snapshots
+    from padres_analytics.ingest.mlb_api import MlbApiError
+    from padres_analytics.storage.db import connect
+
+    configure_logging()
+    try:
+        with connect() as conn:
+            out = roster_snapshots.capture_all(conn, tuple(roster_type))
+    except MlbApiError as exc:
+        typer.echo(f"Refused: {exc}", err=True)
+        raise typer.Exit(2) from exc
+    typer.echo(json.dumps({"captured": len(out["captured"]), "failed": out["failed"]}))
+    if out["failed"]:
+        raise typer.Exit(2)
+
+
 @roster_app.command("snapshots")
 def roster_snapshots_list(
     limit: int = typer.Option(10, "--limit"),
     check: bool = typer.Option(False, "--check", help="Exit 1 when the newest is too old."),
+    check_all: bool = typer.Option(False, "--check-all", help="Check every club and type."),
     max_age_hours: float = typer.Option(36.0, "--max-age-hours"),
 ) -> None:
     """List snapshots, or check that the newest is fresh."""
@@ -3394,6 +3474,13 @@ def roster_snapshots_list(
     from padres_analytics.storage.db import connect
 
     with connect(read_only=True) as conn:
+        if check_all:
+            problems = roster_snapshots.check_all(conn, max_age_hours)
+            if problems:
+                typer.echo(json.dumps({"stale_or_missing": problems}))
+                raise typer.Exit(1)
+            typer.echo("fresh: every club and type")
+            return
         if check:
             age = roster_snapshots.age_hours(conn)
             if age is None or age > max_age_hours:

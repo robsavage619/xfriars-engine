@@ -9,8 +9,12 @@ from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
 from padres_analytics.config import PADRES_TEAM_ID
+from padres_analytics.ingest.league_transactions import CLUB_IDS
+from padres_analytics.ingest.mlb_api import MlbApiError
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     import duckdb
 
 FIELDS = ("player_id", "player_name", "position_code", "position_name", "status", "jersey_number")
@@ -165,3 +169,67 @@ def eligible(
         "sha256": row[2],
         "players": [{"player_id": r[0], "position_code": r[1], "status": r[2]} for r in players],
     }, {}
+
+
+ROSTER_TYPES = ("40Man", "active")
+
+
+def capture_all(
+    conn: duckdb.DuckDBPyConnection,
+    roster_types: tuple[str, ...] = ROSTER_TYPES,
+    club_ids: list[int] | None = None,
+    fetch: Callable[[int, str], list[dict[str, Any]]] | None = None,
+) -> dict[str, Any]:
+    """Capture every club's rosters, one immutable snapshot each, and report what failed.
+
+    Args:
+        conn: Write-mode padres.db connection.
+        roster_types: Roster types to capture for each club.
+        club_ids: Club IDs. Read from the teams endpoint when omitted.
+        fetch: Roster source for tests. Defaults to the live client.
+
+    Returns:
+        captured (snapshot summaries) and failed (club, type, reason). A club that fails does
+        not stop the others, and a missing club stays missing.
+    """
+    from padres_analytics.ingest.mlb_api import MlbStatsClient
+
+    captured: list[dict[str, Any]] = []
+    failed: list[dict[str, Any]] = []
+    with MlbStatsClient() as client:
+        if club_ids is None:
+            club_ids = client.club_ids(_now().year)
+        source = fetch or (lambda team, kind: client.roster(team, None, kind))
+        for club in club_ids:
+            for kind in roster_types:
+                try:
+                    info = capture(conn, club, kind, players=source(club, kind))
+                except (SnapshotError, MlbApiError) as exc:
+                    failed.append({"club": club, "type": kind, "reason": str(exc)})
+                    continue
+                captured.append({"club": club, "type": kind, **info})
+    return {"captured": captured, "failed": failed}
+
+
+def check_all(
+    conn: duckdb.DuckDBPyConnection,
+    max_age_hours: float,
+    roster_types: tuple[str, ...] = ROSTER_TYPES,
+    now: datetime | None = None,
+) -> list[dict[str, Any]]:
+    """Clubs and types with no snapshot or one older than the limit. Writes nothing."""
+    newest = {
+        (r[0], r[1]): r[2]
+        for r in conn.execute(
+            "SELECT team_id, roster_type, max(captured_at) FROM roster_snapshots GROUP BY ALL"
+        ).fetchall()
+    }
+    stamp = now or _now()
+    problems = []
+    for club in CLUB_IDS:
+        for kind in roster_types:
+            at = newest.get((club, kind))
+            age = None if at is None else (stamp - at) / timedelta(hours=1)
+            if age is None or age > max_age_hours:
+                problems.append({"club": club, "type": kind, "age_hours": age})
+    return problems

@@ -15,7 +15,7 @@ from padres_analytics.storage.history_tables import TABLES
 
 logger = logging.getLogger(__name__)
 
-SCHEMA_VERSION = 32
+SCHEMA_VERSION = 33
 
 DDL_STATEMENTS: tuple[str, ...] = (
     """
@@ -759,6 +759,43 @@ DDL_STATEMENTS: tuple[str, ...] = (
         source      VARCHAR NOT NULL,
         recorded_at TIMESTAMP NOT NULL,
         PRIMARY KEY (player_id, term_kind, recorded_at)
+    )
+    """,
+    # League transaction legs, immutable. A corrected leg is a new row with a new hash.
+    # first_observed_at is when this lab first held the row; lag_days is how late that was.
+    """
+    CREATE TABLE IF NOT EXISTS transaction_legs (
+        transaction_id INTEGER NOT NULL,
+        leg_index INTEGER NOT NULL,
+        payload_sha256 VARCHAR NOT NULL,
+        txn_date DATE,
+        effective_date DATE,
+        resolution_date DATE,
+        type_code VARCHAR,
+        type_desc VARCHAR,
+        description VARCHAR,
+        from_team_id INTEGER,
+        to_team_id INTEGER,
+        player_id INTEGER,
+        player_name VARCHAR,
+        first_observed_at TIMESTAMP NOT NULL,
+        observed_via VARCHAR NOT NULL,
+        lag_days INTEGER,
+        PRIMARY KEY (transaction_id, leg_index, payload_sha256)
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS transaction_loads (
+        load_id VARCHAR PRIMARY KEY,
+        kind VARCHAR NOT NULL,
+        start_date DATE NOT NULL,
+        end_date DATE NOT NULL,
+        fetched_at TIMESTAMP NOT NULL,
+        row_count INTEGER NOT NULL,
+        new_count INTEGER NOT NULL,
+        changed_count INTEGER NOT NULL,
+        status VARCHAR NOT NULL,
+        source VARCHAR NOT NULL
     )
     """,
     # Referee verdicts — the agentic reasoning gate. One row per lens per review.

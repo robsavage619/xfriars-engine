@@ -390,3 +390,20 @@ The import stops with `COUNT_MISMATCH` when imported plus rejected rows differ f
 First import, 2026-12-14 (iMac, from its own Trade Lab copy): 143,666 Baseball Reference contract rows kept across their dated snapshots, 18,302 Spotrac contract rows, 302 contract terms, 480 team payrolls, 498 prospect rankings and 46,875 draft picks. Rejected and counted: 36,597 Baseball Reference rows and 466 Spotrac rows with no player ID, 479 draft passes with no name. The payroll gate passed for every team-season.
 
 Of the 40 players on the newest Padres snapshot, 35 have a contract row, 34 have a Baseball Reference option state, 3 have an option row, 23 have a draft record, 5 have a prospect record and none has a confirmed consent state. Known as of 2026-07-31 the import holds 97 contract rows, no team payroll, all 498 prospect rankings and the draft picks: most contract terms and every payroll figure were first observed after the trade deadline, so they cannot support a deadline decision.
+
+## League transactions and all-club rosters (schema v33)
+
+`transaction_legs` keeps every league transaction leg as an immutable row with the time this lab first held it. A corrected leg is a new row with a new hash, and `lag_days` says how late the lab learned of it. Two readers answer different questions and both require a date: `dated_by(date)` is what had happened by then, `known_by(date)` is what the lab had observed by then. Backfilled history answers the first and, for past dates, almost never the second.
+
+```bash
+uv run pad init
+uv run pad lab import-transactions --db /path/to/savage-trade-evaluator/data/duckdb/trades.db
+uv run pad lab load-transactions --start 2026-11-13
+uv run pad lab transactions-check
+uv run pad roster snapshot-all
+uv run pad roster snapshots --check-all --max-age-hours 36
+```
+
+The import takes the Trade Lab's Stats API legs from 2010-01-01 and leaves its Retrosheet rows out. `mlb_transactions_league` stays untouched: for 2024 it holds 14,451 transaction IDs against 62,291 in the Trade Lab, so the check fails if any of its IDs are missing here and reports what it lacks by type. `transactions-check` also prints the live vintage depth, the dates whose legs were first observed within three days of taking effect, because a decision replay can only use those dates.
+
+`snapshot-all` captures the 40-man and active rosters of all 30 clubs through the same rules as the Padres snapshot: database clock, no date override, empty answers refused. A failing club does not stop the others and the command exits 2 listing it. In season the 40-man status carries the injured list and minors codes (checked for the Padres on 2026-07-15); in the offseason it reads Active for everyone.
