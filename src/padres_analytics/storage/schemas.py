@@ -15,7 +15,7 @@ from padres_analytics.storage.history_tables import TABLES
 
 logger = logging.getLogger(__name__)
 
-SCHEMA_VERSION = 34
+SCHEMA_VERSION = 35
 
 DDL_STATEMENTS: tuple[str, ...] = (
     """
@@ -1018,6 +1018,45 @@ DDL_STATEMENTS: tuple[str, ...] = (
 # Views over the history tables. They sit after the tables, so a fresh database builds
 # in order; an existing database keeps its untyped tables until the loader rebuilds them.
 HISTORY_VIEWS: tuple[str, ...] = (
+    # One row per completed plate appearance: the last pitch of each (game, at-bat), kept
+    # when it carries the ending event. An at-bat with no event is not here; the PA check
+    # counts it as incomplete. See openspec/changes/lab-plate-appearances.
+    """
+    CREATE OR REPLACE VIEW league_plate_appearances AS
+    SELECT game_pk, CAST(game_date AS DATE) AS game_date, season, game_type, at_bat_number,
+           batter, pitcher, stand, p_throws, inning, inning_topbot, home_team, away_team,
+           CASE WHEN inning_topbot = 'Top' THEN away_team ELSE home_team END AS batting_team,
+           outs_when_up, events, description AS last_pitch_description,
+           pitch_number AS last_pitch_number, woba_value, woba_denom,
+           estimated_woba_using_speedangle, launch_speed, launch_angle,
+           events <> 'truncated_pa' AS is_pa,
+           events NOT IN ('walk', 'intent_walk', 'hit_by_pitch', 'sac_fly', 'sac_bunt',
+                          'sac_fly_double_play', 'sac_bunt_double_play', 'catcher_interf',
+                          'truncated_pa') AS is_ab
+    FROM statcast_all_pitches
+    QUALIFY row_number() OVER (
+        PARTITION BY game_pk, at_bat_number ORDER BY pitch_number DESC
+    ) = 1 AND events IS NOT NULL
+    """,
+    """
+    CREATE OR REPLACE VIEW league_hitter_days AS
+    SELECT batter, game_date, season, game_type,
+           count(*) FILTER (WHERE is_pa) AS pa,
+           count(*) FILTER (WHERE is_ab) AS ab,
+           count(*) FILTER (WHERE events IN ('single', 'double', 'triple', 'home_run')) AS h,
+           count(*) FILTER (WHERE events = 'double') AS doubles,
+           count(*) FILTER (WHERE events = 'triple') AS triples,
+           count(*) FILTER (WHERE events = 'home_run') AS hr,
+           count(*) FILTER (WHERE events IN ('walk', 'intent_walk')) AS bb,
+           count(*) FILTER (WHERE events = 'intent_walk') AS ibb,
+           count(*) FILTER (WHERE events = 'hit_by_pitch') AS hbp,
+           count(*) FILTER (WHERE events IN ('strikeout', 'strikeout_double_play')) AS so,
+           count(*) FILTER (WHERE events IN ('sac_fly', 'sac_fly_double_play')) AS sf,
+           count(*) FILTER (WHERE events IN ('sac_bunt', 'sac_bunt_double_play')) AS sh,
+           sum(woba_value) AS woba_num, sum(woba_denom) AS woba_denom
+    FROM league_plate_appearances
+    GROUP BY batter, game_date, season, game_type
+    """,
     """
     CREATE OR REPLACE VIEW statcast_bat_tracking AS
     SELECT * FROM statcast_all_pitches WHERE bat_speed IS NOT NULL

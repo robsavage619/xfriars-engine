@@ -158,6 +158,9 @@ def run_append(
         if result.days:
             run["coverage_start"] = date.fromisoformat(min(result.days))
             run["coverage_through"] = date.fromisoformat(max(result.days))
+            from padres_analytics.study.plate_appearances import append_checks
+
+            run["checks"] = append_checks(conn, run["coverage_start"], run["coverage_through"])  # type: ignore[arg-type]
         if result.failed:
             raise RuntimeError(f"{len(result.failed)} day(s) failed: {sorted(result.failed)}")
     return result

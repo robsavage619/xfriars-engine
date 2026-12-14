@@ -3445,6 +3445,24 @@ def lab_absence_check(
         raise typer.Exit(1)
 
 
+@lab_app.command("pa-check")
+def lab_pa_check(
+    season: int = typer.Option(..., "--season"),
+    through: str | None = typer.Option(None, "--through", help="YYYY-MM-DD"),
+) -> None:
+    """Game coverage, duplicates and official-total reconciliation for one season."""
+    from padres_analytics.storage.db import connect
+    from padres_analytics.study import plate_appearances
+
+    with connect(read_only=True) as conn:
+        out = plate_appearances.check(
+            conn, season, date.fromisoformat(through) if through else None
+        )
+    typer.echo(json.dumps(out, sort_keys=True, indent=2))
+    if out["fail"]:
+        raise typer.Exit(1)
+
+
 @lab_app.command("rights-coverage")
 def lab_rights_coverage(
     as_of: str | None = typer.Option(None, "--as-of", help="YYYY-MM-DD decision date."),
