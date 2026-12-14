@@ -68,7 +68,7 @@ Each line is a separate contract, then a build, then a run, in the pattern alrea
 3. **D3, minor-league feed.** All organizations, hitting and pitching, daily lines, assignments, season-specific membership. About a day.
 4. **D4, absence history (built, no new table).** Classify injured-list actions, build episodes, keep open spells open. About a day.
 5. **D5, rights import.** Built and run on the iMac. Left: reconcile the imported counts against the source (see section 2), then the consent source.
-6. **D6, plate-appearance table and nightly league append check.** About a day.
+6. **D6, plate-appearance table and nightly league append check (built, schema v35).** About a day.
 7. **D7, pregame availability freeze for relievers.** Needs D1 and D4. About half a day.
 8. **D8, dated archives for projections, depth charts and prospect lists.** Needs your decision on permitted use before any automation.
 

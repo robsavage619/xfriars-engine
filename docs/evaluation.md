@@ -432,3 +432,15 @@ uv run pad lab absence-check --as-of 2026-12-14
 ```
 
 First iMac run (2026-12-14), after one revision driven by sampling the anomalies: 51,113 episodes, 2010 to 2026, minor and MLB levels. 0 legs with list wording went unclassified. 2,281 duplicate placement legs were ignored. 5,560 placements were superseded by a later one, 4,113 of them after a roster move. Open MLB spells older than a year fell from 671 to 281, and only 6 of those have no later move at all. Most open spells end in a release (1,208), an assignment (911), a status change (688), a retirement (201) or free agency (185). Known gaps: 5,463 activations with nothing open (placements the feed never carried or that pair across clubs), and 5,985 legs with no player ID, mostly bare activations, which cannot be paired.
+
+## League plate appearances (schema v35)
+
+Two views over `statcast_all_pitches`: `league_plate_appearances` (one row per completed appearance, taken from the last pitch of each game and at-bat) and `league_hitter_days` (daily hitter totals). `pad lab pa-check --season N [--through DATE]` checks game coverage by game ID against `game_schedule`, duplicate pitch keys, incomplete at-bats and reconciliation to official totals. The nightly append records `games_complete` and `no_duplicates` on its provenance run.
+
+```bash
+uv run pad lab pa-check --season 2025
+```
+
+First iMac run (2026-12-14), all 12 seasons 2015 to 2026 pass. Every season has every scheduled final and nothing extra (2,428 to 2,431 regular-season games a year, 898 in 2020), with no duplicate pitch keys and no event off a last pitch. 76 to 129 at-bats a season have no ending event and are left out of the view. Derived league plate appearances sit 7 to 100 above Lahman's AB + BB + HBP + SF + SH, 0.004 to 0.055 percent, and the gap tracks catcher interference, which Lahman leaves out. The tolerance stays at 0.1 percent. 2026, which Lahman does not cover, matches `player_season_batting` exactly (183,849 on both sides).
+
+The per-player comparison against `player_season_batting` is information only. That table comes from per-team roster pulls on 2026-07-18, so players who changed clubs are missing stints: Carlos Santana's 2025 row holds 8 games and 19 plate appearances. Its first-run gap (3.9 percent in 2025, 2.2 percent in 2024) came from that, not from the derivation. The table should not be used as official totals for a past season.
