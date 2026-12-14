@@ -65,7 +65,7 @@ Each line is a separate contract, then a build, then a run, in the pattern alrea
 **Data feeds**
 1. **D1, all-club roster archive and a current league transaction feed.** Extend snapshots to 30 clubs (40-man, active, injured list, options). Keep `mlb_transactions_league` current after 2025 with first-observed times, and verify per-club-season coverage on the exact data. About a day.
 2. **D2, evidence provenance (built, schema v34).** One manifest per load, with source version, retrieval time, coverage-through, counts and checks. Applies to D1 and every feed after it. About half a day.
-3. **D3, minor-league feed.** All organizations, hitting and pitching, daily lines, assignments, season-specific membership. About a day.
+3. **D3, minor-league feed (built, schema v37; 2026 loaded and checked, earlier seasons not yet loaded).** All organizations, hitting and pitching, daily lines, assignments, season-specific membership. About a day.
 4. **D4, absence history (built, no new table).** Classify injured-list actions, build episodes, keep open spells open. About a day.
 5. **D5, rights import.** Built and run on the iMac. Left: reconcile the imported counts against the source (see section 2), then the consent source.
 6. **D6, plate-appearance table and nightly league append check (built, schema v35).** About a day.
