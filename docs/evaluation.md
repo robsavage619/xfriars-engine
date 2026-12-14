@@ -317,3 +317,7 @@ The diagnosis used two validation windows that never touch the test seasons (fit
 - The Poisson benchmark is a weak baseline: its 80 percent coverage is 0.64 to 0.67. Most of the gain after the fixes is dispersion, not pitcher information. Against a fair baseline (league rate with the same shock), pitcher rates added 0.011 in the first window and lost 0.006 in the second. No detectable value.
 
 Any further attempt is a new directory and a new ledger line. The 2023 to 2025 seasons have been scored once, so a second score on them is a disclosed second look.
+
+#### Benchmark change after attempt 1
+
+`pad study calibrate` now scores against the league rate times realized outs with the model's own per-game shock, not a plain Poisson, so the model has to earn its score from pitcher information rather than dispersion. Ledger lines before this change used the Poisson benchmark and are not comparable to later ones. The shock is taken from the model file, so a challenger's shock must be refit to its own residuals when it is built; calibrate cannot check that. Any report must say that 2023 to 2025 was scored once already.

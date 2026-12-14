@@ -1,4 +1,8 @@
-"""Held-out check that the series model beats a no-pitcher-information benchmark."""
+"""Held-out check that the series model beats a no-pitcher-information benchmark.
+
+The benchmark is the league rate times realized outs with the model's own game shock, so
+the model must earn its score from pitcher information, not from dispersion.
+"""
 
 from __future__ import annotations
 
@@ -10,7 +14,7 @@ from pathlib import Path
 from statistics import fmean
 from typing import Any
 
-from padres_analytics.study.series import Assignment, Model, _poisson, run
+from padres_analytics.study.series import Assignment, Model, _lognormal, _poisson, run
 
 
 def crps(sample: list[int], actual: int) -> float:
@@ -84,8 +88,15 @@ def calibrate(model: Model, table: dict[str, Any], base: Path) -> dict[str, Any]
             excluded["UNALLOCATED"] = excluded.get("UNALLOCATED", 0) + 1
             continue
         rng = _rng(f"{table['seed']}/bench/{i}")
-        mean = table["league_rate"] * sum(outs)
-        bench = [_poisson(mean, rng.random()) for _ in range(draws)]
+        bench = [
+            sum(
+                _poisson(
+                    table["league_rate"] * o * _lognormal(rng, model.game_shock_sd), rng.random()
+                )
+                for o in outs
+            )
+            for _ in range(draws)
+        ]
         diffs.append(crps(simulated, row["actual_runs"]) - crps(bench, row["actual_runs"]))
     spec = table["bootstrap"]
     rng = _rng(f"{spec['seed']}/bootstrap")
