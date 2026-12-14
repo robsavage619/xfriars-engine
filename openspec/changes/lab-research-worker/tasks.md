@@ -1,7 +1,7 @@
 # Build order
 
 ## 0. Decision
-- [x] 0.1 Rob confirmed (2026-12-13) shipping the worker core with only the fake dispatcher. ADR-017 is still owed before any real client is proposed.
+- [x] 0.1 Rob confirmed (2026-12-13) shipping the worker core with only the fake dispatcher. ADR-017 (2026-12-14) keeps the worker fake-only.
 
 ## 1. Schema and ledger
 - [x] 1.1 Schema v29: research_jobs, research_ledger, research_state. Test fresh and v28 upgrade.

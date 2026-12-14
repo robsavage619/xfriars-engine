@@ -20,6 +20,7 @@
 | [ADR-014](#adr-014-the-studio-is-a-prompt-desk-zero-model-calls-and-a-door-back-in) | The Studio is a prompt desk: zero model calls, and a door back in | 2026-07-19 | Decided |
 | [ADR-015](#adr-015-alpha-investing-the-search-pays-across-the-whole-season) | Alpha-investing: the search pays, across the whole season | 2026-08-16 | Decided (advisory) |
 | [ADR-016](#adr-016-the-luck-lenses-disclose-park-share-they-dont-silently-recompute-the-verdict) | The luck lenses disclose park share; they don't silently recompute the verdict | 2026-08-16 | Decided |
+| [ADR-017](#adr-017-the-research-worker-stays-fake-only) | The research worker stays fake-only | 2026-12-14 | Decided |
 
 Newest first is the bottom of the file. ADR-007, ADR-013 and ADR-015 are the
 multiplicity thread and read in that order; ADR-012 and ADR-016 are the two
@@ -303,3 +304,20 @@ FIP is a partial exception: unlike xwOBA it credits HR directly, and HR rate is 
 **Verified live, 2026-08-16:** Tatis's `player_luck` card discloses `~20 of 62 pts is Petco Park`; Morejon's `pitcher_luck` discloses `~0.19 of 1.6 runs`; Sheets's `league_control` still carries the generic caveat; Andujar's `approach_outlier` carries none at all.
 
 **Grounding:** `park-factor-adjustment`, `winston-2022-ch10-park-factors`. Recorded in `private/knowledge_map.md` §B2.3 (updated).
+
+---
+
+## ADR-017: The research worker stays fake-only
+
+**Date:** 2026-12-14
+**Status:** Decided
+
+**Context:** The research worker core (`lab-research-worker`) runs bounded packets against a `Dispatcher` interface and ships with one implementation, a scripted fake. ADR-014 says the app never calls a model, and the project rule says Claude only writes voice. A worker that spends tokens would depart from both, so the worker contract held back any real client until this was decided.
+
+**Decision:** No real dispatcher is built. The worker keeps the fake only. There is no model client, no API key handling and no egress rule for a model endpoint. ADR-014 and the voice-only rule stand as written.
+
+**Why:** Nothing in the lab needs a paid call today. Every question the lab has answered so far ran as deterministic code on the iMac, and the Studio's prompt desk already covers the cases where a model helps: a person runs the prompt in Claude and pastes the JSON back through the shape-classified door. A paid worker would add a key, a cost ledger that moves real money and a hostile-text surface, in exchange for a capability nobody has asked for.
+
+**What reopens it:** a new ADR that supersedes this one, written when there is a measured case where the paste loop cannot do the job, with a budget cap, a key handling plan and an egress allowlist entry stated up front. The worker core already holds the halt flag, the cost reservation and the outbox, so a later client would plug into the existing interface and change nothing else.
+
+**Not changed:** the worker core, its tables and its tests. Only the decision about a real client is closed.
