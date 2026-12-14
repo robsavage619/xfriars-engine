@@ -15,7 +15,7 @@ from padres_analytics.storage.history_tables import TABLES
 
 logger = logging.getLogger(__name__)
 
-SCHEMA_VERSION = 36
+SCHEMA_VERSION = 37
 
 DDL_STATEMENTS: tuple[str, ...] = (
     """
@@ -817,6 +817,48 @@ DDL_STATEMENTS: tuple[str, ...] = (
         days_rest INTEGER,
         frozen_at TIMESTAMP NOT NULL,
         PRIMARY KEY (game_date, club_id, player_id, frozen_at)
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS milb_clubs (
+        season INTEGER NOT NULL, team_id INTEGER NOT NULL, name VARCHAR,
+        sport_id INTEGER NOT NULL, level VARCHAR, league_id INTEGER, league_name VARCHAR,
+        parent_org_id INTEGER, affiliated BOOLEAN NOT NULL, reason VARCHAR,
+        first_observed_at TIMESTAMP NOT NULL,
+        PRIMARY KEY (season, team_id, parent_org_id, sport_id)
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS milb_hitting_days (
+        game_date DATE NOT NULL, player_id INTEGER NOT NULL, team_id INTEGER NOT NULL,
+        sport_id INTEGER NOT NULL, season INTEGER NOT NULL,
+        games INTEGER, pa INTEGER, ab INTEGER, runs INTEGER, hits INTEGER, doubles
+        INTEGER, triples INTEGER, hr INTEGER, rbi INTEGER, bb INTEGER, so INTEGER, hbp
+        INTEGER, sf INTEGER, sh INTEGER, sb INTEGER, cs INTEGER, gdp INTEGER,
+        payload_sha256 VARCHAR NOT NULL, first_observed_at TIMESTAMP NOT NULL,
+        observed_via VARCHAR NOT NULL, lag_days INTEGER,
+        PRIMARY KEY (game_date, player_id, team_id, payload_sha256)
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS milb_pitching_days (
+        game_date DATE NOT NULL, player_id INTEGER NOT NULL, team_id INTEGER NOT NULL,
+        sport_id INTEGER NOT NULL, season INTEGER NOT NULL,
+        games INTEGER, gs INTEGER, outs INTEGER, ip_outs INTEGER, bf INTEGER, hits
+        INTEGER, runs INTEGER, er INTEGER, hr INTEGER, bb INTEGER, so INTEGER, hbp
+        INTEGER, wins INTEGER, losses INTEGER, saves INTEGER, holds INTEGER, bs INTEGER,
+        gf INTEGER, ir INTEGER, irs INTEGER, pitches INTEGER,
+        payload_sha256 VARCHAR NOT NULL, first_observed_at TIMESTAMP NOT NULL,
+        observed_via VARCHAR NOT NULL, lag_days INTEGER,
+        PRIMARY KEY (game_date, player_id, team_id, payload_sha256)
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS milb_loads (
+        load_id VARCHAR PRIMARY KEY, season INTEGER NOT NULL, game_date DATE NOT NULL,
+        sport_id INTEGER NOT NULL, grp VARCHAR NOT NULL, fetched_at TIMESTAMP NOT NULL,
+        row_count INTEGER NOT NULL, kept_count INTEGER NOT NULL, dropped_count INTEGER NOT NULL,
+        new_count INTEGER NOT NULL, changed_count INTEGER NOT NULL, status VARCHAR NOT NULL
     )
     """,
     # Referee verdicts — the agentic reasoning gate. One row per lens per review.

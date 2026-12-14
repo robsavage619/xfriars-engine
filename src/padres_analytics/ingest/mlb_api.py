@@ -964,6 +964,62 @@ class MlbStatsClient:
 
     # ── Affiliates (farm system) ────────────────────────────────────────────
 
+    def milb_clubs(self, season: int) -> list[dict[str, Any]]:
+        """Every team in the affiliated and Mexican League sports for a season, unfiltered."""
+        data = self._get("teams", sportIds="11,12,13,14,15,16", season=season)
+        return [
+            {
+                "team_id": t["id"],
+                "name": t.get("name"),
+                "sport_id": (t.get("sport") or {}).get("id"),
+                "level": (t.get("sport") or {}).get("name"),
+                "league_id": (t.get("league") or {}).get("id"),
+                "league_name": (t.get("league") or {}).get("name"),
+                "parent_org_id": t.get("parentOrgId"),
+            }
+            for t in data.get("teams", [])
+        ]
+
+    def stat_splits(
+        self,
+        group: str,
+        sport_id: int,
+        season: int,
+        start: date | None = None,
+        end: date | None = None,
+    ) -> list[dict[str, Any]]:
+        """All regular-season player-team splits for a sport, paginated.
+
+        Uses ``byDateRange`` when start and end are given, otherwise season totals.
+
+        Raises:
+            MlbApiError: PAGING when the pages do not add up to the reported total.
+        """
+        params: dict[str, Any] = {
+            "group": group,
+            "sportId": sport_id,
+            "season": season,
+            "gameType": "R",
+            "playerPool": "ALL",
+            "limit": 1000,
+        }
+        if start and end:
+            params.update(stats="byDateRange", startDate=start.isoformat(), endDate=end.isoformat())
+        else:
+            params["stats"] = "season"
+        out: list[dict[str, Any]] = []
+        total = None
+        while total is None or len(out) < total:
+            block = self._get("stats", offset=len(out), **params).get("stats", [{}])[0]
+            total = int(block.get("totalSplits") or 0)
+            page = block.get("splits", [])
+            if not page:
+                break
+            out.extend(page)
+        if len(out) != total:
+            raise MlbApiError(f"PAGING: got {len(out)} of {total} splits")
+        return out
+
     def org_affiliates(self, parent_id: int, season: int) -> list[dict[str, Any]]:
         """Return a club's minor-league affiliate teams (AAA→Rookie).
 

@@ -3528,6 +3528,59 @@ def lab_freeze_availability(
         raise typer.Exit(1)
 
 
+@lab_app.command("load-milb")
+def lab_load_milb(
+    season: int | None = typer.Option(None, "--season", help="Whole season to today."),
+    start: str | None = typer.Option(None, "--start"),
+    end: str | None = typer.Option(None, "--end"),
+    days: int | None = typer.Option(None, "--days", help="The last N days before today."),
+) -> None:
+    """Load daily minor-league lines for every affiliated club. Give one way to pick dates."""
+    from datetime import date as _date
+    from datetime import timedelta as _td
+
+    from padres_analytics.ingest import milb_daily
+    from padres_analytics.ingest.mlb_api import MlbStatsClient
+    from padres_analytics.storage.db import connect
+
+    configure_logging()
+    today = _date.today()
+    if sum(x is not None for x in (season, start, days)) != 1:
+        typer.echo("give exactly one of --season, --start (with --end) or --days", err=True)
+        raise typer.Exit(2)
+    if season is not None:
+        lo, hi = _date(season, 3, 1), min(_date(season, 11, 30), today - _td(days=1))
+    elif days is not None:
+        lo, hi = today - _td(days=days), today - _td(days=1)
+    else:
+        lo = _date.fromisoformat(str(start))
+        hi = _date.fromisoformat(end) if end else today - _td(days=1)
+    try:
+        with connect() as conn, MlbStatsClient(politeness_delay=0.5) as client:
+            out = milb_daily.load_range(conn, lo, hi, client)
+    except milb_daily.MilbError as exc:
+        typer.echo(f"refused: {exc}", err=True)
+        raise typer.Exit(2) from exc
+    typer.echo(json.dumps(out, sort_keys=True, default=str))
+    if out["failed"]:
+        raise typer.Exit(1)
+
+
+@lab_app.command("milb-check")
+def lab_milb_check(season: int = typer.Option(..., "--season")) -> None:
+    """Coverage, reconciliation, outs and membership gates for one minor-league season."""
+    from padres_analytics.ingest import milb_daily
+    from padres_analytics.ingest.mlb_api import MlbStatsClient
+    from padres_analytics.storage.db import connect
+
+    configure_logging()
+    with connect(read_only=True) as conn, MlbStatsClient(politeness_delay=0.5) as client:
+        out = milb_daily.check(conn, client, season)
+    typer.echo(json.dumps(out, sort_keys=True, indent=2, default=str))
+    if out["fail"]:
+        raise typer.Exit(1)
+
+
 @lab_app.command("rights-coverage")
 def lab_rights_coverage(
     as_of: str | None = typer.Option(None, "--as-of", help="YYYY-MM-DD decision date."),
