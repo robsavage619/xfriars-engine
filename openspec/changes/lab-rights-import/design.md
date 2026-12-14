@@ -7,7 +7,7 @@ Source is `savage-trade-evaluator/data/duckdb/trades.db`, opened with `read_only
 ## Storage (schema v32)
 
 - `rights_imports(import_id PRIMARY KEY, imported_at TIMESTAMP, source_path, table_counts, table_hashes, rejected, payroll_ratios, spans)`, the last five as JSON text. `table_hashes` is what makes a second import of the same rows a no-op. Coverage is computed on demand, not stored.
-- `contract_years(import_id, source, team_bref, player_id, season, kind, amount, option_type, option_value, status_if_declined, contract_years_n, aav, free_agent_year, observed_on DATE, PRIMARY KEY (import_id, source, team_bref, player_id, season, kind))`. `source` is `spotrac`, `spotrac_terms` (kind `terms`, team empty) or `bref`.
+- `contract_years(import_id, source, team_bref, player_id, season, kind, amount, option_type, option_value, status_if_declined, contract_years_n, aav, free_agent_year, observed_on DATE, PRIMARY KEY (import_id, source, team_bref, player_id, season, kind, observed_on))`. `observed_on` is in the key because the Baseball Reference table holds one snapshot per `as_of` date, and each is a separate observation that `known_as_of` must be able to choose between. `source` is `spotrac`, `spotrac_terms` (kind `terms`, team empty) or `bref`.
 - `team_payroll(import_id, team_bref, season, active_payroll, dead_money, injured_payroll, total_payroll, observed_on, PRIMARY KEY (import_id, team_bref, season))`.
 - `prospect_evaluations(import_id, rank_year, rank, player_name, fangraphs_player_id, org, position, fv, risk, eta, observed_on)`.
 - `draft_signings(import_id, draft_year, pick_round, pick_number, player_name, player_id, signing_bonus, team_id, observed_on)`. The source's overall rank is null for most rows, so it is not part of the key.

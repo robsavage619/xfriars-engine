@@ -704,7 +704,7 @@ DDL_STATEMENTS: tuple[str, ...] = (
         aav BIGINT,
         free_agent_year INTEGER,
         observed_on DATE NOT NULL,
-        PRIMARY KEY (import_id, source, team_bref, player_id, season, kind)
+        PRIMARY KEY (import_id, source, team_bref, player_id, season, kind, observed_on)
     )
     """,
     """

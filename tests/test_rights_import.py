@@ -51,9 +51,14 @@ def make_source(path: Path, *, payroll: int = 100, extra_contract: bool = False)
         "season INT, kind VARCHAR, amount BIGINT, option_type VARCHAR, option_value BIGINT, "
         "status_if_declined VARCHAR)"
     )
+    c.execute("INSERT INTO bref_contract_players VALUES ('SDP', '2026-08-01', 'a', 11)")
     c.execute(
         "INSERT INTO bref_contract_years VALUES "
         "('SDP','2026-11-12','a',2027,'option',10,'team',2,'fa')"
+    )
+    c.execute(
+        "INSERT INTO bref_contract_years VALUES "
+        "('SDP','2026-08-01','a',2027,'option',20,'team',2,'fa')"
     )
     c.execute(
         "CREATE TABLE prospect_rankings (rank_year INT, rank INT, player_name VARCHAR, "
@@ -91,7 +96,7 @@ def test_import_counts_rejects_and_leaves_source_untouched(lab_db, tmp_path):
     c = out["table_counts"]["spotrac_player_contracts"]
     assert c == {"source": 3, "imported": 2}
     assert out["rejected"]["spotrac_player_contracts"] == {"no_player_id": 1}
-    assert lab_db.execute("SELECT COUNT(*) FROM contract_years").fetchone()[0] == 4
+    assert lab_db.execute("SELECT COUNT(*) FROM contract_years").fetchone()[0] == 5
     assert out["rejected"]["draft_picks"] == {"no_player_name": 1}
     assert out["table_counts"]["draft_picks"] == {"source": 2, "imported": 1}
     assert src.read_bytes() == before
@@ -103,7 +108,7 @@ def test_second_import_of_same_data_writes_nothing(lab_db, tmp_path):
     second = ri.import_trade_lab(lab_db, src)
     assert second["status"] == "unchanged" and second["import_id"] == first["import_id"]
     assert lab_db.execute("SELECT COUNT(*) FROM rights_imports").fetchone()[0] == 1
-    assert lab_db.execute("SELECT COUNT(*) FROM contract_years").fetchone()[0] == 4
+    assert lab_db.execute("SELECT COUNT(*) FROM contract_years").fetchone()[0] == 5
 
 
 def test_changed_source_adds_a_new_import_and_keeps_the_old(lab_db, tmp_path):
@@ -134,7 +139,9 @@ def test_known_as_of_excludes_later_rows_and_is_never_substituted(lab_db, tmp_pa
     late = ri.known_as_of(lab_db, "contract_years", date(2026, 12, 1))
     assert {r["source"] for r in late} == {"spotrac", "spotrac_terms", "bref"}
     mid = ri.known_as_of(lab_db, "contract_years", date(2026, 11, 20))
-    assert {r["source"] for r in mid} == {"bref"}
+    assert {r["source"] for r in mid} == {"bref"} and mid[0]["amount"] == 10
+    early = ri.known_as_of(lab_db, "contract_years", date(2026, 9, 1))
+    assert [r["amount"] for r in early] == [20]
     with pytest.raises(TypeError):
         ri.known_as_of(lab_db, "contract_years")  # type: ignore[call-arg]
 

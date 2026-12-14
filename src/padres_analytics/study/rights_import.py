@@ -48,14 +48,16 @@ def _blob(rows: list[tuple[Any, ...]]) -> str:
 
 
 def _dedupe(
-    rows: list[tuple[Any, ...]], key_len: int, counts: dict[str, int]
+    rows: list[tuple[Any, ...]],
+    key: Callable[[tuple[Any, ...]], tuple[Any, ...]],
+    counts: dict[str, int],
 ) -> list[tuple[Any, ...]]:
     seen: dict[tuple[Any, ...], tuple[Any, ...]] = {}
     for row in rows:
-        if row[:key_len] in seen:
+        if key(row) in seen:
             counts["duplicate_key"] = counts.get("duplicate_key", 0) + 1
         else:
-            seen[row[:key_len]] = row
+            seen[key(row)] = row
     return list(seen.values())
 
 
@@ -64,7 +66,7 @@ def _read(src: duckdb.DuckDBPyConnection) -> dict[str, Any]:
     q = lambda sql: src.execute(sql).fetchall()  # noqa: E731
     out: dict[str, Any] = {"counts": {}, "rejected": {}}
 
-    def contract(name: str, rows: list[tuple[Any, ...]], key_len: int) -> list[Any]:
+    def contract(name: str, rows: list[tuple[Any, ...]]) -> list[Any]:
         rejected: dict[str, int] = {}
         usable = []
         for r in rows:
@@ -72,7 +74,7 @@ def _read(src: duckdb.DuckDBPyConnection) -> dict[str, Any]:
                 rejected["no_player_id"] = rejected.get("no_player_id", 0) + 1
             else:
                 usable.append(r)
-        kept = _dedupe(usable, key_len, rejected)
+        kept = _dedupe(usable, lambda r: (*r[:5], r[12]), rejected)
         out["counts"][name] = {"source": len(rows), "imported": len(kept)}
         out["rejected"][name] = rejected
         return kept
@@ -134,7 +136,7 @@ def _read(src: duckdb.DuckDBPyConnection) -> dict[str, Any]:
         ("spotrac_contract_terms", terms),
         ("bref_contract_years", bref),
     ):
-        keyed += contract(name, rows, 5)
+        keyed += contract(name, rows)
     out["contract_years"] = keyed
 
     payroll = [
@@ -145,7 +147,7 @@ def _read(src: duckdb.DuckDBPyConnection) -> dict[str, Any]:
         )
     ]
     rej: dict[str, int] = {}
-    out["team_payroll"] = _dedupe(payroll, 2, rej)
+    out["team_payroll"] = _dedupe(payroll, lambda r: r[:2], rej)
     out["counts"]["spotrac_team_payroll"] = {
         "source": len(payroll),
         "imported": len(out["team_payroll"]),
@@ -160,7 +162,7 @@ def _read(src: duckdb.DuckDBPyConnection) -> dict[str, Any]:
         )
     ]
     rej = {}
-    out["prospect_evaluations"] = _dedupe(prospects, 3, rej)
+    out["prospect_evaluations"] = _dedupe(prospects, lambda r: r[:3], rej)
     out["counts"]["prospect_rankings"] = {
         "source": len(prospects),
         "imported": len(out["prospect_evaluations"]),
@@ -178,7 +180,7 @@ def _read(src: duckdb.DuckDBPyConnection) -> dict[str, Any]:
     named = [r for r in draft if r[3] is not None]
     if len(named) < len(draft):
         rej["no_player_name"] = len(draft) - len(named)
-    out["draft_signings"] = _dedupe(named, 4, rej)
+    out["draft_signings"] = _dedupe(named, lambda r: r[:4], rej)
     out["counts"]["draft_picks"] = {"source": len(draft), "imported": len(out["draft_signings"])}
     out["rejected"]["draft_picks"] = rej
 
