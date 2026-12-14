@@ -180,3 +180,15 @@ def test_a_table_with_no_decision_refuses_the_backup(db, tmp_path):
     with pytest.raises(ops.OpsError, match="brand_new"):
         ops.backup(db, tmp_path / "bk", NOW)
     assert not (tmp_path / "bk").exists()
+
+
+def test_default_clock_is_naive_utc_like_the_stored_snapshots(db):
+    from datetime import UTC
+
+    utc = datetime.now(UTC).replace(tzinfo=None)
+    db.execute(
+        "INSERT INTO roster_snapshots VALUES ('u', 135, 2027, '40Man', ?, 'api', 40, 'x')",
+        [utc - timedelta(minutes=30)],
+    )
+    age = ops.metrics(db)["snapshot"]["age_hours"]
+    assert 0.4 <= age <= 0.6

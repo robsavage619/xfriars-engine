@@ -6,7 +6,7 @@ import hashlib
 import json
 import logging
 import time
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -27,11 +27,15 @@ history_known_disagreements hypothesis_log hypothesis_queue ingest_runs learned_
 learning_runs milb_clubs milb_hitting_days milb_loads milb_pitching_days
 post_metrics predictions prospect_evaluations research_deliveries research_jobs research_ledger
 research_state review_verdicts rights_imports roster_snapshot_players roster_snapshots
+standings team_rosters
 schema_version scoring_attempts sealed_outcomes stat_candidates studio_jobs study_dossiers
 team_payroll transaction_legs transaction_loads tweet_drafts xw_allowlist
 """.split()  # noqa: SIM905
 _REBUILD = """
-game_box game_schedule game_win_probability league_pitcher_sample live_pitches mlb_leaders
+batting_stance game_box game_schedule game_win_probability league_pitcher_sample
+league_pitching_constants league_window_batting live_pitches milb_batting mlb_leaders
+mlb_transactions mlb_transactions_league player_game_batting player_season_batting
+player_season_pitching
 people_register pitch_league_percentiles
 player_game_logs player_season_stats team_franchise_seed
 """.split()  # noqa: SIM905
@@ -87,7 +91,7 @@ def metrics(conn: duckdb.DuckDBPyConnection, now: datetime | None = None) -> dic
     """Snapshot freshness, failed runs, research status, oldest decision, drift and halt reasons."""
     from padres_analytics.research import ledger
 
-    now = now or datetime.now()
+    now = now or datetime.now(UTC).replace(tzinfo=None)
     snap = conn.execute(
         "SELECT snapshot_id, captured_at FROM roster_snapshots WHERE team_id = ? "
         "AND roster_type = '40Man' AND player_count > 0 ORDER BY captured_at DESC LIMIT 1",
@@ -187,7 +191,7 @@ def backup(
     conn: duckdb.DuckDBPyConnection, out_dir: Path, now: datetime | None = None
 ) -> dict[str, Any]:
     """Write one parquet file per irreplaceable table, a restore script and a manifest."""
-    now = now or datetime.now()
+    now = now or datetime.now(UTC).replace(tzinfo=None)
     out_dir = out_dir.resolve()
     if out_dir.exists() and any(out_dir.iterdir()):
         raise OpsError(f"{out_dir} is not empty")
@@ -267,7 +271,7 @@ def record_rehearsal(
     now: datetime | None = None,
 ) -> str:  # fmt: skip
     """Store a rehearsal result and return its ID."""
-    now = now or datetime.now()
+    now = now or datetime.now(UTC).replace(tzinfo=None)
     rid = hashlib.sha256(f"{backup_dir}|{now.isoformat()}".encode()).hexdigest()[:16]
     conn.execute(
         "INSERT INTO lab_restore_rehearsals VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
