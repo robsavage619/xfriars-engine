@@ -156,6 +156,34 @@ def load_responsible(
     return out
 
 
+def load_entries(
+    conn: duckdb.DuckDBPyConnection, seasons: tuple[int, ...]
+) -> dict[tuple[str, str], tuple[int, int, int]]:
+    """Entry state per pitcher and game: fielding lead, inning, runners on (0 or 1).
+
+    Read from the pitcher's first event of the game. The lead is the fielding team's score
+    minus the batting team's, so a home fielder leads when the home score is higher.
+    """
+    marks = ", ".join("?" for _ in seasons)
+    rows = conn.execute(
+        f"""
+        SELECT GAME_ID, PIT_ID, lead, INN_CT, runners FROM (
+            SELECT e.GAME_ID, e.PIT_ID, e.INN_CT,
+                   CASE WHEN e.BAT_HOME_ID = 0 THEN e.HOME_SCORE_CT - e.AWAY_SCORE_CT
+                        ELSE e.AWAY_SCORE_CT - e.HOME_SCORE_CT END AS lead,
+                   CASE WHEN coalesce(e.START_BASES_CD, 0) > 0 THEN 1 ELSE 0 END AS runners,
+                   row_number() OVER (
+                       PARTITION BY e.GAME_ID, e.PIT_ID ORDER BY e.EVENT_ID
+                   ) AS n
+            FROM retrosheet_events e JOIN retrosheet_events_matched m ON e.GAME_ID = m.GAME_ID
+            WHERE m.season IN ({marks})
+        ) WHERE n = 1
+        """,
+        list(seasons),
+    ).fetchall()
+    return {(r[0], r[1]): (int(r[2]), int(r[3]), int(r[4])) for r in rows}
+
+
 def _consecutive(days: set[int], day: int) -> int:
     run = 0
     while day - 1 - run in days:

@@ -652,3 +652,198 @@ def run_within(
         "second_look": second_look,
         "note": SELECTION_NOTE,
     }
+
+
+Entry = tuple[int, int, int]
+STATE_MIN_OUTS = 500
+
+
+def state_key(entry: Entry) -> tuple[int, int, int]:
+    """Lead bucket (0 to 4), inning bucket (0 to 3) and runners flag for an entry state."""
+    lead, inning, runners = entry
+    lb = 0 if lead <= -3 else 1 if lead <= -1 else 2 if lead == 0 else 3 if lead <= 2 else 4
+    ib = 0 if inning <= 6 else inning - 6 if inning <= 8 else 3
+    return lb, ib, runners
+
+
+def state_benchmark(
+    lines: list[Line], entries: dict[tuple[str, str], Entry], origin: int
+) -> tuple[dict[tuple[int, int, int], float], dict[int, float], float]:
+    """Decayed league reliever run rate per out by entry state, with lead and overall fallbacks."""
+    seasons = set(_window(origin))
+    cell_o: dict[tuple[int, int, int], float] = defaultdict(float)
+    cell_r: dict[tuple[int, int, int], float] = defaultdict(float)
+    for x in lines:
+        if x.season not in seasons or x.starter or (x.game_id, x.pit) not in entries:
+            continue
+        w = 0.5 ** ((origin - x.season) / HALF_LIFE)
+        key = state_key(entries[(x.game_id, x.pit)])
+        cell_o[key] += w * x.outs
+        cell_r[key] += w * x.runs
+    lead_o: dict[int, float] = defaultdict(float)
+    lead_r: dict[int, float] = defaultdict(float)
+    for (lb, _, _), o in cell_o.items():
+        lead_o[lb] += o
+    for (lb, _, _), r in cell_r.items():
+        lead_r[lb] += r
+    total_o = sum(cell_o.values())
+    if total_o == 0:
+        raise ValueError(f"NO_FIT_DATA: no entry states before {origin}")
+    overall = sum(cell_r.values()) / total_o
+    lead = {lb: lead_r[lb] / lead_o[lb] if lead_o[lb] else overall for lb in range(5)}
+    cells = {k: cell_r[k] / o for k, o in cell_o.items() if o >= STATE_MIN_OUTS}
+    return cells, lead, overall
+
+
+class StateSums(NamedTuple):
+    """One series' weighted cross products, raw and state controlled."""
+
+    sxx: float
+    sxy_raw: float
+    sxy_state: float
+
+
+def state_data(
+    units: list[Unit],
+    fit: Fit,
+    ctx: Context,
+    bench: tuple[dict[tuple[int, int, int], float], dict[int, float], float],
+    entries: dict[tuple[str, str], Entry],
+) -> tuple[list[StateSums], list[tuple[float, float]], int, int]:
+    """Appearance level sums with a fixed effect per series, plus gaps and counts."""
+    cells, lead, overall = bench
+    sums: list[StateSums] = []
+    devs: list[tuple[float, float]] = []
+    skipped = missing = 0
+    for u in units:
+        apps = [x for gid in u.games for x in ctx.mine[(gid, u.team)] if x.outs > 0]
+        if len(apps) < 2:
+            skipped += 1
+            continue
+        rate = {x.pit: fit.rates.get(x.pit, fit.league) for x in apps}
+        total = sum(x.outs for x in apps)
+        rbar = sum(rate[x.pit] * x.outs for x in apps) / total
+        obs = []
+        for x in apps:
+            entry = entries.get((x.game_id, x.pit))
+            if entry is None:
+                missing += 1
+                e = overall
+            else:
+                key = state_key(entry)
+                e = cells.get(key, lead[key[0]])
+            obs.append((rate[x.pit] - rbar, x.runs / x.outs, x.runs / x.outs - e, float(x.outs)))
+        w = sum(o for *_, o in obs)
+        xm = sum(o * x for x, _, _, o in obs) / w
+        rm = sum(o * y for _, y, _, o in obs) / w
+        sm = sum(o * y for _, _, y, o in obs) / w
+        sums.append(
+            StateSums(
+                sum(o * (x - xm) ** 2 for x, _, _, o in obs),
+                sum(o * (x - xm) * (y - rm) for x, y, _, o in obs),
+                sum(o * (x - xm) * (y - sm) for x, _, y, o in obs),
+            )
+        )
+        by_pit: dict[str, int] = defaultdict(int)
+        for x in apps:
+            by_pit[x.pit] += x.outs
+        devs.extend((rate[p] - rbar, float(o)) for p, o in by_pit.items())
+    return sums, devs, skipped, missing
+
+
+def _state_slopes(sums: list[StateSums]) -> tuple[float, float]:
+    sxx = sum(s.sxx for s in sums)
+    if not sxx:
+        return 0.0, 0.0
+    return sum(s.sxy_raw for s in sums) / sxx, sum(s.sxy_state for s in sums) / sxx
+
+
+def state_intervals(sums: list[StateSums], seed: str) -> dict[str, dict[str, float]]:
+    """Raw slope, state controlled slope and attenuation with shared bootstrap resamples."""
+    rng = _rng(f"{seed}/state")
+    n = len(sums)
+    raw: list[float] = []
+    ctl: list[float] = []
+    att: list[float] = []
+    for _ in range(RESAMPLES):
+        r, c = _state_slopes([sums[i] for i in rng.choices(range(n), k=n)])
+        raw.append(r)
+        ctl.append(c)
+        att.append(1 - c / r if r else 0.0)
+    b_raw, b_state = _state_slopes(sums)
+
+    def band(point: float, draws: list[float]) -> dict[str, float]:
+        d = sorted(draws)
+        return {
+            "b": point,
+            "low": d[int(0.025 * (RESAMPLES - 1))],
+            "high": d[int(0.975 * (RESAMPLES - 1))],
+        }
+
+    return {
+        "raw": band(b_raw, raw),
+        "state": band(b_state, ctl),
+        "attenuation": band(1 - b_state / b_raw if b_raw else 0.0, att),
+    }
+
+
+def state_label(b: dict[str, float], gap: float, threshold: float) -> str:
+    """Label from the state controlled slope interval and the within-bullpen gap."""
+    if b["low"] > 0:
+        return "association_survives_state"
+    if b["high"] * gap < threshold:
+        return "explained_by_state"
+    return "inconclusive"
+
+
+UNOBSERVED_NOTE = (
+    "Observed game state is controlled. Fatigue, matchups, injuries and manager judgment are "
+    "not, so a surviving slope is still an association."
+)
+
+
+def run_state(
+    lines: list[Line],
+    resp: dict[tuple[str, str], int],
+    entries: dict[tuple[str, str], Entry],
+    test: tuple[int, ...],
+    seed: str,
+    per_season: int,
+    second_look: bool = False,
+    name: str = "usage-state",
+    threshold: float = DECISION_THRESHOLD,
+) -> dict[str, Any]:
+    """Within-series appearance slope, raw and controlled for the state each reliever entered."""
+    ctx = context(lines)
+    sums: list[StateSums] = []
+    devs: list[tuple[float, float]] = []
+    skipped = missing = 0
+    for t in test:
+        units = pick(find_units([x for x in lines if x.season == t])[0], per_season, seed)
+        fit, _ = fit_responsible(lines, t, resp, RESP_ARMS[PRIMARY][1])
+        bench = state_benchmark(lines, entries, t)
+        s, d, k, m = state_data(units, fit, ctx, bench, entries)
+        sums.extend(s)
+        devs.extend(d)
+        skipped += k
+        missing += m
+    if not sums:
+        raise ValueError("NO_SERIES: no held-out series in the test seasons")
+    gap = within_gap(devs)
+    iv = state_intervals(sums, seed)
+    base = manifest_responsible(test, seed, per_season, 0, second_look, name, threshold)
+    base.update({"measure": "within_series_state_controlled", "arms": [PRIMARY], "draws": 0})
+    b = iv["state"]
+    return {
+        "manifest": base,
+        "series": len(sums),
+        "skipped_series": skipped,
+        "missing_entry_state": missing,
+        "slope": {**b, "gap": gap, "effect": b["b"] * gap, "effect_high": b["high"] * gap},
+        "raw_slope": iv["raw"],
+        "attenuation": iv["attenuation"],
+        "labels": {PRIMARY: state_label(b, gap, threshold)},
+        "comparisons": {},
+        "second_look": second_look,
+        "note": UNOBSERVED_NOTE,
+    }

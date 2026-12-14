@@ -297,3 +297,95 @@ def test_within_manifest_changes_are_refused(tmp_path):
     changed["manifest"]["decision_threshold_runs"] = 0.5
     with pytest.raises(ValueError, match="MANIFEST_CHANGED"):
         um.append_ledger(path, changed)
+
+
+STATE_A = (-4, 8, 1)
+STATE_B = (4, 9, 0)
+
+
+def state_world(seasons, effect=None, series=80, seed=5):
+    """State steers usage: group A pitchers enter bad states and runs follow the state."""
+    rng = random.Random(seed)
+    lines = []
+    entries = {}
+    for season in seasons:
+        day = 735000 + (season - 2000) * 400
+        for k in range(series):
+            home, away = TEAMS[k % 4], TEAMS[(k + 1) % 4]
+            for g in range(3):
+                d = day + k * 5 + g
+                gid = f"{home}{season}{k:03d}{g}"
+                for team in (home, away):
+                    lines.append(
+                        Line(gid, season, d, "0", home, away, team, f"{team}s", 15, 2, True)
+                    )
+                    group = rng.choice("AB")
+                    pool = range(3) if group == "A" else range(3, 6)
+                    for p in rng.sample(list(pool), 2):
+                        pit = f"{team}{p}"
+                        rate = (0.30 if group == "A" else 0.08) + (effect[p] if effect else 0.0)
+                        outs = rng.choice([3, 3, 6])
+                        runs = sum(rng.random() < rate for _ in range(outs * 2)) // 2
+                        lines.append(
+                            Line(gid, season, d, "0", home, away, team, pit, outs, runs, False)
+                        )
+                        entries[(gid, pit)] = STATE_A if group == "A" else STATE_B
+    return lines, entries
+
+
+def test_state_control_removes_selection_but_keeps_real_differences():
+    lines, entries = state_world(range(2008, 2017))
+    res = um.run_state(lines, resp_of(lines), entries, (2015, 2016), "s", 150)
+    assert res["raw_slope"]["low"] > 0
+    assert res["slope"]["low"] <= 0 <= res["slope"]["high"]
+    lines, entries = state_world(range(2008, 2017), effect=[-0.1, 0.0, 0.1, -0.1, 0.0, 0.1])
+    res = um.run_state(lines, resp_of(lines), entries, (2015, 2016), "s", 150)
+    assert res["slope"]["low"] > 0
+    assert res["attenuation"]["b"] < 1
+
+
+def test_state_labels():
+    ok = {"b": 1.0, "low": 0.5, "high": 1.5}
+    zero = {"b": 0.0, "low": -0.3, "high": 0.3}
+    assert um.state_label(ok, 0.07, 0.05) == "association_survives_state"
+    assert um.state_label(zero, 0.01, 0.05) == "explained_by_state"
+    assert um.state_label(zero, 0.5, 0.05) == "inconclusive"
+
+
+def test_state_buckets():
+    assert um.state_key((-5, 3, 0)) == (0, 0, 0)
+    assert um.state_key((-1, 7, 1)) == (1, 1, 1)
+    assert um.state_key((0, 8, 0)) == (2, 2, 0)
+    assert um.state_key((2, 9, 1)) == (3, 3, 1)
+    assert um.state_key((5, 12, 0)) == (4, 3, 0)
+
+
+def test_state_manifest_changes_are_refused(tmp_path):
+    lines, entries = state_world(range(2008, 2017), series=20)
+    res = um.run_state(lines, resp_of(lines), entries, (2016,), "s", 10, name="st")
+    path = tmp_path / "ledger.jsonl"
+    um.append_ledger(path, res)
+    changed = copy.deepcopy(res)
+    changed["manifest"]["decision_threshold_runs"] = 0.5
+    with pytest.raises(ValueError, match="MANIFEST_CHANGED"):
+        um.append_ledger(path, changed)
+
+
+def entry_event(conn, pit, event_id, inn, bat_home, away, home, bases=0):
+    conn.execute(
+        "INSERT INTO retrosheet_events (GAME_ID, season, HOME_TEAM_ID, AWAY_TEAM_ID, FLD_TEAM_ID, "
+        "PIT_ID, EVENT_ID, INN_CT, BAT_HOME_ID, AWAY_SCORE_CT, HOME_SCORE_CT, START_BASES_CD) "
+        "VALUES ('AAA202104050', 2021, 'AAA', 'BBB', 'AAA', ?, ?, ?, ?, ?, ?, ?)",
+        [pit, event_id, inn, bat_home, away, home, bases],
+    )
+
+
+def test_entry_state_sign_inning_and_first_event_only(db):
+    entry_event(db, "H", 1, 8, 0, 3, 5, bases=2)
+    entry_event(db, "H", 2, 8, 0, 3, 6)
+    entry_event(db, "A", 3, 9, 1, 5, 3, bases=0)
+    out = ct.load_entries(db, (2021,))
+    assert out[("AAA202104050", "H")] == (2, 8, 1)
+    assert out[("AAA202104050", "A")] == (2, 9, 0)
+    entry_event(db, "Z", 4, 7, 0, 5, 3)
+    assert ct.load_entries(db, (2021,))[("AAA202104050", "Z")][0] == -2

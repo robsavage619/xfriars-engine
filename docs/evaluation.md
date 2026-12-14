@@ -358,3 +358,16 @@ uv run pad study usage-calibrate --attribution within --test 2023-2025 --seed us
 ```
 
 Labels: `association_detected`, `none_detected_bounded` (the upper slope bound times the gap is under the threshold), `inconclusive`. `usage-reconcile` applies as before.
+
+#### Game-state control (`--attribution state`)
+
+Contract: `openspec/changes/lab-usage-state/`. Appearance-level slope with a fixed effect per team-series, raw and controlled for the state each reliever entered (fielding lead, inning bucket, runners on). The report states both slopes and the attenuation. Unobserved selection (fatigue, matchups, injuries, manager judgment) is not controlled.
+
+```bash
+uv run pad study usage-calibrate --attribution state --test 2005-2009 --seed usage-state-2026-12-14 --name usage-state-primary --ledger private/calibration/ledger.jsonl > private/calibration/usage-state-primary.json
+uv run pad study usage-calibrate --attribution state --test 2010-2014 --seed usage-state-2026-12-14 --name usage-state-look-1 --second-look --ledger private/calibration/ledger.jsonl > private/calibration/usage-state-look-1.json
+uv run pad study usage-calibrate --attribution state --test 2015-2019 --seed usage-state-2026-12-14 --name usage-state-look-2 --second-look --ledger private/calibration/ledger.jsonl > private/calibration/usage-state-look-2.json
+uv run pad study usage-calibrate --attribution state --test 2023-2025 --seed usage-state-2026-12-14 --name usage-state-look-3 --second-look --ledger private/calibration/ledger.jsonl > private/calibration/usage-state-look-3.json
+```
+
+Labels: `association_survives_state`, `explained_by_state`, `inconclusive`. `usage-reconcile` applies as before.
