@@ -444,3 +444,19 @@ uv run pad lab pa-check --season 2025
 First iMac run (2026-12-14), all 12 seasons 2015 to 2026 pass. Every season has every scheduled final and nothing extra (2,428 to 2,431 regular-season games a year, 898 in 2020), with no duplicate pitch keys and no event off a last pitch. 76 to 129 at-bats a season have no ending event and are left out of the view. Derived league plate appearances sit 7 to 100 above Lahman's AB + BB + HBP + SF + SH, 0.004 to 0.055 percent, and the gap tracks catcher interference, which Lahman leaves out. The tolerance stays at 0.1 percent. 2026, which Lahman does not cover, matches `player_season_batting` exactly (183,849 on both sides).
 
 The per-player comparison against `player_season_batting` is information only. That table comes from per-team roster pulls on 2026-07-18, so players who changed clubs are missing stints: Carlos Santana's 2025 row holds 8 games and 19 plate appearances. Its first-run gap (3.9 percent in 2025, 2.2 percent in 2024) came from that, not from the derivation. The table should not be used as official totals for a past season.
+
+## 30-day forecast rehearsal (exploratory)
+
+`pad lab rehearse-forecast [--out PATH]` replays 30-day windows on completed seasons 2016 to 2025 without 2020. Cutoffs fall at opening day plus 30, 60, 90 days and so on while 30 days remain, and are fixed from game dates alone (plan hash 3a2ad6cefc62). The cohort is every hitter with at least 100 plate appearances at the cutoff. Three forecasts share the same players and dates: actual wOBA and xwOBA regressed with a 220-PA prior toward their league means at the cutoff, and the league mean alone. The outcome is wOBA on new plate appearances in days 1 to 30. Every window here is exploratory, and the command registers nothing.
+
+First iMac run (2026-12-14): 9 seasons, 45 windows, 13,457 hitter-windows eligible, none blocked for missing estimates, 1,076 with no plate appearance in the window (reported, not scored) and 12,381 scored across 1,078 hitters. Median outcome sample 82 plate appearances (10th to 90th percentile 26 to 112).
+
+| Mean absolute error (wOBA points) | |
+|---|---|
+| Actual wOBA forecast | 61.01 |
+| Expected wOBA forecast | 60.25 |
+| League mean | 62.92 |
+
+Expected beat actual by 0.75 points (hitter-clustered 95% interval 0.42 to 1.07; 0.11 weighted by outcome plate appearances) and beat the league mean by 2.67 points (2.07 to 3.28). Expected did better in 7 of 9 seasons, with 2016 (-0.04) and 2017 (-0.69) slightly behind, and in 34 of 45 windows. The smallest effect the actual comparison could detect is about 0.47 points.
+
+What this does and does not say. The gain is real in this sample but small next to a 61-point error, and it nearly vanishes when weighted by future plate appearances, so it comes from hitters who play little in the window. The interval resamples hitters but not calendar windows, which share shocks. No practical threshold has been set, so this report supports no preference. Setting the threshold and the confirmation test (charter steps 4 and 5) are separate decisions.

@@ -73,7 +73,7 @@ Each line is a separate contract, then a build, then a run, in the pattern alrea
 8. **D8, dated archives for projections, depth charts and prospect lists.** Needs your decision on permitted use before any automation.
 
 **Research machinery (no new data)**
-9. **R1, 30-day forecast rehearsal.** Runs on data already loaded. About a day, plus an iMac run.
+9. **R1, 30-day forecast rehearsal (built; exploratory report recorded in evaluation.md).** Runs on data already loaded. About a day, plus an iMac run.
 10. **R2, question intake, dossier fields and the scheduling queue.** About a day.
 11. **R3, decision record with one immutable ID.** About half a day.
 12. **R4, the three scorecards and the production-change protocol.** About a day.
