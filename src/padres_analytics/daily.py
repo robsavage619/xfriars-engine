@@ -14,7 +14,7 @@ import logging
 import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -206,6 +206,24 @@ def _log_calls(
     return logged, notes
 
 
+def _roster_note(conn: duckdb.DuckDBPyConnection, now: datetime | None = None) -> list[str]:
+    """A note when the newest roster snapshot is missing or older than the packet limit."""
+    import duckdb
+
+    from padres_analytics.ingest import roster_snapshots
+    from padres_analytics.study.bullpen import ROSTER_MAX_AGE_HOURS
+
+    try:
+        age = roster_snapshots.age_hours(conn, now)
+    except duckdb.Error as exc:
+        return [f"Roster snapshots unavailable: {exc}"]
+    if age is None:
+        return ["Roster snapshot: none captured, so live bullpen packets cannot name pitchers."]
+    if age > ROSTER_MAX_AGE_HOURS:
+        return [f"Roster snapshot stale: {age:.0f} hours old, limit {ROSTER_MAX_AGE_HOURS}."]
+    return []
+
+
 def run_briefing(
     conn: duckdb.DuckDBPyConnection,
     season: int,
@@ -258,6 +276,8 @@ def run_briefing(
         logger.warning("daily: intelligence report failed: %s", exc)
         notes.append(f"Intelligence report failed: {exc}")
 
+    if today == date.today():
+        notes.extend(_roster_note(conn))
     notes.extend(_run_hypothesis_cycle(conn, today))
     notes.extend(_queue_leads(conn, season, today))
     notes.extend(_refresh_cutting_room(conn, site_dir))

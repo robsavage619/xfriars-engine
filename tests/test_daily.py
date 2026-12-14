@@ -167,3 +167,27 @@ def test_briefing_refreshes_the_cutting_room_and_reports_a_missing_site_dir(
     b = run_briefing(padres_db, 2026, site_dir=tmp_path / "nope", **run)
     assert any("Cutting room not refreshed" in n for n in b.notes)
     assert not [n for n in run_briefing(padres_db, 2026, **run).notes if "Cutting room" in n]
+
+
+def test_roster_note_reports_missing_stale_and_fresh(padres_db: duckdb.DuckDBPyConnection) -> None:
+    from datetime import datetime, timedelta
+
+    from padres_analytics.daily import _roster_note
+    from padres_analytics.ingest import roster_snapshots
+
+    assert "none captured" in _roster_note(padres_db)[0]
+    rows = [
+        {
+            "player_id": 11,
+            "player_name": "A",
+            "position_code": "P",
+            "position_name": "Pitcher",
+            "status": "Active",
+            "jersey_number": "1",
+        }
+    ]
+    roster_snapshots.capture(padres_db, players=rows)
+    assert _roster_note(padres_db) == []
+    later = roster_snapshots._now() + timedelta(hours=100)
+    assert isinstance(later, datetime)
+    assert "stale" in _roster_note(padres_db, later)[0]

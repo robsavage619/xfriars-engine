@@ -354,4 +354,15 @@ def verify(conn: duckdb.DuckDBPyConnection, path: Path) -> tuple[int, list[str]]
     )
     if canonical(new) == path.read_bytes():
         return 0, []
-    return 3, sorted(f"CHANGED/{k}" for k in set(old) | set(new) if old.get(k) != new.get(k))
+    changed = []
+    for k in sorted(set(old) | set(new)):
+        if old.get(k) == new.get(k):
+            continue
+        a, b = old.get(k), new.get(k)
+        if k == "sources" and isinstance(a, dict) and isinstance(b, dict):
+            changed.extend(
+                f"CHANGED/sources.{f}" for f in sorted(set(a) | set(b)) if a.get(f) != b.get(f)
+            )
+        else:
+            changed.append(f"CHANGED/{k}")
+    return 3, changed

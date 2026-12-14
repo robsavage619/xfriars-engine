@@ -213,3 +213,11 @@ def test_cli_build_and_verify(db, tmp_path: Path, monkeypatch):
         app, ["study", "bullpen-packet", "--as-of", "nope", "--games", "1", "--out", "x"]
     )
     assert bad.exit_code == 2
+
+
+def test_verify_names_a_schema_bump_as_such(db, tmp_path: Path):
+    out = tmp_path / "p.json"
+    bullpen.write(out, make(db))
+    top = db.execute("SELECT MAX(version) FROM schema_version").fetchone()[0]
+    db.execute("INSERT INTO schema_version (version) VALUES (?)", [top + 1])
+    assert bullpen.verify(db, out) == (3, ["CHANGED/sources.schema_version"])
