@@ -460,3 +460,13 @@ First iMac run (2026-12-14): 9 seasons, 45 windows, 13,457 hitter-windows eligib
 Expected beat actual by 0.75 points (hitter-clustered 95% interval 0.42 to 1.07; 0.11 weighted by outcome plate appearances) and beat the league mean by 2.67 points (2.07 to 3.28). Expected did better in 7 of 9 seasons, with 2016 (-0.04) and 2017 (-0.69) slightly behind, and in 34 of 45 windows. The smallest effect the actual comparison could detect is about 0.47 points.
 
 What this does and does not say. The gain is real in this sample but small next to a 61-point error, and it nearly vanishes when weighted by future plate appearances, so it comes from hitters who play little in the window. The interval resamples hitters but not calendar windows, which share shocks. No practical threshold has been set, so this report supports no preference. Setting the threshold and the confirmation test (charter steps 4 and 5) are separate decisions.
+
+## Pregame availability freeze (schema v36)
+
+`pad lab freeze-availability [--date D]` writes one append-only row per 40-man pitcher and club for every club with a game that day, into `availability_freezes`: state (confirmed available, confirmed unavailable or unknown), reason, source and its observation time, the cutoff, role and prior workload (pitches in each of the previous three days, appearances and pitches over seven days, days of rest). A date whose games are final, or a cutoff after the game date, is refused. A club whose 40-man or active snapshot is more than 30 hours old is recorded as unverified and gets no rows. An iMac job runs it daily at 11:00.
+
+A pitcher is confirmed unavailable when an open absence episode was known by the cutoff, or when he is on the 40-man snapshot but not the active one. Being on the active roster is only unknown. Confirmed available needs an attributed report, and the lab ingests none, so no pitcher can reach that state yet. The report's verified fraction therefore counts unavailable pitchers only until a club-notes source exists.
+
+First iMac run (2026-12-14, offseason): two runs, both recorded in `ingest_runs` with no games and zero rows, as expected. Nothing has been verified against real in-season rosters. The first in-season week should check that the active snapshots, absence episodes and workload fields line up for a club by hand.
+
+Known limit: `game_schedule` has no first-pitch time, so a freeze cannot prove it came before a given game, and the 11:00 job runs after some getaway-day first pitches. A replay should use only freezes whose cutoff precedes first pitch from the live feed.
