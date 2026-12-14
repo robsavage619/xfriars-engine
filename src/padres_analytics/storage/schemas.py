@@ -15,7 +15,7 @@ from padres_analytics.storage.history_tables import TABLES
 
 logger = logging.getLogger(__name__)
 
-SCHEMA_VERSION = 42
+SCHEMA_VERSION = 43
 
 DDL_STATEMENTS: tuple[str, ...] = (
     """
@@ -899,6 +899,14 @@ DDL_STATEMENTS: tuple[str, ...] = (
     CREATE TABLE IF NOT EXISTS lab_release_exceptions (
         study_id VARCHAR NOT NULL, source VARCHAR NOT NULL, source_id VARCHAR NOT NULL,
         reason VARCHAR NOT NULL, accepted_by VARCHAR NOT NULL, recorded_at TIMESTAMP NOT NULL
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS lab_restore_rehearsals (
+        rehearsal_id VARCHAR PRIMARY KEY, recorded_at TIMESTAMP NOT NULL,
+        backup_dir VARCHAR NOT NULL, tables INTEGER NOT NULL, row_count BIGINT NOT NULL,
+        seconds DOUBLE NOT NULL, verdict VARCHAR NOT NULL, problems VARCHAR NOT NULL,
+        manifest_sha256 VARCHAR NOT NULL
     )
     """,
     """

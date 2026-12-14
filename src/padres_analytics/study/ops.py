@@ -1,0 +1,277 @@
+"""Operational metrics, table backup and the restore rehearsal."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import logging
+import time
+from datetime import datetime, timedelta
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    import duckdb
+
+logger = logging.getLogger(__name__)
+
+SNAPSHOT_STALE = timedelta(hours=36)
+DRIFT_WINDOW = 30
+DRIFT_MIN_ROWS = 30
+PADRES = 135
+
+_KEEP = """
+availability_freezes board_cards board_leads consent_terms contract_years corrections
+decision_dependencies discovery_ledger draft_signings evidence_manifest
+history_known_disagreements hypothesis_log hypothesis_queue ingest_runs learned_priors
+learning_runs milb_clubs milb_hitting_days milb_loads milb_pitching_days
+post_metrics predictions prospect_evaluations research_deliveries research_jobs research_ledger
+research_state review_verdicts rights_imports roster_snapshot_players roster_snapshots
+schema_version scoring_attempts sealed_outcomes stat_candidates studio_jobs study_dossiers
+team_payroll transaction_legs transaction_loads tweet_drafts xw_allowlist
+""".split()  # noqa: SIM905
+_REBUILD = """
+game_box game_schedule game_win_probability league_pitcher_sample live_pitches mlb_leaders
+people_register pitch_league_percentiles
+player_game_logs player_season_stats team_franchise_seed
+""".split()  # noqa: SIM905
+REBUILDABLE_PREFIXES = ("lahman_", "negro_league_", "retrosheet_", "statcast_")
+
+
+def is_backup(table: str) -> bool:
+    """True for a table whose contents cannot be refetched or rebuilt."""
+    return table in _KEEP or table.startswith("lab_") or table.endswith("_xw")
+
+
+def is_rebuildable(table: str) -> bool:
+    """True for raw history and feed tables that reload from public sources."""
+    return table in _REBUILD or (
+        table.startswith(REBUILDABLE_PREFIXES) and not table.endswith("_xw")
+    )
+
+
+class OpsError(ValueError):
+    """A backup or rehearsal request broke a rule; nothing was written."""
+
+
+def _age_hours(then: datetime, now: datetime) -> float:
+    return round((now - then).total_seconds() / 3600, 2)
+
+
+def _drift(conn: duckdb.DuckDBPyConnection) -> list[dict[str, Any]]:
+    out = []
+    for set_id, method, top in conn.execute(
+        "SELECT set_id, method, max(as_of) FROM lab_scored GROUP BY 1, 2 ORDER BY 1, 2"
+    ).fetchall():
+        rows = []
+        for lo, hi in ((0, DRIFT_WINDOW), (DRIFT_WINDOW, 2 * DRIFT_WINDOW)):
+            r = conn.execute(
+                "SELECT count(*), avg(predicted - observed) FROM lab_scored "
+                "WHERE set_id = ? AND method = ? AND as_of <= ? - to_days(?) "
+                "AND as_of > ? - to_days(?)",
+                [set_id, method, top, lo, top, hi],
+            ).fetchone()
+            rows.append(r or (0, None))
+        (n_new, b_new), (n_old, b_old) = rows
+        entry: dict[str, Any] = {"set_id": set_id, "method": method,
+                                 "recent_rows": n_new, "prior_rows": n_old}  # fmt: skip
+        if min(n_new, n_old) < DRIFT_MIN_ROWS:
+            entry.update(change=None, reason=f"under {DRIFT_MIN_ROWS} rows in a window")
+        else:
+            entry.update(recent_bias=b_new, prior_bias=b_old, change=b_new - b_old)
+        out.append(entry)
+    return out
+
+
+def metrics(conn: duckdb.DuckDBPyConnection, now: datetime | None = None) -> dict[str, Any]:
+    """Snapshot freshness, failed runs, research status, oldest decision, drift and halt reasons."""
+    from padres_analytics.research import ledger
+
+    now = now or datetime.now()
+    snap = conn.execute(
+        "SELECT snapshot_id, captured_at FROM roster_snapshots WHERE team_id = ? "
+        "AND roster_type = '40Man' AND player_count > 0 ORDER BY captured_at DESC LIMIT 1",
+        [PADRES],
+    ).fetchone()
+    snapshot = {"snapshot_id": snap[0], "captured_at": snap[1],
+                "age_hours": _age_hours(snap[1], now)} if snap else None  # fmt: skip
+    failed = [
+        {"source": s, "finished_at": f}
+        for s, f in conn.execute(
+            """SELECT source, finished_at FROM (
+                   SELECT source, finished_at, complete,
+                          row_number() OVER (PARTITION BY source ORDER BY started_at DESC) rn
+                   FROM ingest_runs WHERE started_at >= ?)
+               WHERE rn = 1 AND NOT complete AND finished_at IS NOT NULL ORDER BY source""",
+            [now - timedelta(days=7)],
+        ).fetchall()
+    ]
+    oldest = conn.execute(
+        """WITH l AS (SELECT decision_id, status, row_number() OVER
+                      (PARTITION BY decision_id ORDER BY revision DESC) rn FROM lab_decisions),
+                f AS (SELECT decision_id, min(recorded_at) first_at FROM lab_decisions GROUP BY 1)
+           SELECT l.decision_id, l.status, f.first_at FROM l JOIN f USING (decision_id)
+           WHERE rn = 1 AND status <> 'resolved' ORDER BY first_at, decision_id LIMIT 1"""
+    ).fetchone()
+    research = ledger.status(conn)
+    halt = []
+    if snapshot is None:
+        halt.append("snapshot_missing")
+    elif now - snap[1] > SNAPSHOT_STALE:  # type: ignore[index]
+        halt.append("snapshot_stale")
+    halt += [f"failed_run/{f['source']}" for f in failed if str(f["source"]).startswith("lab/")]
+    if research.get("halt"):
+        halt.append(f"research_halt/{research['halt']}")
+    return {
+        "as_of": now,
+        "snapshot": snapshot,
+        "failed_runs": failed,
+        "research": research,
+        "oldest_unresolved_decision": (
+            {
+                "decision_id": oldest[0],
+                "status": oldest[1],
+                "first_recorded": oldest[2],
+                "age_days": round((now - oldest[2]).total_seconds() / 86400, 2),
+            }
+            if oldest
+            else None
+        ),
+        "drift": _drift(conn),
+        "halt": sorted(halt),
+    }
+
+
+def _tables(conn: duckdb.DuckDBPyConnection) -> list[str]:
+    return [
+        r[0]
+        for r in conn.execute(
+            "SELECT table_name FROM information_schema.tables WHERE table_schema = 'main' "
+            "AND table_type = 'BASE TABLE' ORDER BY 1"
+        ).fetchall()
+    ]
+
+
+def fingerprint(conn: duckdb.DuckDBPyConnection, table: str) -> tuple[int, str]:
+    """Row count and an order-independent content hash, with columns sorted by name."""
+    cols = sorted(
+        r[0]
+        for r in conn.execute(
+            "SELECT column_name FROM information_schema.columns WHERE table_schema = 'main' "
+            "AND table_name = ?",
+            [table],
+        ).fetchall()
+    )
+    row = ", ".join(f'"{c}"' for c in cols)
+    hashed = f"coalesce(sum(hash(CAST(ROW({row}) AS VARCHAR))::HUGEINT), 0)"
+    n, h = conn.execute(f'SELECT count(*), {hashed} FROM "{table}"').fetchone() or (0, 0)
+    return int(n), str(h)
+
+
+def _sha_file(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as f:
+        for block in iter(lambda: f.read(1 << 20), b""):
+            h.update(block)
+    return h.hexdigest()
+
+
+def _plain(path: Path) -> str:
+    text = str(path)
+    if "'" in text or ";" in text:
+        raise OpsError("the backup path may not contain a quote or semicolon")
+    return text
+
+
+def backup(
+    conn: duckdb.DuckDBPyConnection, out_dir: Path, now: datetime | None = None
+) -> dict[str, Any]:
+    """Write one parquet file per irreplaceable table, a restore script and a manifest."""
+    now = now or datetime.now()
+    out_dir = out_dir.resolve()
+    if out_dir.exists() and any(out_dir.iterdir()):
+        raise OpsError(f"{out_dir} is not empty")
+    present = _tables(conn)
+    unknown = [t for t in present if not is_backup(t) and not is_rebuildable(t)]
+    if unknown:
+        raise OpsError(f"tables with no backup decision: {unknown}")
+    out_dir.mkdir(parents=True, exist_ok=True)
+    tables: dict[str, Any] = {}
+    sql = []
+    for t in (t for t in present if is_backup(t)):
+        file = out_dir / f"{t}.parquet"
+        conn.execute(f"COPY \"{t}\" TO '{_plain(file)}' (FORMAT PARQUET)")
+        rows, fp = fingerprint(conn, t)
+        tables[t] = {"rows": rows, "fingerprint": fp, "sha256": _sha_file(file),
+                     "bytes": file.stat().st_size}  # fmt: skip
+        load = f"INSERT INTO \"{t}\" BY NAME SELECT * FROM read_parquet('{_plain(file)}');"
+        sql += [f'DELETE FROM "{t}";', load]
+    (out_dir / "restore.sql").write_text("\n".join(sql) + "\n")
+    version = conn.execute("SELECT max(version) FROM schema_version").fetchone()
+    manifest = {"created_at": now.isoformat(), "schema_version": version[0] if version else None,
+                "rebuildable_not_saved": [t for t in present if is_rebuildable(t)],
+                "tables": tables}  # fmt: skip
+    (out_dir / "manifest.json").write_text(json.dumps(manifest, indent=2, sort_keys=True))
+    return {"dir": str(out_dir), "tables": len(tables),
+            "rows": sum(v["rows"] for v in tables.values()),
+            "bytes": sum(v["bytes"] for v in tables.values())}  # fmt: skip
+
+
+def rehearse_restore(backup_dir: Path, scratch: Path) -> dict[str, Any]:
+    """Rebuild every backed-up table into a new scratch database and compare to the manifest."""
+    import duckdb
+
+    from padres_analytics.storage.schemas import initialize
+
+    if scratch.exists():
+        raise OpsError(f"{scratch} already exists")
+    mfile = backup_dir / "manifest.json"
+    if not mfile.exists():
+        raise OpsError(f"no manifest in {backup_dir}")
+    manifest = json.loads(mfile.read_text())
+    problems: list[str] = []
+    start = time.monotonic()
+    for t, meta in manifest["tables"].items():
+        f = backup_dir / f"{t}.parquet"
+        if not f.exists():
+            problems.append(f"{t}: file missing")
+        elif _sha_file(f) != meta["sha256"]:
+            problems.append(f"{t}: file changed since backup")
+    if not problems:
+        conn = duckdb.connect(str(scratch))
+        try:
+            initialize(conn)
+            for stmt in (backup_dir / "restore.sql").read_text().splitlines():
+                if stmt.strip():
+                    conn.execute(stmt)
+            for t, meta in manifest["tables"].items():
+                rows, fp = fingerprint(conn, t)
+                if (rows, fp) != (meta["rows"], meta["fingerprint"]):
+                    problems.append(f"{t}: restored {rows} rows, backup had {meta['rows']}")
+        except duckdb.Error as exc:
+            problems.append(f"restore script failed: {exc}")
+        finally:
+            conn.close()
+    return {
+        "tables": len(manifest["tables"]),
+        "rows": sum(v["rows"] for v in manifest["tables"].values()),
+        "seconds": round(time.monotonic() - start, 2),
+        "verdict": "fail" if problems else "pass",
+        "problems": problems,
+        "manifest_sha256": _sha_file(mfile),
+    }
+
+
+def record_rehearsal(
+    conn: duckdb.DuckDBPyConnection, backup_dir: Path, result: dict[str, Any],
+    now: datetime | None = None,
+) -> str:  # fmt: skip
+    """Store a rehearsal result and return its ID."""
+    now = now or datetime.now()
+    rid = hashlib.sha256(f"{backup_dir}|{now.isoformat()}".encode()).hexdigest()[:16]
+    conn.execute(
+        "INSERT INTO lab_restore_rehearsals VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        [rid, now, str(backup_dir), result["tables"], result["rows"], result["seconds"],
+         result["verdict"], json.dumps(result["problems"]), result["manifest_sha256"]],
+    )  # fmt: skip
+    return rid

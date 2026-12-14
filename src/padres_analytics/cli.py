@@ -4023,6 +4023,56 @@ def lab_release_show(study_id: str = typer.Argument(...)) -> None:
     typer.echo(json.dumps(out, sort_keys=True, indent=2, default=str))
 
 
+@lab_app.command("ops")
+def lab_ops() -> None:
+    """Snapshot freshness, failed runs, research status, oldest decision, drift, halt reasons."""
+    from padres_analytics.storage.db import connect
+    from padres_analytics.study import ops
+
+    configure_logging()
+    with connect(read_only=True) as conn:
+        out = ops.metrics(conn)
+    typer.echo(json.dumps(out, sort_keys=True, indent=2, default=str))
+    raise typer.Exit(1 if out["halt"] else 0)
+
+
+@lab_app.command("backup")
+def lab_backup(out: Path = typer.Option(..., "--out", help="New or empty directory.")) -> None:
+    """Write parquet copies of every irreplaceable table plus restore.sql and a manifest."""
+    from padres_analytics.storage.db import connect
+    from padres_analytics.study import ops
+
+    configure_logging()
+    try:
+        with connect(read_only=True) as conn:
+            info = ops.backup(conn, out)
+    except ops.OpsError as exc:
+        typer.echo(f"refused: {exc}", err=True)
+        raise typer.Exit(2) from exc
+    typer.echo(json.dumps(info, sort_keys=True, indent=2))
+
+
+@lab_app.command("restore-rehearsal")
+def lab_restore_rehearsal(
+    backup_dir: Path = typer.Argument(...),
+    scratch: Path = typer.Option(..., "--scratch", help="A database path that does not exist."),
+) -> None:
+    """Restore a backup into a scratch database, compare to the manifest, store the result."""
+    from padres_analytics.storage.db import connect
+    from padres_analytics.study import ops
+
+    configure_logging()
+    try:
+        result = ops.rehearse_restore(backup_dir, scratch)
+    except ops.OpsError as exc:
+        typer.echo(f"refused: {exc}", err=True)
+        raise typer.Exit(2) from exc
+    with connect() as conn:
+        result["rehearsal_id"] = ops.record_rehearsal(conn, backup_dir.resolve(), result)
+    typer.echo(json.dumps(result, sort_keys=True, indent=2))
+    raise typer.Exit(0 if result["verdict"] == "pass" else 1)
+
+
 @lab_app.command("rights-coverage")
 def lab_rights_coverage(
     as_of: str | None = typer.Option(None, "--as-of", help="YYYY-MM-DD decision date."),
