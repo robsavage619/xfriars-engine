@@ -3581,6 +3581,86 @@ def lab_milb_check(season: int = typer.Option(..., "--season")) -> None:
         raise typer.Exit(1)
 
 
+@lab_app.command("consent-record")
+def lab_consent_record(
+    player_id: int = typer.Option(..., "--player-id"),
+    term: str = typer.Option(
+        ..., "--term", help="no_trade, ten_and_five, waiver_rights, other_veto"
+    ),
+    state: str = typer.Option(
+        ..., "--state", help="unknown, confirmed_none, confirmed_present, disputed"
+    ),
+    source: str = typer.Option(..., "--source", help="Named source for the entry."),
+    evidence: str = typer.Option("", "--evidence", help="Quote, link or figure with its date."),
+    valid_through: str | None = typer.Option(None, "--valid-through", help="ISO date."),
+) -> None:
+    """Record one sourced consent entry. Confirmed states need a source and evidence."""
+    from datetime import date as _date
+
+    from padres_analytics.storage.db import connect
+    from padres_analytics.study import consent
+
+    configure_logging()
+    until = _date.fromisoformat(valid_through) if valid_through else None
+    try:
+        with connect() as conn:
+            out = consent.record(conn, player_id, term, state, source, evidence, until)
+    except consent.ConsentError as exc:
+        typer.echo(f"refused: {exc}", err=True)
+        raise typer.Exit(2) from exc
+    typer.echo(json.dumps(out, sort_keys=True))
+
+
+@lab_app.command("consent-import")
+def lab_consent_import(path: Path = typer.Argument(..., exists=True)) -> None:
+    """Record every row of a CSV or none: player_id,term_kind,state,source,evidence,until."""
+    from padres_analytics.storage.db import connect
+    from padres_analytics.study import consent
+
+    configure_logging()
+    try:
+        with connect() as conn:
+            out = consent.import_csv(conn, path)
+    except consent.ConsentError as exc:
+        typer.echo(f"refused: {exc}", err=True)
+        raise typer.Exit(2) from exc
+    typer.echo(json.dumps(out, sort_keys=True))
+
+
+@lab_app.command("consent-derive")
+def lab_consent_derive(
+    trade_lab_db: Path = typer.Option(..., "--db", help="Trade Lab DuckDB file, opened read-only."),
+) -> None:
+    """Record ten_and_five as confirmed_none for players under 9.5 years of service."""
+    from padres_analytics.ingest.runs import record_run
+    from padres_analytics.storage.db import connect
+    from padres_analytics.study import consent
+
+    configure_logging()
+    if not trade_lab_db.exists():
+        typer.echo(f"refused: no Trade Lab database at {trade_lab_db}", err=True)
+        raise typer.Exit(2)
+    with connect() as conn, record_run(conn, "lab/consent-derive") as run:
+        out = consent.derive_ten_and_five(conn, trade_lab_db)
+        run["rows_written"] = out["recorded"]
+        run["counts"] = out
+        run["source_version"] = f"{trade_lab_db.name} {trade_lab_db.stat().st_size} bytes"
+    typer.echo(json.dumps(out, sort_keys=True))
+
+
+@lab_app.command("consent-summary")
+def lab_consent_summary() -> None:
+    """Players per term and consent state now, entries by source and expired entries."""
+    from datetime import datetime as _dt
+
+    from padres_analytics.storage.db import connect
+    from padres_analytics.study import consent
+
+    configure_logging()
+    with connect(read_only=True) as conn:
+        typer.echo(json.dumps(consent.summary(conn, _dt.now()), sort_keys=True, indent=2))
+
+
 @lab_app.command("rights-coverage")
 def lab_rights_coverage(
     as_of: str | None = typer.Option(None, "--as-of", help="YYYY-MM-DD decision date."),

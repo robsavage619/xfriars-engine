@@ -343,15 +343,17 @@ def known_as_of(conn: duckdb.DuckDBPyConnection, table: str, as_of: date) -> lis
 def consent_state(
     conn: duckdb.DuckDBPyConnection, player_id: int, term_kind: str, as_of: datetime
 ) -> str:
-    """The newest recorded consent state at as_of, or "unknown" when none was recorded."""
+    """The newest recorded consent state at as_of, or "unknown" when none or it has expired."""
     if term_kind not in TERM_KINDS:
         raise ValueError(f"unknown term kind {term_kind!r}")
     row = conn.execute(
-        "SELECT state FROM consent_terms WHERE player_id = ? AND term_kind = ? "
+        "SELECT state, valid_through FROM consent_terms WHERE player_id = ? AND term_kind = ? "
         "AND recorded_at <= ? ORDER BY recorded_at DESC LIMIT 1",
         [player_id, term_kind, as_of],
     ).fetchone()
-    return row[0] if row else "unknown"
+    if row is None or (row[1] is not None and _day(as_of) > row[1]):
+        return "unknown"
+    return row[0]
 
 
 def coverage(conn: duckdb.DuckDBPyConnection, as_of: date | None = None) -> dict[str, Any]:
@@ -411,6 +413,14 @@ def coverage(conn: duckdb.DuckDBPyConnection, as_of: date | None = None) -> dict
             "IN ('confirmed_none','confirmed_present') AND list_contains(?, player_id)",
             [pid],
         ),
+        "consent_confirmed_by_term": {
+            term: n(
+                "SELECT COUNT(DISTINCT player_id) FROM consent_terms WHERE term_kind = ? AND "
+                "state IN ('confirmed_none','confirmed_present') AND list_contains(?, player_id)",
+                [term, pid],
+            )
+            for term in TERM_KINDS
+        },
         "with_draft_record": n(
             "SELECT COUNT(DISTINCT player_id) FROM draft_signings WHERE import_id = ? "
             "AND list_contains(?, player_id)",

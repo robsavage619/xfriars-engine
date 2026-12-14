@@ -152,7 +152,9 @@ def test_consent_is_unknown_until_recorded_and_disputed_is_reported(lab_db, tmp_
     assert lab_db.execute("SELECT COUNT(*) FROM consent_terms").fetchone()[0] == 0
     assert ri.consent_state(lab_db, 11, "no_trade", now) == "unknown"
     lab_db.execute(
-        "INSERT INTO consent_terms VALUES (11, 'no_trade', 'disputed', 'test', ?)", [now]
+        "INSERT INTO consent_terms (player_id, term_kind, state, source, recorded_at) "
+        "VALUES (11, 'no_trade', 'disputed', 'test', ?)",
+        [now],
     )
     assert ri.consent_state(lab_db, 11, "no_trade", now) == "disputed"
     assert ri.consent_state(lab_db, 11, "no_trade", datetime(2026, 12, 1)) == "unknown"

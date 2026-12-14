@@ -15,7 +15,7 @@ from padres_analytics.storage.history_tables import TABLES
 
 logger = logging.getLogger(__name__)
 
-SCHEMA_VERSION = 37
+SCHEMA_VERSION = 38
 
 DDL_STATEMENTS: tuple[str, ...] = (
     """
@@ -1291,6 +1291,8 @@ DDL_STATEMENTS = (
 #
 # Every entry is idempotent, so this list is append-only and safe to re-run.
 COLUMN_MIGRATIONS: tuple[tuple[str, str], ...] = (
+    ("consent_terms", "evidence VARCHAR"),
+    ("consent_terms", "valid_through DATE"),
     ("ingest_runs", "source_version VARCHAR"),
     ("ingest_runs", "coverage_start DATE"),
     ("ingest_runs", "coverage_through DATE"),
