@@ -422,3 +422,13 @@ uv run pad lab provenance --max-age-days 3
 Flags: `UNRECORDED`, `INCOMPLETE`, `CHECK_FAILED`, `NO_CHECKS`, and `STALE` only with `--max-age-days`. Exit 1 on `INCOMPLETE` or `CHECK_FAILED`.
 
 First iMac run (2026-12-14): `pad init` took the database to v34. The transaction load (`--days 7`), `snapshot-all` and the rights import each wrote a recorded run, all with passing checks and coverage through 2026-12-14. `pad lab provenance` lists 1,305 sources with no recorded coverage, because ingest names its sources per player or season (for example `baseball-savant/.../{season}/{player_id}`), so one feed appears as many sources. Grouping them by feed is a change for a later pass. The Statcast append was not due and has not yet recorded a run.
+
+## Absence history
+
+`study/absence.py` builds injured-list, disabled-list, special-list and rehab episodes from the archived transaction legs. No table: `episodes(conn, as_of, basis)` computes them for a required date on either basis, `dated` (what had happened) or `known` (what the lab had observed). Each unclosed episode carries the player's next roster move and its date instead of a guessed return.
+
+```bash
+uv run pad lab absence-check --as-of 2026-12-14
+```
+
+First iMac run (2026-12-14), after one revision driven by sampling the anomalies: 51,113 episodes, 2010 to 2026, minor and MLB levels. 0 legs with list wording went unclassified. 2,281 duplicate placement legs were ignored. 5,560 placements were superseded by a later one, 4,113 of them after a roster move. Open MLB spells older than a year fell from 671 to 281, and only 6 of those have no later move at all. Most open spells end in a release (1,208), an assignment (911), a status change (688), a retirement (201) or free agency (185). Known gaps: 5,463 activations with nothing open (placements the feed never carried or that pair across clubs), and 5,985 legs with no player ID, mostly bare activations, which cannot be paired.
