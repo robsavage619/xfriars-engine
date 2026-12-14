@@ -304,3 +304,16 @@ uv run pad study calibrate private/calibration/run1/model.json private/calibrati
 ```
 
 Defaults: fit 2010 to 2019 and 2021 to 2022, test 2023 to 2025, 600 series, prior weight 150 outs, 4 slots. Change a parameter and you get a new directory. Report every attempt: the ledger appends one line each time. The claim tested is narrow: given the bullpen usage that happened, do pitcher rates, fatigue and slot leverage predict series bullpen runs better than the league rate times the same outs. A pass removes the exploratory label from simulator diagnostics and nothing more. A fail means the simulator stays exploratory. Players are Retrosheet IDs mapped to opaque integers, and historical packets carry no availability.
+
+#### First calibration attempt and what it showed
+
+Attempt 1 (seed `calibration-2026-12-13`, fit 2010 to 2019 and 2021 to 2022, test 2023 to 2025, 600 series): failed. Mean CRPS difference +0.034 against the Poisson league-rate benchmark, interval [-0.020, 0.087], 41 percent of series improved. The ledger line is in `private/calibration/ledger.jsonl` on the iMac.
+
+The diagnosis used two validation windows that never touch the test seasons (fit 2010 to 2017, validate 2018 and 2019; fit 2010 to 2019, validate 2021 and 2022; 300 series each, 500 draws). One run per window, point estimates only, no intervals.
+
+- Slot leverage and fatigue multipliers bias the mean. The model underpredicts series bullpen runs by 0.9 to 1.0 per series against 0.3 to 0.35 for the benchmark. Removing leverage cut the bias roughly in half, removing both matched the benchmark, and the score moved from -0.021 to -0.096 in the first window and from +0.003 to -0.064 in the second. A likely cause, not tested: leverage is estimated from outs rank within a game, which is partly selected on outcome (pitchers pulled early rank low and allow more runs per out), and it is then applied to ranks by series outs.
+- The game shock sd (about 0.86) was not too large. It gives 80 percent coverage of 0.80 to 0.86. Removing it or halving it scored worse.
+- A stronger prior on pitcher rates did not help.
+- The Poisson benchmark is a weak baseline: its 80 percent coverage is 0.64 to 0.67. Most of the gain after the fixes is dispersion, not pitcher information. Against a fair baseline (league rate with the same shock), pitcher rates added 0.011 in the first window and lost 0.006 in the second. No detectable value.
+
+Any further attempt is a new directory and a new ledger line. The 2023 to 2025 seasons have been scored once, so a second score on them is a disclosed second look.
