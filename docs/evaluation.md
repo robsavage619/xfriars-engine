@@ -420,3 +420,5 @@ uv run pad lab provenance --max-age-days 3
 ```
 
 Flags: `UNRECORDED`, `INCOMPLETE`, `CHECK_FAILED`, `NO_CHECKS`, and `STALE` only with `--max-age-days`. Exit 1 on `INCOMPLETE` or `CHECK_FAILED`.
+
+First iMac run (2026-12-14): `pad init` took the database to v34. The transaction load (`--days 7`), `snapshot-all` and the rights import each wrote a recorded run, all with passing checks and coverage through 2026-12-14. `pad lab provenance` lists 1,305 sources with no recorded coverage, because ingest names its sources per player or season (for example `baseball-savant/.../{season}/{player_id}`), so one feed appears as many sources. Grouping them by feed is a change for a later pass. The Statcast append was not due and has not yet recorded a run.
