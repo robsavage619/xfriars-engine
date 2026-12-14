@@ -3493,6 +3493,41 @@ def lab_rehearse_forecast(
         raise typer.Exit(1)
 
 
+@lab_app.command("freeze-availability")
+def lab_freeze_availability(
+    on: str | None = typer.Option(None, "--date", help="Game date, default today."),
+) -> None:
+    """Freeze pregame reliever availability from what the lab has observed right now."""
+    from datetime import date as _date
+    from datetime import datetime as _dt
+
+    from padres_analytics.ingest.runs import record_run
+    from padres_analytics.storage.db import connect
+    from padres_analytics.study import availability
+
+    configure_logging()
+    now = _dt.now()
+    day = _date.fromisoformat(on) if on else now.date()
+    with connect() as conn, record_run(conn, "lab/availability-freeze") as run:
+        try:
+            out = availability.freeze(conn, day, now)
+        except availability.HindsightError as exc:
+            typer.echo(f"refused: {exc}", err=True)
+            raise typer.Exit(2) from exc
+        run["rows_written"] = out["rows"]
+        run["counts"] = {"clubs": out["clubs"], "rows": out["rows"]}
+        run["checks"] = {
+            "all_clubs_verified": {
+                "ok": not out["unverified"],
+                "detail": f"unverified clubs: {out['unverified']}" if out["unverified"] else "ok",
+            }
+        }
+        run["coverage_through"] = day
+    typer.echo(json.dumps(out, sort_keys=True))
+    if out["unverified"]:
+        raise typer.Exit(1)
+
+
 @lab_app.command("rights-coverage")
 def lab_rights_coverage(
     as_of: str | None = typer.Option(None, "--as-of", help="YYYY-MM-DD decision date."),

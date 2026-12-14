@@ -15,7 +15,7 @@ from padres_analytics.storage.history_tables import TABLES
 
 logger = logging.getLogger(__name__)
 
-SCHEMA_VERSION = 35
+SCHEMA_VERSION = 36
 
 DDL_STATEMENTS: tuple[str, ...] = (
     """
@@ -796,6 +796,27 @@ DDL_STATEMENTS: tuple[str, ...] = (
         changed_count INTEGER NOT NULL,
         status VARCHAR NOT NULL,
         source VARCHAR NOT NULL
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS availability_freezes (
+        game_date DATE NOT NULL,
+        club_id INTEGER NOT NULL,
+        player_id INTEGER NOT NULL,
+        state VARCHAR NOT NULL,
+        reason VARCHAR NOT NULL,
+        source VARCHAR,
+        source_observed_at TIMESTAMP,
+        cutoff TIMESTAMP NOT NULL,
+        role VARCHAR,
+        pitches_d1 INTEGER,
+        pitches_d2 INTEGER,
+        pitches_d3 INTEGER,
+        appearances_7d INTEGER,
+        pitches_7d INTEGER,
+        days_rest INTEGER,
+        frozen_at TIMESTAMP NOT NULL,
+        PRIMARY KEY (game_date, club_id, player_id, frozen_at)
     )
     """,
     # Referee verdicts — the agentic reasoning gate. One row per lens per review.

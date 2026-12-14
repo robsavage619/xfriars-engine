@@ -25,6 +25,10 @@ From `statcast_all_pitches` for dates before `game_date`: pitches on each of the
 
 By club and role: pitchers, confirmed available, confirmed unavailable, unknown, verified fraction (confirmed over all) and the clubs left unverified. Also the share of dates where each club has a fresh snapshot.
 
+## Known limit
+
+`game_schedule` carries no first-pitch time, and its status can be stale, so the freeze cannot prove its cutoff precedes a given game. The 11:00 job runs before most first pitches but not a morning getaway game. A replay must use only freezes whose cutoff is earlier than that game's first pitch from the live feed, and drop the rest as unfrozen. Storing first-pitch times is a separate change.
+
 ## Out of scope
 
 Club pregame notes ingest, bullpen warm-up observation, and any replay that consumes the freeze. Grading against independent verified statuses needs the first of those.
