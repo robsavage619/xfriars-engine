@@ -3812,6 +3812,110 @@ def lab_decision_check(decision_id: str | None = typer.Option(None, "--id")) -> 
     typer.echo(json.dumps(out, sort_keys=True, indent=2, default=str))
 
 
+@lab_app.command("scorecard-load")
+def lab_scorecard_load(
+    table: str = typer.Argument(..., help="scored, agent_runs or journalism"),
+    path: Path = typer.Argument(..., exists=True),
+) -> None:
+    """Load a CSV into a scorecard table, all rows or none."""
+    from padres_analytics.storage.db import connect
+    from padres_analytics.study import scorecards
+
+    configure_logging()
+    try:
+        with connect() as conn:
+            n = scorecards.load_csv(conn, table, path)
+    except scorecards.ScorecardError as exc:
+        typer.echo(f"refused: {exc}", err=True)
+        raise typer.Exit(2) from exc
+    typer.echo(f"{n} rows loaded into {table}")
+
+
+@lab_app.command("scorecard")
+def lab_scorecard(
+    which: str = typer.Argument(..., help="baseball, agents or journalism"),
+    set_id: str | None = typer.Option(None, "--set"),
+    baseline: str | None = typer.Option(None, "--baseline"),
+) -> None:
+    """Print one of the three scorecards. Baseball needs --set and --baseline."""
+    from padres_analytics.storage.db import connect
+    from padres_analytics.study import scorecards
+
+    configure_logging()
+    try:
+        with connect(read_only=True) as conn:
+            if which == "baseball":
+                if not (set_id and baseline):
+                    raise scorecards.ScorecardError("baseball needs --set and --baseline")
+                out = scorecards.baseball(conn, set_id, baseline)
+            elif which == "agents":
+                out = scorecards.agents(conn)
+            elif which == "journalism":
+                out = scorecards.journalism(conn)
+            else:
+                raise scorecards.ScorecardError("which must be baseball, agents or journalism")
+    except scorecards.ScorecardError as exc:
+        typer.echo(f"refused: {exc}", err=True)
+        raise typer.Exit(2) from exc
+    typer.echo(json.dumps(out, sort_keys=True, indent=2, default=str))
+
+
+@lab_app.command("change-freeze")
+def lab_change_freeze(
+    path: Path = typer.Argument(..., exists=True),
+    reason: str | None = typer.Option(None, "--reason", help="Required to change a frozen field."),
+) -> None:
+    """Freeze a production change from a JSON file of its fields."""
+    from padres_analytics.storage.db import connect
+    from padres_analytics.study import scorecards
+
+    configure_logging()
+    try:
+        with connect() as conn:
+            out = scorecards.freeze_change(conn, json.loads(path.read_text()), reason)
+    except scorecards.ScorecardError as exc:
+        typer.echo(f"refused: {exc}", err=True)
+        raise typer.Exit(2) from exc
+    typer.echo(json.dumps(out, sort_keys=True))
+
+
+@lab_app.command("change-gate")
+def lab_change_gate(
+    change_id: str = typer.Argument(...),
+    gate: str = typer.Argument(..., help="replication, editor_review or input_valid"),
+    ok: bool = typer.Argument(...),
+    evidence: str = typer.Option(..., "--evidence"),
+) -> None:
+    """Record a human or data gate for a frozen change."""
+    from padres_analytics.storage.db import connect
+    from padres_analytics.study import scorecards
+
+    configure_logging()
+    try:
+        with connect() as conn:
+            scorecards.record_gate(conn, change_id, gate, ok, evidence)
+    except scorecards.ScorecardError as exc:
+        typer.echo(f"refused: {exc}", err=True)
+        raise typer.Exit(2) from exc
+    typer.echo("recorded")
+
+
+@lab_app.command("change-evaluate")
+def lab_change_evaluate(change_id: str = typer.Argument(...)) -> None:
+    """Hold, revert or promote_eligible for a frozen change. Never promotes anything."""
+    from padres_analytics.storage.db import connect
+    from padres_analytics.study import scorecards
+
+    configure_logging()
+    try:
+        with connect(read_only=True) as conn:
+            out = scorecards.evaluate(conn, change_id)
+    except scorecards.ScorecardError as exc:
+        typer.echo(f"refused: {exc}", err=True)
+        raise typer.Exit(2) from exc
+    typer.echo(json.dumps(out, sort_keys=True, indent=2, default=str))
+
+
 @lab_app.command("rights-coverage")
 def lab_rights_coverage(
     as_of: str | None = typer.Option(None, "--as-of", help="YYYY-MM-DD decision date."),

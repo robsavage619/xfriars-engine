@@ -15,7 +15,7 @@ from padres_analytics.storage.history_tables import TABLES
 
 logger = logging.getLogger(__name__)
 
-SCHEMA_VERSION = 40
+SCHEMA_VERSION = 41
 
 DDL_STATEMENTS: tuple[str, ...] = (
     """
@@ -844,6 +844,47 @@ DDL_STATEMENTS: tuple[str, ...] = (
         decision_id VARCHAR NOT NULL, kind VARCHAR NOT NULL, ref VARCHAR NOT NULL,
         recorded_at TIMESTAMP NOT NULL,
         PRIMARY KEY (decision_id, kind, ref)
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS lab_scored (
+        set_id VARCHAR NOT NULL, method VARCHAR NOT NULL, subject VARCHAR NOT NULL,
+        as_of DATE NOT NULL, grp VARCHAR, predicted DOUBLE NOT NULL, lo DOUBLE, hi DOUBLE,
+        observed DOUBLE NOT NULL, recorded_at TIMESTAMP NOT NULL,
+        PRIMARY KEY (set_id, method, subject, as_of)
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS lab_agent_runs (
+        run_id VARCHAR PRIMARY KEY, arm VARCHAR NOT NULL, packet_id VARCHAR NOT NULL,
+        accepted BOOLEAN NOT NULL, novel_findings INTEGER NOT NULL,
+        errors_introduced INTEGER NOT NULL, errors_caught INTEGER NOT NULL,
+        decisions_changed INTEGER NOT NULL, elapsed_s DOUBLE NOT NULL, cost_usd DOUBLE NOT NULL,
+        blind BOOLEAN NOT NULL, recorded_at TIMESTAMP NOT NULL
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS lab_journalism (
+        item_id VARCHAR PRIMARY KEY, kind VARCHAR NOT NULL, ref VARCHAR, passed BOOLEAN,
+        recorded_at TIMESTAMP NOT NULL
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS lab_changes (
+        change_id VARCHAR NOT NULL, revision INTEGER NOT NULL, reason VARCHAR,
+        incumbent VARCHAR NOT NULL, candidate VARCHAR NOT NULL, input_snapshot VARCHAR NOT NULL,
+        horizon VARCHAR NOT NULL, min_improvement DOUBLE NOT NULL,
+        max_subgroup_degradation DOUBLE NOT NULL, calibration_limit DOUBLE NOT NULL,
+        nominal_coverage DOUBLE NOT NULL, rollback_rule VARCHAR NOT NULL,
+        set_id VARCHAR NOT NULL, frozen_at TIMESTAMP NOT NULL,
+        PRIMARY KEY (change_id, revision)
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS lab_change_gates (
+        change_id VARCHAR NOT NULL, gate VARCHAR NOT NULL, ok BOOLEAN NOT NULL,
+        evidence VARCHAR NOT NULL, recorded_at TIMESTAMP NOT NULL,
+        PRIMARY KEY (change_id, gate, recorded_at)
     )
     """,
     """
