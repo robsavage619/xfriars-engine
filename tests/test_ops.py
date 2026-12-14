@@ -192,3 +192,13 @@ def test_default_clock_is_naive_utc_like_the_stored_snapshots(db):
     )
     age = ops.metrics(db)["snapshot"]["age_hours"]
     assert 0.4 <= age <= 0.6
+
+
+def test_restore_adds_columns_the_live_table_gained_after_initialize(db, tmp_path):
+    db.execute("ALTER TABLE predictions ADD COLUMN extra_note VARCHAR")
+    db.execute("INSERT INTO predictions (prediction_id, claim, extra_note) VALUES ('p', 'c', 'x')")
+    ops.backup(db, tmp_path / "bk", NOW)
+    out = ops.rehearse_restore(tmp_path / "bk", tmp_path / "s.db")
+    assert out["verdict"] == "pass", out["problems"]
+    back = duckdb.connect(str(tmp_path / "s.db"))
+    assert back.execute("SELECT extra_note FROM predictions").fetchone() == ("x",)

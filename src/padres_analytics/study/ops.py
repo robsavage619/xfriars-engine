@@ -208,6 +208,12 @@ def backup(
         rows, fp = fingerprint(conn, t)
         tables[t] = {"rows": rows, "fingerprint": fp, "sha256": _sha_file(file),
                      "bytes": file.stat().st_size}  # fmt: skip
+        for col, kind in conn.execute(
+            "SELECT column_name, data_type FROM information_schema.columns "
+            "WHERE table_schema = 'main' AND table_name = ? ORDER BY ordinal_position",
+            [t],
+        ).fetchall():
+            sql.append(f'ALTER TABLE "{t}" ADD COLUMN IF NOT EXISTS "{col}" {kind};')
         load = f"INSERT INTO \"{t}\" BY NAME SELECT * FROM read_parquet('{_plain(file)}');"
         sql += [f'DELETE FROM "{t}";', load]
     (out_dir / "restore.sql").write_text("\n".join(sql) + "\n")
