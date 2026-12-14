@@ -7,6 +7,7 @@ Nothing here is installed or loaded by the repo. These are the files and the ste
 | `com.xfriars.studio.plist` | Keeps `pad serve` running, restarts it after a crash or reboot. Listens on 127.0.0.1 only. |
 | `com.xfriars.sync.plist` | Runs `run-job.sh sync` at 03:30 local, after the last West Coast game. |
 | `com.xfriars.daily.plist` | Runs `run-job.sh daily` at 07:00 local. |
+| `com.savage.padres-lab-backup.plist` | Runs `pad lab backup-run` at 13:00 local: back up, rehearse the restore, store the result, keep the newest seven. Install it by hand as shown under Install. |
 | `run-job.sh` | Starts the job through the API, waits for it, and exits non-zero on failure. |
 | `studio-tunnel.sh` | Laptop side. Forwards the Studio port over SSH. |
 | `pull-snapshot.sh` | Laptop side. Copies the database down for development. |
@@ -36,6 +37,15 @@ for label in studio sync daily; do
   launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.xfriars.$label.plist
 done
 ```
+
+The lab backup is installed the same way, with its own label:
+
+```bash
+sed "s|__HOME__|$HOME|g" deploy/com.savage.padres-lab-backup.plist > ~/Library/LaunchAgents/com.savage.padres-lab-backup.plist
+launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.savage.padres-lab-backup.plist
+```
+
+It writes to `~/lab-backups` and `data/lab-backup.log`. `pad lab ops` lists `backup_missing` or `backup_stale` when no restore rehearsal has passed in 48 hours.
 
 To replace a job, `launchctl bootout gui/$(id -u)/com.xfriars.<label>`, then wait until `launchctl print gui/$(id -u)/com.xfriars.<label>` stops finding it. `bootout` returns before the job is gone, and a bootstrap right after it fails and leaves nothing running.
 

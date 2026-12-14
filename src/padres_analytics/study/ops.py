@@ -5,17 +5,25 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import re
+import shutil
 import time
+from contextlib import ExitStack
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+    from contextlib import AbstractContextManager
+
     import duckdb
 
 logger = logging.getLogger(__name__)
 
 SNAPSHOT_STALE = timedelta(hours=36)
+BACKUP_STALE = timedelta(hours=48)
+RUN_NAME = re.compile(r"^\d{8}-\d{6}$")
 DRIFT_WINDOW = 30
 DRIFT_MIN_ROWS = 30
 PADRES = 135
@@ -123,6 +131,13 @@ def metrics(conn: duckdb.DuckDBPyConnection, now: datetime | None = None) -> dic
         halt.append("snapshot_missing")
     elif now - snap[1] > SNAPSHOT_STALE:  # type: ignore[index]
         halt.append("snapshot_stale")
+    good = conn.execute(
+        "SELECT max(recorded_at) FROM lab_restore_rehearsals WHERE verdict = 'pass'"
+    ).fetchone()
+    if not good or good[0] is None:
+        halt.append("backup_missing")
+    elif now - good[0] > BACKUP_STALE:
+        halt.append("backup_stale")
     halt += [f"failed_run/{f['source']}" for f in failed if str(f["source"]).startswith("lab/")]
     if research.get("halt"):
         halt.append(f"research_halt/{research['halt']}")
@@ -289,3 +304,67 @@ def record_rehearsal(
          result["verdict"], json.dumps(result["problems"]), result["manifest_sha256"]],
     )  # fmt: skip
     return rid
+
+
+def prune(root: Path, keep: int) -> list[str]:
+    """Delete all but the newest ``keep`` runs this job made; touch nothing else."""
+    runs = sorted(
+        d.name
+        for d in root.iterdir()
+        if d.is_dir() and RUN_NAME.match(d.name) and (d / "manifest.json").exists()
+    )
+    gone = runs[: max(len(runs) - keep, 0)]
+    for name in gone:
+        shutil.rmtree(root / name)
+    return gone
+
+
+def _open(
+    stack: ExitStack,
+    factory: Callable[[], AbstractContextManager[duckdb.DuckDBPyConnection]],
+    tries: int,
+    wait: float,
+    sleep: Callable[[float], None],
+) -> duckdb.DuckDBPyConnection:
+    """Enter ``factory()`` on the stack, retrying while another process holds the file."""
+    import duckdb
+
+    for attempt in range(1, tries + 1):
+        try:
+            return stack.enter_context(factory())
+        except duckdb.IOException as exc:
+            logger.warning("database locked (try %d of %d): %s", attempt, tries, exc)
+            if attempt == tries:
+                raise OpsError(f"database still locked after {tries} tries") from exc
+            sleep(wait)
+    raise OpsError("no tries given")
+
+
+def scheduled_run(
+    read: Callable[[], AbstractContextManager[duckdb.DuckDBPyConnection]],
+    write: Callable[[], AbstractContextManager[duckdb.DuckDBPyConnection]],
+    root: Path,
+    now: datetime | None = None,
+    keep: int = 7,
+    tries: int = 3,
+    wait: float = 60,
+    sleep: Callable[[float], None] = time.sleep,
+) -> dict[str, Any]:
+    """Back up, rehearse the restore, store the result, then prune after a pass."""
+    now = now or datetime.now(UTC).replace(tzinfo=None)
+    root.mkdir(parents=True, exist_ok=True)
+    run = root / now.strftime("%Y%m%d-%H%M%S")
+    with ExitStack() as stack:
+        info = backup(_open(stack, read, tries, wait, sleep), run, now)
+    scratch = run / "scratch.db"
+    result = rehearse_restore(run, scratch)
+    for f in (scratch, Path(f"{scratch}.wal")):
+        f.unlink(missing_ok=True)
+    final = run
+    if result["verdict"] != "pass":
+        final = run.with_name(f"{run.name}-failed")
+        run.rename(final)
+    with ExitStack() as stack:
+        rid = record_rehearsal(_open(stack, write, tries, wait, sleep), final, result, now)
+    pruned = prune(root, keep) if result["verdict"] == "pass" else []
+    return {**result, "rehearsal_id": rid, "dir": str(final), "pruned": pruned, **info}

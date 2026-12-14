@@ -4073,6 +4073,25 @@ def lab_restore_rehearsal(
     raise typer.Exit(0 if result["verdict"] == "pass" else 1)
 
 
+@lab_app.command("backup-run")
+def lab_backup_run(
+    root: Path = typer.Option(..., "--root", help="Directory that holds the dated backups."),
+    keep: int = typer.Option(7, "--keep", min=1, help="Passing backups to keep."),
+) -> None:
+    """Back up, rehearse the restore, store the result and prune. For the scheduled job."""
+    from padres_analytics.storage.db import connect
+    from padres_analytics.study import ops
+
+    configure_logging()
+    try:
+        out = ops.scheduled_run(lambda: connect(read_only=True), connect, root, keep=keep)
+    except ops.OpsError as exc:
+        typer.echo(f"FAILED: {exc}", err=True)
+        raise typer.Exit(1) from exc
+    typer.echo(json.dumps(out, sort_keys=True, indent=2))
+    raise typer.Exit(0 if out["verdict"] == "pass" else 1)
+
+
 @lab_app.command("rights-coverage")
 def lab_rights_coverage(
     as_of: str | None = typer.Option(None, "--as-of", help="YYYY-MM-DD decision date."),

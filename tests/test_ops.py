@@ -27,6 +27,13 @@ def _snapshot(conn, hours_old: float, sid: str = "s1") -> None:
     )
 
 
+def _rehearsal(conn, hours_old: float, verdict: str = "pass") -> None:
+    conn.execute(
+        "INSERT INTO lab_restore_rehearsals VALUES (?, ?, 'd', 1, 1, 1.0, ?, '[]', 'x')",
+        [f"r{hours_old}{verdict}", NOW - timedelta(hours=hours_old), verdict],
+    )
+
+
 def _run(conn, source: str, rid: str, complete: bool, started: datetime) -> None:
     conn.execute(
         "INSERT INTO ingest_runs (run_id, source, started_at, finished_at, complete) "
@@ -49,6 +56,7 @@ def test_every_table_has_exactly_one_backup_decision(db):
 
 
 def test_metrics_flags_stale_or_missing_snapshot_and_writes_nothing(db):
+    _rehearsal(db, 1)
     assert ops.metrics(db, NOW)["halt"] == ["snapshot_missing"]
     _snapshot(db, 40)
     out = ops.metrics(db, NOW)
@@ -62,6 +70,7 @@ def test_metrics_flags_stale_or_missing_snapshot_and_writes_nothing(db):
 
 def test_failed_lab_run_halts_but_other_sources_only_list(db):
     _snapshot(db, 1)
+    _rehearsal(db, 1)
     _run(db, "lab/rights", "a", True, NOW - timedelta(days=2))
     _run(db, "lab/rights", "b", False, NOW - timedelta(days=1))
     _run(db, "mlb/leaders", "c", False, NOW - timedelta(days=1))
@@ -74,6 +83,7 @@ def test_failed_lab_run_halts_but_other_sources_only_list(db):
 
 def test_oldest_unresolved_decision_ignores_resolved_ones(db):
     _snapshot(db, 1)
+    _rehearsal(db, 1)
     cols = "(decision_id, revision, previous_digest, digest, status, question_id, recorded_at)"
     rows = [
         ("old", 1, "", "d1", "open", NOW - timedelta(days=9)),
@@ -212,3 +222,113 @@ def test_restore_creates_tables_that_only_an_ingest_makes(db, tmp_path):
     assert out["verdict"] == "pass", out["problems"]
     back = duckdb.connect(str(tmp_path / "s.db"))
     assert back.execute("SELECT team_id, wins FROM standings").fetchone() == (135, 90)
+
+
+def test_backup_halts_when_missing_stale_or_only_failed(db):
+    _snapshot(db, 1)
+    assert ops.metrics(db, NOW)["halt"] == ["backup_missing"]
+    _rehearsal(db, 1, "fail")
+    assert ops.metrics(db, NOW)["halt"] == ["backup_missing"]
+    _rehearsal(db, 60)
+    assert ops.metrics(db, NOW)["halt"] == ["backup_stale"]
+    _rehearsal(db, 47)
+    assert ops.metrics(db, NOW)["halt"] == []
+
+
+def _dir(root: Path, name: str, manifest: bool = True) -> None:
+    (root / name).mkdir()
+    if manifest:
+        (root / name / "manifest.json").write_text("{}")
+
+
+def test_prune_keeps_the_newest_and_touches_nothing_it_did_not_make(tmp_path):
+    for n in ("20270101-010101", "20270102-010101", "20270103-010101", "20270104-010101"):
+        _dir(tmp_path, n)
+    _dir(tmp_path, "20270105-010101-failed")
+    _dir(tmp_path, "hand-made")
+    _dir(tmp_path, "20270100-000000", manifest=False)
+    gone = ops.prune(tmp_path, 2)
+    assert gone == ["20270101-010101", "20270102-010101"]
+    left = sorted(p.name for p in tmp_path.iterdir())
+    assert left == [
+        "20270100-000000", "20270103-010101", "20270104-010101",
+        "20270105-010101-failed", "hand-made",
+    ]  # fmt: skip
+
+
+def _factories(path: Path):
+    import contextlib
+
+    @contextlib.contextmanager
+    def read():
+        c = duckdb.connect(str(path), read_only=True)
+        try:
+            yield c
+        finally:
+            c.close()
+
+    @contextlib.contextmanager
+    def write():
+        c = duckdb.connect(str(path))
+        try:
+            yield c
+        finally:
+            c.close()
+
+    return read, write
+
+
+def test_scheduled_run_passes_stores_the_row_and_prunes(db, tmp_path):
+    _seed(db)
+    path = tmp_path / "p.db"
+    db.close()
+    root = tmp_path / "backups"
+    root.mkdir()
+    _dir(root, "20260101-000000")
+    _dir(root, "20260102-000000")
+    read, write = _factories(path)
+    out = ops.scheduled_run(read, write, root, NOW, keep=2)
+    assert out["verdict"] == "pass" and out["pruned"] == ["20260101-000000"]
+    assert sorted(p.name for p in root.iterdir()) == ["20260102-000000", "20270601-120000"]
+    assert not (root / "20270601-120000" / "scratch.db").exists()
+    conn = duckdb.connect(str(path))
+    assert conn.execute("SELECT verdict FROM lab_restore_rehearsals").fetchall() == [("pass",)]
+
+
+def test_scheduled_run_failure_keeps_old_backups_and_marks_the_new_one(db, tmp_path, monkeypatch):
+    _seed(db)
+    path = tmp_path / "p.db"
+    db.close()
+    root = tmp_path / "backups"
+    root.mkdir()
+    _dir(root, "20260101-000000")
+    _dir(root, "20260102-000000")
+    monkeypatch.setattr(
+        ops, "rehearse_restore",
+        lambda d, s: {"tables": 1, "rows": 1, "seconds": 0.1, "verdict": "fail",
+                      "problems": ["x"], "manifest_sha256": "m"},
+    )  # fmt: skip
+    read, write = _factories(path)
+    out = ops.scheduled_run(read, write, root, NOW, keep=1)
+    assert out["verdict"] == "fail" and out["pruned"] == []
+    assert sorted(p.name for p in root.iterdir()) == [
+        "20260101-000000", "20260102-000000", "20270601-120000-failed",
+    ]  # fmt: skip
+
+
+def test_a_locked_database_is_retried_then_fails_visibly(tmp_path):
+    import contextlib
+
+    calls = []
+
+    @contextlib.contextmanager
+    def locked():
+        calls.append(1)
+        raise duckdb.IOException("Could not set lock on file")
+        yield
+
+    sleeps = []
+    with pytest.raises(ops.OpsError, match="still locked after 3 tries"):
+        ops.scheduled_run(locked, locked, tmp_path / "r", NOW, tries=3, wait=60,
+                          sleep=sleeps.append)  # fmt: skip
+    assert len(calls) == 3 and sleeps == [60, 60]
