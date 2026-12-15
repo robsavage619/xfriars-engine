@@ -10,6 +10,7 @@ from padres_analytics.study.stress import (
     clearance_rate,
     feasibility,
     panel,
+    real_hitting,
     suite,
     wilson,
 )
@@ -117,3 +118,9 @@ def test_feasibility_power_rises_with_gain_and_seasons_and_is_labeled_pending():
     by = {(r["seasons"], r["true_gain"]): r["power"] for r in rows}
     assert by[(8, 4.0)] >= by[(3, 4.0)] - 0.2 and by[(8, 4.0)] > by[(8, 1.0)]
     assert all(r["design_status"] == "design_pending" for r in rows)
+
+
+def test_real_hitting_keeps_the_variance_of_the_hitter_average():
+    sc = real_hitting(4)
+    assert sc.noise_sd**2 / sc.hitters == pytest.approx(17.9**2 / 300)
+    assert sc.hitter_sd**2 / sc.hitters == pytest.approx(1.6**2 / 300)

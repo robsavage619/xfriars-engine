@@ -283,13 +283,14 @@ def real_hitting(seasons: int, shock_sd: float = 1.9) -> Scenario:
 
     Measured: row noise SD 17.9, season shock SD 1.9 (0.6 inside 2021 to 2024), hitter effect SD
     about 1.6 (not distinguishable from zero). 300 hitters are stood in for by 40 with hitter
-    noise multiplied by sqrt(300 / 40), which keeps the variance of the hitter average and
-    makes a panel cheap to score. Stand-in arms, not the lab's forecast arms.
+    and row noise divided by sqrt(300 / 40), so the variance of the hitter average (SD squared
+    over hitters) matches 300 hitters and a panel is cheap to score. Stand-in arms, not the
+    lab's forecast arms.
     """
     k = math.sqrt(300 / 40)
     return Scenario(
         seasons=seasons, hitters=40, cutoffs=1, shock_sd=shock_sd,
-        noise_sd=17.9 * k, hitter_sd=1.6 * k,
+        noise_sd=17.9 / k, hitter_sd=1.6 / k,
     )  # fmt: skip
 
 
