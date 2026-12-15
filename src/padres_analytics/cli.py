@@ -4406,12 +4406,18 @@ def study_simulate(
     draws: int = typer.Option(2000, "--draws", min=2, max=100000),
     mode: str = typer.Option("synthetic", "--mode"),
     diagnostics: Path | None = typer.Option(None, "--diagnostics"),
+    sim_version: int = typer.Option(
+        1, "--sim-version", help="1 keeps the legacy streak; 2 counts consecutive calendar dates."
+    ),
 ) -> None:
     """Simulate paired bullpen alternatives into a replay input."""
     import json
 
     from padres_analytics.study import bullpen, series
 
+    if sim_version not in (1, 2):
+        typer.echo("Rejected: --sim-version must be 1 or 2", err=True)
+        raise typer.Exit(2)
     try:
         result, diag = series.replay_input(
             packet_bytes=packet.read_bytes(),
@@ -4423,6 +4429,7 @@ def study_simulate(
             case_id=case,
             mode=mode,
             expires=expires,
+            calendar_aware=sim_version == 2,
         )
         series.write_replay(out, result)
         if diagnostics:

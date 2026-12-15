@@ -385,3 +385,67 @@ def test_negative_rate_is_rejected_and_unknown_hold_defers_in_v2():
             expires=EXPIRES,
             calendar_aware=True,
         )
+
+
+def _cli_args(tmp_path: Path, *extra: str) -> list[str]:
+    files = {
+        "packet.json": bullpen.canonical(packet()).decode(),
+        "model.json": json.dumps(model()),
+        "options.json": json.dumps(options()),
+        "policy.json": json.dumps(POLICY),
+    }
+    for name, text in files.items():
+        (tmp_path / name).write_text(text)
+    return [
+        "study", "simulate",
+        "--packet", str(tmp_path / "packet.json"), "--model", str(tmp_path / "model.json"),
+        "--options", str(tmp_path / "options.json"), "--policy", str(tmp_path / "policy.json"),
+        "--out", str(tmp_path / "r.json"), "--case", "c", "--expires", EXPIRES, "--seed", "s",
+        "--draws", "50", "--diagnostics", str(tmp_path / "d.json"), *extra,
+    ]  # fmt: skip
+
+
+def test_cli_routes_to_the_calendar_aware_simulator_only_when_asked(tmp_path: Path):
+    run = CliRunner()
+    one, two = tmp_path / "one", tmp_path / "two"
+    one.mkdir()
+    two.mkdir()
+    assert run.invoke(app, _cli_args(one)).exit_code == 0
+    v1 = json.loads((one / "r.json").read_text())
+    d1 = json.loads((one / "d.json").read_text())
+    assert v1["model"].startswith(series.PREFIX) and d1["sim_version"] == 1
+    assert run.invoke(app, _cli_args(two, "--sim-version", "2")).exit_code == 0
+    v2 = json.loads((two / "r.json").read_text())
+    d2 = json.loads((two / "d.json").read_text())
+    assert v2["model"].startswith(series.PREFIX_V2) and d2["sim_version"] == 2
+    assert not v1["model"].startswith(series.PREFIX_V2)
+    bad = tmp_path / "bad"
+    bad.mkdir()
+    assert run.invoke(app, _cli_args(bad, "--sim-version", "3")).exit_code == 2
+
+
+def test_diagnostics_say_what_the_run_is_and_what_the_fatigue_arithmetic_does_not_show(
+    tmp_path: Path,
+):
+    run = CliRunner()
+    run.invoke(app, _cli_args(tmp_path, "--sim-version", "2"))
+    d = json.loads((tmp_path / "d.json").read_text())
+    assert "pregame" in d["basis"] and "not realized" in d["basis"]
+    assert "not an estimate of a physiological effect" in d["fatigue_note"]
+
+
+def test_v2_inherits_a_starting_streak_and_a_rest_day_clears_it():
+    mdl = models(_fatigue_model())
+    maps = {"hold": series.load_options(json.dumps(options()), mdl).hold}
+
+    def go(streak, dates):
+        pk = _gap_packet(dates)
+        pk["workload"] = {str(p): {"consecutive_days": streak} for p in PIDS}
+        return fmean(series.run(pk, mdl, maps, "base", 200, "s", calendar_aware=True)["hold"])
+
+    # The packet is dated 2026-06-09 and its streak ends the day before, so a game that
+    # day inherits it and a game the day after already follows a rest day.
+    assert go(2, ["2026-06-09"]) > go(0, ["2026-06-09"])
+    assert go(2, ["2026-06-10"]) == go(0, ["2026-06-10"])
+    assert go(2, ["2026-06-09", "2026-06-10"]) > go(0, ["2026-06-09", "2026-06-10"])
+    assert go(2, ["2026-06-09", "2026-06-13"]) < go(2, ["2026-06-09", "2026-06-10"])

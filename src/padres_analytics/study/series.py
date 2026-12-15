@@ -312,6 +312,15 @@ def replay_input(
         "draws": draws,
         "seed": seed,
         "note": "Only Monte Carlo error is bounded here. Rates are taken as given.",
+        "sim_version": 2 if calendar_aware else 1,
+        "basis": (
+            "pregame forecast: demand is sampled from the model, not realized outs; "
+            "a run conditioned on realized usage is a diagnostic, not a forecast"
+        ),
+        "fatigue_note": (
+            "Version 2 corrects workload arithmetic only. The fatigue multipliers are model "
+            "inputs, not an estimate of a physiological effect"
+        ),
         "options": {},
     }
     for sc in model.scenarios:
