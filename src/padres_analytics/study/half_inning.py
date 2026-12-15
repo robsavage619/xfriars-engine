@@ -10,7 +10,7 @@ through the same `transition` seam.
 from __future__ import annotations
 
 import random
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 
 import numpy as np
 
@@ -115,3 +115,77 @@ def simulate(kernel: Mapping[str, float], draws: int, seed: int) -> list[int]:
             raise KernelError("half-inning did not end")
         out.append(total)
     return out
+
+
+def shrunk_kernel(
+    counts: Mapping[str, int], pooled: Mapping[str, float], kappa: float
+) -> dict[str, float]:
+    """(n_j + kappa q_j) / (N + kappa) on the legal events.
+
+    Raises:
+        KernelError: If `pooled` is not a legal distribution, kappa is negative, or
+            there are no counts and no prior weight, so no probability can be given.
+    """
+    _check(pooled)
+    if kappa < 0 or any(c < 0 for c in counts.values()) or set(counts) - set(EVENTS):
+        raise KernelError("bad counts or kappa")
+    n = sum(counts.values())
+    if n + kappa == 0:
+        raise KernelError("zero-support parent: use a broader pool or block")
+    return {e: (counts.get(e, 0) + kappa * pooled.get(e, 0.0)) / (n + kappa) for e in EVENTS}
+
+
+def choose_kappa(
+    folds: Sequence[Mapping[str, int]], pooled: Mapping[str, float], grid: tuple[float, ...]
+) -> float:
+    """The kappa with the smallest log loss on each fold, trained only on earlier folds."""
+    if len(folds) < 2 or not grid:
+        raise KernelError("need two or more folds and a grid")
+    best: tuple[float, float] | None = None
+    for k in grid:
+        loss = 0.0
+        seen: dict[str, int] = {}
+        for t, fold in enumerate(folds):
+            if t > 0:
+                kern = shrunk_kernel(seen, pooled, k)
+                for e, c in fold.items():
+                    p = kern.get(e, 0.0)
+                    if c and p <= 0:
+                        loss = float("inf")
+                    elif c:
+                        loss -= c * float(np.log(p))
+            for e, c in fold.items():
+                seen[e] = seen.get(e, 0) + c
+        if best is None or loss < best[0]:
+            best = (loss, k)
+    assert best is not None
+    return best[1]
+
+
+def lineup_game(
+    kernels: Sequence[Mapping[str, float]], innings: int, seed: int
+) -> tuple[int, list[int]]:
+    """Runs and plate appearances per slot, carrying the next batter across innings."""
+    if not kernels:
+        raise KernelError("empty lineup")
+    for k in kernels:
+        _check(k)
+    rng = random.Random(seed)
+    slot, runs = 0, 0
+    pa = [0] * len(kernels)
+    for _ in range(innings):
+        s: State | None = (0, 0, 0, 0)
+        for _step in range(10_000):
+            kern = kernels[slot]
+            ev = rng.choices(list(kern), list(kern.values()))[0]
+            assert s is not None
+            nxt, r = transition(s, ev)
+            runs += r
+            pa[slot] += 1
+            slot = (slot + 1) % len(kernels)
+            s = nxt
+            if s is None:
+                break
+        else:
+            raise KernelError("half-inning did not end")
+    return runs, pa
