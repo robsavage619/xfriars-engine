@@ -45,3 +45,9 @@
 #### Scenario: Idempotent
 - **WHEN** the same file is written twice
 - **THEN** the second run adds nothing
+
+### Requirement: A write can state what it expects
+
+#### Scenario: Unexpected C5 count
+- **WHEN** --write runs with --expect-c5 N and C5 would not end with N rows
+- **THEN** nothing is stored

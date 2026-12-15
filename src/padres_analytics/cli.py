@@ -4119,6 +4119,29 @@ def lab_identity_allow(
     typer.echo(json.dumps(report, indent=2, sort_keys=True))
 
 
+@lab_app.command("identity-reject")
+def lab_identity_reject(
+    file: Path = typer.Argument(..., help="JSON list of player_id, claim, evidence."),
+    reviewer: str = typer.Option(..., "--reviewer", help="Name recorded on every row."),
+    write: bool = typer.Option(False, "--write", help="Store the rows; default is a dry run."),
+    expect_c5: int | None = typer.Option(
+        None, "--expect-c5", help="With --write, refuse unless C5 ends with this many rows."
+    ),
+) -> None:
+    """Show, and with --write store, Lahman claims that name someone else's register person."""
+    from padres_analytics.study import identity_reject
+
+    configure_logging()
+    try:
+        rows = identity_reject.load(file)
+        with _release_connection() as conn:
+            out = identity_reject.apply(conn, rows, reviewer, write=write, expect_c5=expect_c5)
+    except identity_reject.RejectError as exc:
+        typer.echo(f"refused: {exc}", err=True)
+        raise typer.Exit(2) from exc
+    typer.echo(json.dumps(out, indent=2, sort_keys=True))
+
+
 @lab_app.command("rights-coverage")
 def lab_rights_coverage(
     as_of: str | None = typer.Option(None, "--as-of", help="YYYY-MM-DD decision date."),

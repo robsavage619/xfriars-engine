@@ -27,6 +27,9 @@ def db() -> duckdb.DuckDBPyConnection:
     c.execute(
         "CREATE TABLE retrosheet_event_games (GAME_ID VARCHAR, season INTEGER, game_class VARCHAR)"
     )
+    c.execute(
+        "CREATE TABLE xw_lahman_rejections (player_id VARCHAR, claim VARCHAR, evidence VARCHAR)"
+    )
     c.execute("CREATE TABLE lahman_people (playerID VARCHAR, bbrefID VARCHAR, retroID VARCHAR)")
     c.execute("CREATE TABLE lahman_batting (playerID VARCHAR, lgID VARCHAR)")
     c.execute("CREATE TABLE lahman_pitching (playerID VARCHAR, lgID VARCHAR)")
@@ -123,3 +126,13 @@ def test_write_needs_a_reviewer_and_writes_nothing_without_one(db):
     with pytest.raises(ia.IdentityError, match="reviewer"):
         ia.write(db, ia.plan(db)["entries"], " ", NOW)
     assert db.execute("SELECT count(*) FROM xw_allowlist").fetchone() == (0,)
+
+
+def test_a_rejected_record_gets_the_rejection_rule_first(db: duckdb.DuckDBPyConnection) -> None:
+    db.execute("INSERT INTO lahman_people VALUES ('rej01', 'aaaaa01', 'aaaaa001')")
+    db.execute("INSERT INTO xw_lahman_rejections VALUES ('rej01', 'both', 'class: two people')")
+    _un(db, "lahman_people", "playerID", "rej01")
+    out = ia.plan(db)
+    (entry,) = [e for e in out["entries"] if e["source_id"] == "rej01"]
+    assert entry["rule"] == "rejected_claim"
+    assert "class: two people" in entry["fact"] and out["unmatched"] == {}

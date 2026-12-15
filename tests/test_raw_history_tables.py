@@ -37,6 +37,10 @@ ALLOWLIST: dict[str, str] = {
         "classifies the IDs the register cannot map from retrosheet_events, lahman_people, "
         "lahman_batting and lahman_pitching; the review needs each source's own rows"
     ),
+    "study/identity_reject.py": (
+        "checks that a rejected claim names an ID Lahman holds, in lahman_people; the person "
+        "keys are conformed but the claim being rejected is the raw record's own field"
+    ),
 }
 
 

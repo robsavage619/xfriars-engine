@@ -16,7 +16,7 @@ A rejection is written only for a `playerID` in `lahman_people`, with a claim th
 
 ## Dry run
 
-Prints, per proposed row, the person key before and after for each claim, then C5 and C3 counts as they would stand after the write, computed by running the two view definitions against the proposed table in a temporary connection. Nothing is written without `--write`. A write that would leave a rejected player's own person key pointing at someone else, or that does not reduce C5 by the rows it claims to resolve, is refused.
+Prints, per proposed row, the person key before and after for each claim, then C5 and C3 counts as they would stand after the write, computed by running the two view definitions against the proposed table in a temporary connection. Nothing is written without `--write`. `--expect-c5 N` makes a write refuse, and roll back, unless C5 ends with exactly N rows.
 
 ## Seed file
 

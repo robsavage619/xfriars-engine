@@ -83,13 +83,28 @@ _EVENT_IDS = (
     "REMOVED_FOR_PH_BAT_ID", "BAT_ON_DECK_ID", "BAT_IN_HOLD_ID",
 )  # fmt: skip
 
-_LAHMAN_IDS = """
+
+def _lahman_ids_sql(present: set[str]) -> str:
+    rejected = "xw_lahman_rejections" in present
+    join = "LEFT JOIN xw_lahman_rejections j ON j.player_id = p.playerID" if rejected else ""
+    k_bbref = (
+        "CASE WHEN j.claim IN ('bbref', 'both') THEN NULL ELSE r1.person_key END"
+        if rejected
+        else "r1.person_key"
+    )
+    k_retro = (
+        "CASE WHEN j.claim IN ('retro', 'both') THEN NULL ELSE r2.person_key END"
+        if rejected
+        else "r2.person_key"
+    )
+    return f"""
 WITH cand AS (
     SELECT p.playerID, p.debut, p."finalGame" AS final_game,
-           r1.person_key AS k_bbref, r2.person_key AS k_retro
+           {k_bbref} AS k_bbref, {k_retro} AS k_retro
     FROM lahman_people p
     LEFT JOIN people_register r1 ON r1.bbref_id = p.bbrefID
     LEFT JOIN people_register r2 ON r2.retro_id = p.retroID
+    {join}
 ), pairs AS (
     SELECT playerID, debut, final_game, k_bbref AS person_key FROM cand WHERE k_bbref IS NOT NULL
     UNION
@@ -104,6 +119,7 @@ SELECT 'lahman_people' AS source, 'playerID' AS id_column, 'lahman' AS key_kind,
 FROM pairs
 """
 
+
 _BWAR_IDS = """
 SELECT 'bwar' AS source, 'bref_id' AS id_column, 'bbref' AS key_kind,
        CAST(bref_id AS VARCHAR) AS source_id, count(*) AS rows,
@@ -114,7 +130,7 @@ FROM hist.bwar_player_seasons WHERE bref_id IS NOT NULL GROUP BY 4
 
 # (needs, sql) per source; a source whose tables are missing is left out of xw_ids_seen
 # and named in the skipped list, so a partial database never looks complete.
-_ID_SOURCES: tuple[tuple[tuple[str, ...], str], ...] = (
+_ID_SOURCES: tuple[tuple[tuple[str, ...], str | Callable[[set[str]], str]], ...] = (
     (("statcast_all_pitches",), _scan("statcast", "statcast_all_pitches", _STATCAST_IDS, "mlbam")),
     (("batting_stance",), _scan("batting_stance", "batting_stance", ("player_id",), "mlbam")),
     (
@@ -122,14 +138,16 @@ _ID_SOURCES: tuple[tuple[tuple[str, ...], str], ...] = (
         _scan("retrosheet_game_logs", "retrosheet_game_logs", _GAMELOG_IDS, "retro"),
     ),
     (("retrosheet_events",), _scan("retrosheet_events", "retrosheet_events", _EVENT_IDS, "retro")),
-    (("lahman_people", "people_register"), _LAHMAN_IDS),
+    (("lahman_people", "people_register"), _lahman_ids_sql),
     (("hist.bwar_player_seasons",), _BWAR_IDS),
 )
 
 
 def _ids_seen_sql(present: set[str]) -> str:
     parts = [
-        f"SELECT * FROM ({sql})" for needs, sql in _ID_SOURCES if all(n in present for n in needs)
+        f"SELECT * FROM ({sql(present) if callable(sql) else sql})"
+        for needs, sql in _ID_SOURCES
+        if all(n in present for n in needs)
     ]
     seen = "\nUNION ALL\n".join(parts)
     return f"""
@@ -153,6 +171,11 @@ WHERE r.mlbam_id IS NOT NULL AND r.mlbam_id <> b.mlb_id
 
 def _ambiguous_sql(present: set[str]) -> str:
     extra = _BWAR_MLB if "hist.bwar_player_seasons" in present else ""
+    skip = (
+        "AND p.playerID NOT IN (SELECT player_id FROM xw_lahman_rejections)"
+        if "xw_lahman_rejections" in present
+        else ""
+    )
     return f"""
     SELECT 'source_id_maps_to_many_people' AS kind, source, source_id,
            count(DISTINCT person_key)::VARCHAR AS detail
@@ -173,6 +196,7 @@ def _ambiguous_sql(present: set[str]) -> str:
     JOIN people_register r1 ON r1.bbref_id = p.bbrefID
     JOIN people_register r2 ON r2.retro_id = p.retroID
     WHERE r1.person_key <> r2.person_key
+    {skip}
     {extra}
     """
 

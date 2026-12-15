@@ -15,7 +15,7 @@ from padres_analytics.storage.history_tables import TABLES
 
 logger = logging.getLogger(__name__)
 
-SCHEMA_VERSION = 43
+SCHEMA_VERSION = 44
 
 DDL_STATEMENTS: tuple[str, ...] = (
     """
@@ -1302,6 +1302,18 @@ CREATE TABLE IF NOT EXISTS xw_allowlist (
 )
 """
 
+# A Lahman record whose bbrefID or retroID names someone else's register person. The claim named
+# here is ignored when person keys are assigned, so two people stop sharing one key.
+XW_LAHMAN_REJECTIONS = """
+CREATE TABLE IF NOT EXISTS xw_lahman_rejections (
+    player_id VARCHAR PRIMARY KEY,
+    claim VARCHAR NOT NULL CHECK (claim IN ('bbref', 'retro', 'both')),
+    evidence VARCHAR NOT NULL CHECK (length(trim(evidence)) > 0),
+    reviewer VARCHAR NOT NULL CHECK (length(trim(reviewer)) > 0),
+    reviewed_at TIMESTAMP DEFAULT now()
+)
+"""
+
 # Team-seasons where Retrosheet's game logs and Lahman's totals disagree by 1-2 games. Lahman's
 # W-L leaves forfeits out (the 1901-07-23 forfeit at CLE explains 1901 CLE and WS1); the other 23
 # have no forfeit behind them and stay "unexplained". Code-owned: rewritten whole on every init.
@@ -1387,7 +1399,13 @@ CUTOVER_TABLES: tuple[str, ...] = (
 DDL_STATEMENTS = (
     DDL_STATEMENTS
     + tuple(t.ddl() for t in TABLES)
-    + (XW_ALLOWLIST, HISTORY_KNOWN_DISAGREEMENTS, NEGRO_LEAGUE_CLUB_XW, STATCAST_TRACKED_PLAYERS)
+    + (
+        XW_ALLOWLIST,
+        XW_LAHMAN_REJECTIONS,
+        HISTORY_KNOWN_DISAGREEMENTS,
+        NEGRO_LEAGUE_CLUB_XW,
+        STATCAST_TRACKED_PLAYERS,
+    )
     + HISTORY_KNOWN_DISAGREEMENTS_SEED
     + HISTORY_VIEWS
 )

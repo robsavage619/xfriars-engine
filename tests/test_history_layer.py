@@ -256,3 +256,77 @@ def test_bwar_checks_do_not_run_without_the_attached_history_database(
     conn: duckdb.DuckDBPyConnection,
 ) -> None:
     assert failing(conn, "C4").status == "not_run"
+
+
+def reject(conn: duckdb.DuckDBPyConnection, pid: str, claim: str) -> None:
+    conn.execute(
+        "INSERT INTO xw_lahman_rejections (player_id, claim, evidence, reviewer) "
+        "VALUES (?, ?, 'class: two different people', 'Rob')",
+        [pid, claim],
+    )
+
+
+def lahman_keys(conn: duckdb.DuckDBPyConnection) -> dict[str, str | None]:
+    create_views(conn, temporary=True)
+    return dict(
+        conn.execute(
+            "SELECT source_id, person_key FROM xw_person WHERE source = 'lahman_people'"
+        ).fetchall()
+    )
+
+
+def test_a_rejected_claim_is_dropped_and_the_other_claim_keeps_the_key(
+    conn: duckdb.DuckDBPyConnection,
+) -> None:
+    people(conn, ("p1", None, "aaaaa001", "aaaaa01"), ("p2", None, "bbbbb002", "bbbbb02"))
+    lahman(conn, "mixed01", "aaaaa01", "bbbbb002")
+    reject(conn, "mixed01", "retro")
+    assert lahman_keys(conn) == {"mixed01": "p1"}
+
+
+def test_rejecting_both_claims_leaves_the_record_unmapped(conn: duckdb.DuckDBPyConnection) -> None:
+    people(conn, ("p1", None, "aaaaa001", "aaaaa01"))
+    lahman(conn, "wrong01", "aaaaa01", "aaaaa001")
+    reject(conn, "wrong01", "both")
+    assert lahman_keys(conn) == {"wrong01": None}
+    unmapped = conn.execute("SELECT source_id FROM xw_unmapped").fetchall()
+    assert unmapped == [("wrong01",)]
+
+
+def test_rejecting_one_of_two_records_on_a_person_separates_the_people(
+    conn: duckdb.DuckDBPyConnection,
+) -> None:
+    people(conn, ("p1", None, "aaaaa001", "aaaaa01"))
+    lahman(conn, "aaaaa01", "aaaaa01", None)
+    lahman(conn, "other01", None, "aaaaa001")
+    before = failing(conn, "C5")
+    assert (before.status, before.sample[0][0]) == ("fail", "person_has_many_ids_in_source")
+    reject(conn, "other01", "retro")
+    assert lahman_keys(conn) == {"aaaaa01": "p1", "other01": None}
+    assert failing(conn, "C5").status == "pass"
+
+
+def test_a_rejection_resolves_its_disagreement_and_others_remain(
+    conn: duckdb.DuckDBPyConnection,
+) -> None:
+    people(conn, ("p1", None, "aaaaa001", "aaaaa01"), ("p2", None, "bbbbb002", "bbbbb02"))
+    lahman(conn, "mixed01", "aaaaa01", "bbbbb002")
+    lahman(conn, "mixed02", "aaaaa01", "bbbbb002")
+    reject(conn, "mixed01", "retro")
+    result = failing(conn, "C5")
+    assert [r[:3] for r in result.sample if r[0] == "lahman_bbref_retro_disagree"] == [
+        ("lahman_bbref_retro_disagree", "lahman_people", "mixed02")
+    ]
+
+
+def test_a_rejection_needs_evidence_and_a_known_claim(conn: duckdb.DuckDBPyConnection) -> None:
+    with pytest.raises(duckdb.ConstraintException):
+        conn.execute(
+            "INSERT INTO xw_lahman_rejections (player_id, claim, evidence, reviewer) "
+            "VALUES ('x01', 'retro', '  ', 'Rob')"
+        )
+    with pytest.raises(duckdb.ConstraintException):
+        conn.execute(
+            "INSERT INTO xw_lahman_rejections (player_id, claim, evidence, reviewer) "
+            "VALUES ('x01', 'mlbam', 'e', 'Rob')"
+        )

@@ -99,6 +99,7 @@ def _lahman(conn: duckdb.DuckDBPyConnection) -> list[dict[str, str]]:
         conn,
         f"""
         SELECT p.playerID, coalesce(trim(p.bbrefID), ''), coalesce(trim(p.retroID), ''),
+               j.claim, j.evidence,
                (SELECT string_agg(DISTINCT CAST(lg AS VARCHAR), ' ' ORDER BY CAST(lg AS VARCHAR))
                 FROM (SELECT lgID AS lg FROM lahman_batting b WHERE b.playerID = p.playerID
                       UNION ALL SELECT lgID FROM lahman_pitching q WHERE q.playerID = p.playerID)),
@@ -107,13 +108,20 @@ def _lahman(conn: duckdb.DuckDBPyConnection) -> list[dict[str, str]]:
                        UNION ALL SELECT 1 FROM lahman_pitching q WHERE q.playerID = p.playerID
                          AND q.lgID IN {_lit(MAJOR_LEAGUES)})
         FROM lahman_people p
+        LEFT JOIN xw_lahman_rejections j ON j.player_id = p.playerID
         WHERE p.playerID IN (SELECT source_id FROM xw_unmapped WHERE source = 'lahman_people')
         ORDER BY 1
         """,
     )
     out = []
-    for pid, bb, rt, lgs, major in rows:
-        if not bb and not rt and not major:
+    for pid, bb, rt, claim, evidence, lgs, major in rows:
+        if claim:
+            rule = "rejected_claim"
+            fact = (
+                f"Lahman's {claim} claim was rejected as naming someone else's register person "
+                f"({evidence}); league IDs on record: {lgs or 'none'}"
+            )
+        elif not bb and not rt and not major:
             rule = "no_id_no_major_record"
             fact = (
                 "has no bbrefID or retroID and no batting or pitching row in "
