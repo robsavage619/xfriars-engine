@@ -4,29 +4,58 @@ import numpy as np
 import pytest
 
 from padres_analytics.study import paired_score as ps
-from padres_analytics.study.stress import clearance_rate, panel
+from padres_analytics.study.stress import (
+    SCENARIOS,
+    Scenario,
+    clearance_rate,
+    panel,
+    suite,
+    wilson,
+)
 
 
 def test_panel_truth_is_what_the_scorer_measures():
     rng = np.random.default_rng(1)
-    rows = panel(2.0, 4, 30, 5, 0.0, 0.0, rng)
+    rows = panel(2.0, Scenario(hitters=30, cutoffs=5, shock_sd=0.0, noise_sd=0.0), rng)
     assert ps.score(rows)["pa_weighted"] == pytest.approx(2.0, abs=1e-9)
     assert len({r.season for r in rows}) == 4
 
 
-def test_report_is_always_design_pending_and_unsigned():
-    out = clearance_rate(0.0, 1.0, panels=5, draws=50)
-    assert out["design_status"] == "design_pending" and out["signed_by"] is None
+def test_every_scenario_builds_and_changes_the_panel():
+    rng = np.random.default_rng(2)
+    sizes = {n: len(panel(1.0, sc, rng)) for n, sc in SCENARIOS.items()}
+    assert sizes["two_seasons"] < sizes["base"] < sizes["six_seasons"]
+    assert sizes["unbalanced"] < sizes["base"]
+
+
+def test_heavy_tail_noise_keeps_its_standard_deviation():
+    rng = np.random.default_rng(3)
+    from padres_analytics.study.stress import _draw
+
+    x = _draw(rng, 4.0, 5.0, 200_000)
+    assert np.std(x) == pytest.approx(4.0, rel=0.05)
+
+
+def test_floor_binds_when_noise_is_large():
+    rng = np.random.default_rng(4)
+    rows = panel(0.0, SCENARIOS["binding_floor"], rng)
+    assert min((r.a - r.x) * 1000 for r in rows) == pytest.approx(-20.0, abs=1e-6)
+
+
+def test_wilson_and_reports_are_design_pending_and_reproducible():
+    lo, hi = wilson(5, 100)
+    assert lo < 0.05 < hi
+    a = clearance_rate(1.0, 1.0, 10, draws=50)
+    assert a == clearance_rate(1.0, 1.0, 10, draws=50)
+    assert a["design_status"] == "design_pending" and a["signed_by"] is None
+    assert a["withheld"] == 0 and len(a["wilson95"]) == 2
 
 
 def test_clearance_is_rare_below_the_boundary_and_common_well_above_it():
-    low = clearance_rate(0.0, 1.0, panels=30, draws=100)
-    high = clearance_rate(5.0, 1.0, panels=30, draws=100)
-    assert low["rate"] <= 0.2
-    assert high["rate"] >= 0.8
+    assert clearance_rate(0.0, 1.0, 40, draws=100)["rate"] <= 0.1
+    assert clearance_rate(6.0, 1.0, 40, draws=100)["rate"] >= 0.8
 
 
-def test_same_seed_reproduces():
-    a = clearance_rate(1.0, 1.0, panels=10, draws=50)
-    b = clearance_rate(1.0, 1.0, panels=10, draws=50)
-    assert a == b
+def test_suite_runs_every_scenario():
+    out = suite(panels=3, draws=30)
+    assert set(out) == set(SCENARIOS)

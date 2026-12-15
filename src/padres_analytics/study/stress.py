@@ -1,12 +1,15 @@
 """Stress generator for the paired scorer: shared season shocks around a known true gain.
 
 A draft for review. It estimates how often the scorer's interval clears a boundary
-when the true gain is below it (false clearance) or above it (power). No statistician
-has signed it, so the report always says `design_pending` and `signed_by` is None.
+when the true gain is below it (false clearance) or above it (power), across the
+scenarios a reviewer asked for. No statistician has signed it, so every report says
+`design_pending` and `signed_by` is None.
 """
 
 from __future__ import annotations
 
+import math
+from dataclasses import dataclass, replace
 from typing import Any
 
 import numpy as np
@@ -15,65 +18,133 @@ from padres_analytics.study import paired_score as ps
 
 BASE_ERROR = 0.05
 OUTCOME = 0.30
+SEED = 20261214
 
 
-def panel(
-    true_gain: float,
-    seasons: int,
-    hitters: int,
-    cutoffs: int,
-    shock_sd: float,
-    noise_sd: float,
-    rng: np.random.Generator,
-) -> list[ps.Row]:
-    """One panel whose row gains are `true_gain` plus a season shock plus noise (wOBA points).
+@dataclass(frozen=True)
+class Scenario:
+    """One generator setting. Gains are in wOBA points."""
+
+    seasons: int = 4
+    hitters: int = 10
+    cutoffs: int = 3
+    shock_sd: float = 1.0
+    noise_sd: float = 4.0
+    hitter_sd: float = 0.0
+    hitter_season_sd: float = 0.0
+    cutoff_corr: float = 0.0
+    df: float | None = None
+    pa_shock_corr: float = 0.0
+    dropout: float = 0.0
+    floor: float = -BASE_ERROR * 1000
+
+
+def _draw(rng: np.random.Generator, sd: float, df: float | None, size: int | None = None) -> Any:
+    """Normal, or Student t scaled to the same standard deviation (df > 2)."""
+    if df is None:
+        return rng.normal(0.0, sd, size)
+    return rng.standard_t(df, size) * sd * math.sqrt((df - 2.0) / df)
+
+
+def panel(true_gain: float, sc: Scenario, rng: np.random.Generator) -> list[ps.Row]:
+    """One panel whose row gains follow the scenario.
 
     Each row is built so |actual - y| - |expected - y| equals the drawn gain / 1000
-    exactly, so the generator's truth is the scorer's target.
+    exactly (above the floor), so the generator's truth is the scorer's target.
     """
-    shocks = rng.normal(0.0, shock_sd, seasons)
+    shocks = _draw(rng, sc.shock_sd, sc.df, sc.seasons)
+    hit = _draw(rng, sc.hitter_sd, sc.df, sc.hitters) if sc.hitter_sd else np.zeros(sc.hitters)
     rows: list[ps.Row] = []
-    for s in range(seasons):
-        for h in range(hitters):
-            for c in range(cutoffs):
-                gain = true_gain + shocks[s] + rng.normal(0.0, noise_sd)
-                gain = float(np.clip(gain, -BASE_ERROR * 1000, 1000))
-                exp_dev = BASE_ERROR
+    for s in range(sc.seasons):
+        for h in range(sc.hitters):
+            if sc.dropout and rng.random() < sc.dropout:
+                continue
+            hs = float(_draw(rng, sc.hitter_season_sd, sc.df)) if sc.hitter_season_sd else 0.0
+            shared = float(_draw(rng, sc.noise_sd, sc.df))
+            for c in range(sc.cutoffs):
+                own = float(_draw(rng, sc.noise_sd, sc.df))
+                noise = math.sqrt(sc.cutoff_corr) * shared + math.sqrt(1 - sc.cutoff_corr) * own
+                gain = true_gain + shocks[s] + hit[h] + hs + noise
+                gain = float(np.clip(gain, sc.floor, 1000))
+                weight = float(rng.integers(20, 120)) * max(0.2, 1 + sc.pa_shock_corr * shocks[s])
                 act_dev = BASE_ERROR + gain / 1000
                 rows.append(
                     ps.Row(
                         h, f"{2020 + s}-{c}", 2020 + s,
-                        OUTCOME + act_dev, OUTCOME + exp_dev, OUTCOME,
-                        float(rng.integers(20, 120)), 100.0,
+                        OUTCOME + act_dev, OUTCOME + BASE_ERROR, OUTCOME, weight, 100.0,
                     )
                 )  # fmt: skip
     return rows
+
+
+def wilson(k: int, n: int, z: float = 1.96) -> tuple[float, float]:
+    """Wilson score interval for a binomial rate."""
+    p = k / n
+    d = 1 + z * z / n
+    c = (p + z * z / (2 * n)) / d
+    h = z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / d
+    return c - h, c + h
 
 
 def clearance_rate(
     true_gain: float,
     boundary: float,
     panels: int,
-    seasons: int = 4,
-    hitters: int = 10,
-    cutoffs: int = 3,
-    shock_sd: float = 1.0,
-    noise_sd: float = 4.0,
+    sc: Scenario | None = None,
     draws: int = 200,
-    seed: int = 20261214,
+    seed: int = SEED,
 ) -> dict[str, Any]:
-    """Share of panels whose season-bootstrap lower bound exceeds `boundary`."""
+    """Share of panels whose season-bootstrap lower bound exceeds `boundary`.
+
+    Each panel gets its own bootstrap seed. A panel whose interval is withheld is
+    counted separately and is not counted as cleared.
+    """
+    sc = sc or Scenario()
     rng = np.random.Generator(np.random.PCG64(seed))
     cleared = withheld = 0
-    for _ in range(panels):
-        rows = panel(true_gain, seasons, hitters, cutoffs, shock_sd, noise_sd, rng)
-        iv = ps.crossed_bootstrap(rows, by="season", draws=draws)["interval"]
+    for k in range(panels):
+        rows = panel(true_gain, sc, rng)
+        if len({r.season for r in rows}) < 2:
+            withheld += 1
+            continue
+        iv = ps.crossed_bootstrap(rows, by="season", draws=draws, seed=seed + 1 + k)["interval"]
         if iv is None:
             withheld += 1
         elif iv[0] > boundary:
             cleared += 1
+    lo, hi = wilson(cleared, panels)
     return {
-        "true_gain": true_gain, "boundary": boundary, "panels": panels,
+        "true_gain": true_gain, "boundary": boundary, "panels": panels, "draws": draws,
         "cleared": cleared, "withheld": withheld, "rate": cleared / panels,
-        "design_status": "design_pending", "signed_by": None,
+        "wilson95": [lo, hi], "design_status": "design_pending", "signed_by": None,
     }  # fmt: skip
+
+
+SCENARIOS: dict[str, Scenario] = {
+    "base": Scenario(),
+    "hitter_effects": Scenario(hitter_sd=3.0, hitter_season_sd=2.0),
+    "shock_dominant": Scenario(shock_sd=2.0, noise_sd=1.0),
+    "heavy_tails": Scenario(df=3.0),
+    "two_seasons": Scenario(seasons=2),
+    "three_seasons": Scenario(seasons=3),
+    "six_seasons": Scenario(seasons=6),
+    "unbalanced": Scenario(dropout=0.3),
+    "pa_tied_to_shock": Scenario(pa_shock_corr=0.8),
+    "correlated_cutoffs": Scenario(cutoff_corr=0.7),
+    "binding_floor": Scenario(noise_sd=30.0, floor=-20.0),
+}
+
+
+def suite(
+    boundary: float = 1.0, panels: int = 200, draws: int = 200, seed: int = SEED
+) -> dict[str, dict[str, Any]]:
+    """Boundary-row clearance for every scenario."""
+    return {
+        name: clearance_rate(boundary, boundary, panels, sc, draws, seed)
+        for name, sc in SCENARIOS.items()
+    }
+
+
+def with_gain(sc: Scenario, **kw: Any) -> Scenario:
+    """A copy of a scenario with some fields changed."""
+    return replace(sc, **kw)

@@ -80,7 +80,9 @@ def score(rows: list[Row]) -> dict[str, Any]:
     return out
 
 
-def crossed_bootstrap(rows: list[Row], by: str = "cutoff", draws: int = DRAWS) -> dict[str, Any]:
+def crossed_bootstrap(
+    rows: list[Row], by: str = "cutoff", draws: int = DRAWS, seed: int = SEED
+) -> dict[str, Any]:
     """Owen crossed bootstrap over hitters and cutoffs (or seasons).
 
     Distinct hitter labels are resampled H times, distinct `by` labels T times,
@@ -96,7 +98,7 @@ def crossed_bootstrap(rows: list[Row], by: str = "cutoff", draws: int = DRAWS) -
     tl = sorted({getattr(r, by) for r in rows})
     hi = np.array([hl.index(r.hitter) for r in rows])
     ti = np.array([tl.index(getattr(r, by)) for r in rows])
-    rng = np.random.Generator(np.random.PCG64(SEED))
+    rng = np.random.Generator(np.random.PCG64(seed))
     est = np.empty(draws)
     zero = 0
     for k in range(draws):
