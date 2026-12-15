@@ -276,3 +276,46 @@ def power_report(
         "z": z, "floor": floor, "rows": rows, "ok": all(v["passes"] for v in rows.values()),
         "design_status": "design_pending", "signed_by": None,
     }  # fmt: skip
+
+
+def real_hitting(seasons: int, shock_sd: float = 1.9) -> Scenario:
+    """Variance components measured on the laptop xwOBA-versus-wOBA panel, scaled to 40 hitters.
+
+    Measured: row noise SD 17.9, season shock SD 1.9 (0.6 inside 2021 to 2024), hitter effect SD
+    about 1.6 (not distinguishable from zero). 300 hitters are stood in for by 40 with hitter
+    noise multiplied by sqrt(300 / 40), which keeps the variance of the hitter average and
+    makes a panel cheap to score. Stand-in arms, not the lab's forecast arms.
+    """
+    k = math.sqrt(300 / 40)
+    return Scenario(
+        seasons=seasons, hitters=40, cutoffs=1, shock_sd=shock_sd,
+        noise_sd=17.9 * k, hitter_sd=1.6 * k,
+    )  # fmt: skip
+
+
+def feasibility(
+    seasons: tuple[int, ...] = (3, 4, 6, 8),
+    gains: tuple[float, ...] = (1.0, 2.0, 3.0),
+    boundary: float = 1.0,
+    shock_sds: tuple[float, ...] = (1.9, 0.6),
+    panels: int = 400,
+    seed: int = SEED,
+) -> list[dict[str, Any]]:
+    """Share of panels that clear `boundary` at each seasons, true gain and season shock SD.
+
+    Uses the centered two-way jackknife-t interval. Reports what the design can detect under
+    measured variance components; it sets no threshold and passes or fails nothing.
+    """
+    out = []
+    for sd in shock_sds:
+        for n in seasons:
+            for g in gains:
+                r = clearance_rate(
+                    g, boundary, panels, real_hitting(n, sd), seed=seed,
+                    method="jackknife_t2", centered=True,
+                )  # fmt: skip
+                out.append(
+                    {"seasons": n, "true_gain": g, "shock_sd": sd, "power": r["rate"],
+                     "wilson95": r["wilson95"], "design_status": "design_pending"}
+                )  # fmt: skip
+    return out

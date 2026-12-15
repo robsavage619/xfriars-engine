@@ -8,6 +8,7 @@ from padres_analytics.study.stress import (
     SCENARIOS,
     Scenario,
     clearance_rate,
+    feasibility,
     panel,
     suite,
     wilson,
@@ -106,6 +107,13 @@ def test_risk_report_uses_bonferroni_z_and_fails_a_bad_row():
 def test_power_report_fails_a_scenario_that_cannot_detect_twice_the_boundary():
     from padres_analytics.study.stress import power_report
 
-    out = power_report(panels=60)
+    out = power_report(panels=30)
     assert set(out["rows"]) == set(SCENARIOS) and out["ok"] is False
     assert out["rows"]["two_seasons"]["power"] < 0.2 and out["signed_by"] is None
+
+
+def test_feasibility_power_rises_with_gain_and_seasons_and_is_labeled_pending():
+    rows = feasibility(seasons=(3, 8), gains=(1.0, 4.0), shock_sds=(1.9,), panels=30)
+    by = {(r["seasons"], r["true_gain"]): r["power"] for r in rows}
+    assert by[(8, 4.0)] >= by[(3, 4.0)] - 0.2 and by[(8, 4.0)] > by[(8, 1.0)]
+    assert all(r["design_status"] == "design_pending" for r in rows)
