@@ -43,7 +43,7 @@ C5's rule is "empty", so it cannot pass while any of these exist, and there is n
 
 Method. For each of the 25 C5 rows I compared every Lahman record with Retrosheet's biographical record for the retro ID the pair shares: given name, birth year and, where the file has them, debut date. Retrosheet's information was obtained free of charge from and is copyrighted by Retrosheet (www.retrosheet.org); this section keeps only IDs, classes and counts. The 21 two-ID people and the 4 bbref/retro disagreements were checked separately.
 
-The register does not merge anyone. The merge happens in our Lahman join (`storage/history.py`), which gives a Lahman record the person key of whatever bbrefID or retroID that record names. When two Lahman records name the same ID, both take one key. So the fault is in the ID fields of the Lahman record that names an ID belonging to someone else, and the fix is local to our join.
+For the 21 two-ID people the merge happens in our Lahman join (`storage/history.py`), which gives a Lahman record the person key of whatever bbrefID or retroID that record names. When two Lahman records name the same ID, both take one key, so the fault is in the ID fields of the record that names an ID belonging to someone else. The 4 disagreement rows are different: see below.
 
 | Class | People | What it means |
 |---|---|---|
@@ -53,11 +53,15 @@ The register does not merge anyone. The merge happens in our Lahman join (`stora
 | One person recorded twice, probable | 2 | Same first name and birth year, surname spelled two ways or a nickname: `frazege99`/`frazge99`, `smithch11`/`smithch12` |
 | Unresolved | 4 | No retro ID or no usable name or year: `smith14`/`smith04`, `clay01`/`clay02`, `johnsbo03`/`johnsbo05`, `brownba02`/`brownb01` |
 
-The 4 bbref/retro disagreements. In 3 (`hughesa01`, `smithge05`, `williwo03`) the Lahman record agrees with the biographical record on given name and birth year, so the register person on the other side of the conflict is the one that does not fit. In 1 (`smither02`) the Lahman birth year matches its bbref person and not the person its retro ID names, so that record's retro ID belongs to someone else.
+The 4 bbref/retro disagreements differ one by one:
 
-What this means. 14 of the 21 two-ID people are two different people, 3 are one person recorded twice, and 4 cannot be settled with these sources. The failure that matters for joins is the 14: both records take one person key, so a cross-source join would add the second person's rows to the first. An allowlist would accept that. It is not safe, because it hides the wrong merge instead of removing it.
+- `hughesa01` and `smithge05`: the Lahman record agrees with the biographical record on given name and birth year, so Lahman's retro ID is right. The register puts `hughs101` on a Charlie Hughes (the file gives that player a separate ID) and `smitg105` on a different Eugene Smith. These are register errors; rejecting Lahman's claim would hide them, and Retrosheet events for those two IDs would still map to the wrong person. They stay in C5 until the register side is fixed.
+- `williwo03`: its bbref claim is the bad one (it resolves to a person with no first name or birth year), and its retro ID matches the biographical record. Reject the bbref claim only, so the retro key applies.
+- `smither02`: the Lahman birth year matches its bbref person, and its retro ID names someone born nine years earlier. Reject the retro claim only.
 
-Proposed, not built: a small table of Lahman player IDs whose bbref or retro claim is rejected, one row per ID with the evidence above, applied in the Lahman join so the record takes no key. It would clear the 14 and the 4 disagreements by rule, leave the 3 duplicates and 4 unresolved for review, and keep C5 empty rather than allowlisted. About half a day with tests. Waiting for a planned cross-source study, as the referee advised, is the alternative; nothing needs it today.
+What this means. 14 of the 21 two-ID people are two different people, 3 are one person recorded twice, and 4 cannot be settled with these sources. The 14 are the failure that matters for joins: both records take one person key, so a cross-source join would add the second person's rows to the first. An allowlist would accept that and hide the wrong merge.
+
+Proposed, not built: a small table of Lahman player IDs and the claim to reject (bbref, retro or both), one row per ID with the evidence above. It must reach two places in `storage/history.py`: the Lahman ID union that assigns keys, and the separate join that finds bbref/retro disagreements. It covers the 14 people, `williwo03` and `smither02`. Two costs follow. Each rejected record loses its key and lands in `xw_unmapped`, so C3 fails for it until it gets an allowlist entry, and several of these records carry real batting or pitching rows (`mcclubo02`, `millebu02`, `rossdi01`). And `hughesa01` and `smithge05` keep C5 failing until the register is corrected, so C5 does not become empty. About half a day with tests. Waiting for a planned cross-source study, as the earlier referee advised, is the alternative; nothing needs it today.
 
 ## What is safe to allowlist and what is not
 
@@ -86,4 +90,4 @@ Proposed, not applied: leave the allowlist as written. Review `paepj101`/`paepj8
 ## Decisions for Rob
 
 1. C2, C3 and C4 entries: done above.
-2. C5: still open, and an allowlist is the wrong tool. 14 of the 21 two-ID people are two different people merged by our Lahman join, so a list would hide wrong merges. The proposal above rejects the bad ID claims instead. Build it when a cross-source study is planned, or sooner if you want C5 to pass.
+2. C5: still open, and an allowlist is the wrong tool for the 14 two-ID people who are two different people merged by our Lahman join. The proposal above rejects those ID claims instead, which then needs C3 entries for the rejected records. Two disagreement rows are register errors and keep C5 failing until the register is fixed. Build it when a cross-source study is planned.
