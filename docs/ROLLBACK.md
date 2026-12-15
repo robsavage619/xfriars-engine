@@ -49,7 +49,7 @@ Proved: a backup restores into a freshly initialized database with every one of 
 
 Also proved on 2026-12-14: the scheduled job ran under launchd (`kickstart`), exit code 0, and the run by hand and the launchd run each passed in about 45 seconds.
 
-Not proved: a restore over the live database (steps 2 to 4 above were not run on it) and off-machine copies: every backup sits on the same disk as the database. Restoring into a fresh database exposed two differences from the live schema, so the same difference may exist in the other direction: the live `predictions` table has a `detector` column that `initialize` does not create, and `standings` and `team_rosters` exist only because an ingest created them.
+Rehearsed on a copy of the live database (2026-12-15): steps 2 to 4 restored all 59 backed-up tables with matching fingerprints, and the newest backup is mirrored to the MacBook. Not proved: a restore into the real live file with the jobs stopped, and an off-machine copy anywhere beyond that one laptop. Restoring into a fresh database exposed two differences from the live schema: the live `predictions` table has a `detector` column that `initialize` does not create, and `standings` and `team_rosters` exist only because an ingest created them. The restore now creates missing tables and adds missing columns.
 
 ## Reloading the raw history tables
 
