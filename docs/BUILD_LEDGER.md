@@ -192,3 +192,14 @@ Limits: one season; the pool shrinks as N grows; swing and zone definitions are 
 ### The xwOBA gap persists (2026-12-15)
 
 State: Tested against real baseball data (laptop database); not independently verified. Year-to-year correlation of the xwOBA minus wOBA gap is .27 (95% interval .23 to .31, 2,792 pairs, 100+ PA both seasons, 2015 to 2025 excluding 2019 to 2020 and 2026). A pure-luck gap would correlate near zero, so a repeatable part exists: some hitters carry a gap year after year (speed, spray direction and defense on their balls are candidates, none tested). Reading a positive gap as bad luck alone overstates it. The `xwoba_gap` card records this; `pad knowledge audit` now finds no registry metric without a card. Limit: persistence says the gap repeats, not why, and the expected model may be missing a real input.
+
+### A real paired panel: how many seasons the scorer needs (2026-12-15)
+
+State: Tested against real baseball data (laptop database); stand-in comparison, not the lab's forecast arms; not independently verified. Arm A is same-season wOBA used as the forecast of next-season wOBA, arm B is same-season xwOBA, target is next-season wOBA, weight is next-season PA, one row per hitter-season (2,430 rows, origin seasons 2015 to 2018 and 2021 to 2024, both seasons 100+ batted ball events). The panel went through `paired_score` unchanged.
+
+Findings:
+- Full panel: PA-weighted gain 1.39 wOBA points (arm B closer to the outcome). Two-way jackknife-t 95% interval over 8 season clusters: -0.15 to 2.93. It does not clear zero, let alone a 1-point boundary, even though the held-out squared-error check (above) found xwOBA helps.
+- Season means of the row gain range from -1.27 (2016) to 3.41 (2021), SD 1.86 points. The stress generator's default shock SD is 1.0, so real season-to-season swing is nearly twice that assumption. Seasons 2015 to 2018 average about 0; 2021 to 2024 average about 2.8, which is the same split a 2019 xwOBA change (sprint speed) would produce, not tested.
+- Windows of seasons: lower bound above 1.0 in 6 of 56 three-season windows, 5 of 70 four-season windows and 1 of 56 five-season windows. A 1-point boundary is not cleared by a real, known-helpful signal at 3 to 5 seasons of 400 hitters each.
+
+Reading: this supports the stress suite's result that power is the binding problem, and says the generator's season shock was too small. It does not say what threshold to use; that stays an open maintainer decision. Limits: gain is in absolute error of wOBA, one cutoff per row, laptop-only data; the stand-in arms are not the forecast arms the lab would score; heterogeneity across seasons means the two-way interval's single-gain target is not well defined here.
