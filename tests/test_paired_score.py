@@ -118,3 +118,52 @@ def test_effect_curve_names_no_winner_and_never_defaults_to_zero():
     assert [by[t]["interval_above"] for t in (0.0, 0.5, 1.0, 2.0)] == [True, True, False, False]
     assert [by[t]["estimate_above"] for t in (0.0, 0.5, 1.0, 2.0)] == [True, True, True, False]
     assert effect_curve(None, None)["curve"][0]["estimate_above"] is None
+
+
+def test_t_table_matches_scipy_and_rounds_up_between_rows():
+    from padres_analytics.study.paired_score import t_quantile_975
+
+    stats = pytest.importorskip("scipy.stats")
+    for df in (1, 2, 3, 5, 10, 12, 20, 30):
+        assert t_quantile_975(df) == pytest.approx(stats.t.ppf(0.975, df), abs=1e-3)
+    for df in (13, 14, 17, 25, 31, 100):
+        assert t_quantile_975(df) >= stats.t.ppf(0.975, df)
+    assert t_quantile_975(100) == t_quantile_975(30)
+    with pytest.raises(ValueError):
+        t_quantile_975(0)
+
+
+def _seasons(gains: list[float], per: int = 6):
+    return [
+        Row(h, "c", 2020 + s, 0.30 + 0.05 + g / 1000, 0.35, 0.30, 50.0, 100.0)
+        for s, g in enumerate(gains)
+        for h in range(per)
+    ]
+
+
+def test_jackknife_t_interval_uses_cluster_df_and_withholds_one_cluster():
+    from padres_analytics.study.paired_score import jackknife_t_interval
+
+    out = jackknife_t_interval(_seasons([1.0, 3.0]))
+    assert out["df"] == 1 and out["t"] == 12.706 and out["g"] == pytest.approx(2.0)
+    assert out["se"] == pytest.approx(1.0)
+    assert out["interval"][0] == pytest.approx(2.0 - 12.706)
+    assert jackknife_t_interval(_seasons([1.0]))["interval"] is None
+    flat = jackknife_t_interval(_seasons([2.0, 2.0, 2.0]))
+    assert flat["se"] == pytest.approx(0.0) and flat["df"] == 2
+
+
+def test_two_way_uses_the_smaller_cluster_count_and_never_a_negative_variance():
+    from padres_analytics.study.paired_score import jackknife_t_interval
+
+    rows = _seasons([1.0, 3.0, 2.0, 4.0], per=3)
+    out = jackknife_t_interval(rows, two_way=True)
+    assert out["df"] == 2 and out["se"] >= 0.0 and out["interval"] is not None
+
+
+def test_two_way_jackknife_holds_the_boundary_rate_near_nominal():
+    from padres_analytics.study.stress import Scenario, clearance_rate
+
+    sc = Scenario(hitter_sd=3.0, hitter_season_sd=2.0)
+    out = clearance_rate(1.0, 1.0, 300, sc, method="jackknife_t2", centered=True)
+    assert out["wilson95"][0] <= 0.05 and out["rate"] <= 0.06

@@ -77,6 +77,25 @@ def panel(true_gain: float, sc: Scenario, rng: np.random.Generator) -> list[ps.R
     return rows
 
 
+def centered_gain(sc: Scenario, target: float, panels: int = 400, seed: int = SEED + 7) -> float:
+    """The generator gain whose scorer-level expectation is `target`.
+
+    PA weights tied to shocks and a binding floor both move the weighted mean away
+    from the drawn gain, so a "boundary" panel would otherwise sit above or below
+    the boundary. Two rounds of Monte Carlo correction.
+    """
+    gain = target
+    for r in range(2):
+        rng = np.random.Generator(np.random.PCG64(seed + r))
+        vals = []
+        for _ in range(panels):
+            g = ps.score(panel(gain, sc, rng))["pa_weighted"]
+            if g is not None:
+                vals.append(g)
+        gain -= float(np.mean(vals)) - target
+    return gain
+
+
 def wilson(k: int, n: int, z: float = 1.96) -> tuple[float, float]:
     """Wilson score interval for a binomial rate."""
     p = k / n
@@ -93,13 +112,20 @@ def clearance_rate(
     sc: Scenario | None = None,
     draws: int = 200,
     seed: int = SEED,
+    method: str = "bootstrap",
+    centered: bool = False,
 ) -> dict[str, Any]:
-    """Share of panels whose season-bootstrap lower bound exceeds `boundary`.
+    """Share of panels whose season-level lower bound exceeds `boundary`.
+
+    `method` is `bootstrap` (crossed bootstrap by season), `jackknife_t` or `jackknife_t2`
+    (two-way). `centered` shifts the drawn gain so the scorer's expected gain is the boundary.
 
     Each panel gets its own bootstrap seed. A panel whose interval is withheld is
     counted separately and is not counted as cleared.
     """
     sc = sc or Scenario()
+    if centered:
+        true_gain = centered_gain(sc, true_gain)
     rng = np.random.Generator(np.random.PCG64(seed))
     cleared = withheld = 0
     for k in range(panels):
@@ -107,7 +133,11 @@ def clearance_rate(
         if len({r.season for r in rows}) < 2:
             withheld += 1
             continue
-        iv = ps.crossed_bootstrap(rows, by="season", draws=draws, seed=seed + 1 + k)["interval"]
+        if method in ("jackknife_t", "jackknife_t2"):
+            iv = ps.jackknife_t_interval(rows, "season", method == "jackknife_t2")["interval"]
+        else:
+            boot = ps.crossed_bootstrap(rows, by="season", draws=draws, seed=seed + 1 + k)
+            iv = boot["interval"]
         if iv is None:
             withheld += 1
         elif iv[0] > boundary:
@@ -136,11 +166,16 @@ SCENARIOS: dict[str, Scenario] = {
 
 
 def suite(
-    boundary: float = 1.0, panels: int = 200, draws: int = 200, seed: int = SEED
+    boundary: float = 1.0,
+    panels: int = 200,
+    draws: int = 200,
+    seed: int = SEED,
+    method: str = "bootstrap",
+    centered: bool = False,
 ) -> dict[str, dict[str, Any]]:
     """Boundary-row clearance for every scenario."""
     return {
-        name: clearance_rate(boundary, boundary, panels, sc, draws, seed)
+        name: clearance_rate(boundary, boundary, panels, sc, draws, seed, method, centered)
         for name, sc in SCENARIOS.items()
     }
 

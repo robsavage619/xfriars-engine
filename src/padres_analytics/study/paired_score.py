@@ -245,3 +245,71 @@ def effect_curve(g: float | None, interval: tuple[float, float] | None) -> dict[
         for t in THRESHOLD_POINTS
     ]
     return {"approved_threshold": None, "curve": rows, "winner": None}
+
+
+T975 = {1: 12.706, 2: 4.303, 3: 3.182, 4: 2.776, 5: 2.571, 6: 2.447, 7: 2.365, 8: 2.306,
+        9: 2.262, 10: 2.228, 11: 2.201, 12: 2.179, 15: 2.131, 20: 2.086, 30: 2.042}  # fmt: skip
+
+
+def t_quantile_975(df: int) -> float:
+    """Two-sided 95% Student t critical value; between table rows, the larger (safer) one.
+
+    The value falls as df rises, so an untabulated df takes the nearest tabulated df
+    below it, and anything above 30 takes the df-30 value.
+    """
+    if df < 1:
+        raise ValueError("df must be at least 1")
+    return T975[max(k for k in T975 if k <= df)]
+
+
+def _jack_var(rows: list[Row], key: Any) -> tuple[float, int, float] | None:
+    """Delete-one-cluster jackknife variance of G, cluster count and G, or None."""
+    labels = sorted({key(r) for r in rows})
+    n = len(labels)
+    full = _wmean(_gain(rows), np.array([r.p for r in rows]))
+    if n < 2 or full is None:
+        return None
+    loo = []
+    for lab in labels:
+        part = [r for r in rows if key(r) != lab]
+        v = _wmean(_gain(part), np.array([r.p for r in part])) if part else None
+        if v is None:
+            return None
+        loo.append(v)
+    arr = np.array(loo)
+    return float((n - 1) / n * np.sum((arr - arr.mean()) ** 2)), n, full
+
+
+def jackknife_t_interval(
+    rows: list[Row], by: str = "season", two_way: bool = False
+) -> dict[str, Any]:
+    """Cluster-jackknife standard error with a t interval on (clusters - 1) degrees of freedom.
+
+    Few-cluster practice (MacKinnon, Nielsen and Webb; Pustejovsky and Tipton): a
+    delete-one-cluster variance with a t reference, not the normal, because cluster
+    variance estimates are biased down and heavy-tailed when clusters are few.
+    With `two_way`, hitters and `by` clusters combine as V_by + V_hitter - V_cell
+    (Cameron, Gelbach and Miller); a nonpositive combination falls back to the larger
+    one-way variance, and degrees of freedom use the smaller cluster count.
+    A diagnostic, not a guarantee: check it against the stress suite.
+    """
+    if by not in ("cutoff", "season"):
+        raise ValueError("by must be cutoff or season")
+    main = _jack_var(rows, lambda r: getattr(r, by))
+    if main is None:
+        return {"interval": None, "reason": "fewer than two usable clusters"}
+    var, n, full = main
+    if two_way:
+        hit = _jack_var(rows, lambda r: r.hitter)
+        cell = _jack_var(rows, lambda r: (r.hitter, getattr(r, by)))
+        if hit is None or cell is None:
+            return {"interval": None, "reason": "fewer than two usable hitter clusters"}
+        combined = var + hit[0] - cell[0]
+        var = combined if combined > 0 else max(var, hit[0])
+        n = min(n, hit[1])
+    se = float(np.sqrt(var))
+    t = t_quantile_975(n - 1)
+    return {
+        "g": full, "se": se, "df": n - 1, "clusters": n,
+        "interval": [full - t * se, full + t * se], "t": t,
+    }  # fmt: skip
