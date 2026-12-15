@@ -1,0 +1,73 @@
+from __future__ import annotations
+
+import random
+
+import pytest
+
+from padres_analytics.study.paired_score import (
+    Row,
+    crossed_bootstrap,
+    effective_weight,
+    score,
+)
+
+TOL = 1e-10
+
+
+def row(h, a, x, y, p, d, season=2020, cutoff="c1"):
+    return Row(hitter=h, cutoff=cutoff, season=season, a=a, x=x, y=y, p=p, d=d)
+
+
+def golden():
+    return [row(1, 0.31, 0.30, 0.30, 10, 9), row(2, 0.30, 0.302, 0.30, 90, 90)]
+
+
+def test_golden_case():
+    s = score(golden())
+    assert s["equal_row"] == pytest.approx(4.0, abs=TOL)
+    assert s["pa_weighted"] == pytest.approx(-0.8, abs=TOL)
+    assert s["denominator_weighted"] == pytest.approx(-90 / 99, abs=TOL)
+
+
+def test_covariance_identity_invariances_and_sign_reversal():
+    rng = random.Random(1)
+    rows = [
+        row(i % 7, rng.random() * 0.1 + 0.28, rng.random() * 0.1 + 0.28,
+            rng.random() * 0.2 + 0.25, rng.randint(1, 140), rng.randint(1, 140), 2016 + i % 3,
+            f"c{i % 4}")
+        for i in range(60)
+    ]  # fmt: skip
+    s = score(rows)
+    assert s["pa_weighted"] - s["equal_row"] == pytest.approx(s["covariance_gap"], abs=1e-9)
+    shuffled = rows[::-1]
+    assert score(shuffled)["pa_weighted"] == pytest.approx(s["pa_weighted"], abs=TOL)
+    scaled = [Row(**{**r.__dict__, "p": r.p * 7.5}) for r in rows]
+    assert score(scaled)["pa_weighted"] == pytest.approx(s["pa_weighted"], abs=TOL)
+    swapped = [Row(**{**r.__dict__, "a": r.x, "x": r.a}) for r in rows]
+    assert score(swapped)["pa_weighted"] == pytest.approx(-s["pa_weighted"], abs=TOL)
+
+
+def test_zero_denominators_give_no_score_and_zero_pa_rows_move_only_opportunity():
+    z = [row(1, 0.31, 0.30, 0.30, 0, 0), row(2, 0.30, 0.302, 0.30, 0, 0)]
+    s = score(z)
+    assert s["pa_weighted"] is None and s["denominator_weighted"] is None
+    base = score(golden())
+    more = score([*golden(), row(3, 0.35, 0.30, 0.30, 0, 0)])
+    assert more["pa_weighted"] == pytest.approx(base["pa_weighted"], abs=TOL)
+    with pytest.raises(ValueError):
+        score([])
+    with pytest.raises(ValueError):
+        score([row(1, 0.3, 0.3, 0.3, -1, 1)])
+
+
+def test_crossed_bootstrap_reproduces_and_the_shared_shock_has_no_spread():
+    rows = [
+        row(h, 0.31, 0.30, 0.30, 50, 50, s, f"{s}-{c}")
+        for h in range(4) for s in (2016, 2017) for c in (1, 2)
+    ]  # fmt: skip
+    one = crossed_bootstrap(rows, "season", draws=300)
+    assert one == crossed_bootstrap(rows, "season", draws=300)
+    assert one["interval"] == pytest.approx([10.0, 10.0])
+    zero = [row(1, 0.31, 0.3, 0.3, 0, 0, 2016, "a"), row(2, 0.31, 0.3, 0.3, 5, 5, 2017, "b")]
+    assert crossed_bootstrap(zero, "season", draws=200)["interval"] is None
+    assert effective_weight(golden()) == pytest.approx(100**2 / (100 + 8100), abs=TOL)

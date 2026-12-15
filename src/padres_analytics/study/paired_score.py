@@ -1,0 +1,118 @@
+"""Opportunity-weighted paired scorer for two forecasts of the same player-windows.
+
+G = sum(p*g) / sum(p), g = 1000 * (|a-y| - |x-y|). Positive favors the candidate x.
+Diagnostics only: no verdict, threshold or approval lives here.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Any
+
+import numpy as np
+
+SEED = 20261214
+DRAWS = 10_000
+
+
+@dataclass(frozen=True)
+class Row:
+    """One hitter-window. `p` is true future PA, `d` the wOBA denominator."""
+
+    hitter: int
+    cutoff: str
+    season: int
+    a: float
+    x: float
+    y: float
+    p: float
+    d: float
+
+
+def _gain(rows: list[Row]) -> np.ndarray:
+    return np.array([1000.0 * (abs(r.a - r.y) - abs(r.x - r.y)) for r in rows])
+
+
+def _wmean(g: np.ndarray, w: np.ndarray) -> float | None:
+    total = float(w.sum())
+    return None if total <= 0 else float((g * w).sum() / total)
+
+
+def score(rows: list[Row]) -> dict[str, Any]:
+    """Primary and companion estimates from unrounded predictions.
+
+    Returns:
+        Estimates (None when a weight total is zero), weighted MSE and RMSE for
+        each arm, and the covariance identity terms.
+
+    Raises:
+        ValueError: On an empty input or a negative weight.
+    """
+    if not rows:
+        raise ValueError("no rows to score")
+    if any(r.p < 0 or r.d < 0 for r in rows):
+        raise ValueError("weights must be nonnegative")
+    g = _gain(rows)
+    p = np.array([r.p for r in rows])
+    d = np.array([r.d for r in rows])
+    hitters = np.array([r.hitter for r in rows])
+    seasons = np.array([r.season for r in rows])
+    per_hitter = [float(g[hitters == h].mean()) for h in np.unique(hitters)]
+    per_season = [float(g[seasons == s].mean()) for s in np.unique(seasons)]
+    out: dict[str, Any] = {
+        "n": len(rows),
+        "pa_weighted": _wmean(g, p),
+        "equal_row": float(g.mean()),
+        "equal_hitter": float(np.mean(per_hitter)),
+        "denominator_weighted": _wmean(g, d),
+        "equal_season": float(np.mean(per_season)),
+    }
+    if p.sum() > 0:
+        out["covariance_gap"] = float(np.mean(p * g) - np.mean(p) * np.mean(g)) / float(np.mean(p))
+        for arm in ("a", "x"):
+            f = np.array([getattr(r, arm) for r in rows])
+            y = np.array([r.y for r in rows])
+            mse = float((p * (f - y) ** 2).sum() / p.sum())
+            out[f"wmse_{arm}"] = mse
+            out[f"wrmse_{arm}"] = mse**0.5
+    return out
+
+
+def crossed_bootstrap(rows: list[Row], by: str = "cutoff", draws: int = DRAWS) -> dict[str, Any]:
+    """Owen crossed bootstrap over hitters and cutoffs (or seasons).
+
+    Distinct hitter labels are resampled H times, distinct `by` labels T times,
+    and each row's PA weight is multiplied by both multiplicities. Linear 2.5%
+    and 97.5% quantiles of the recomputed ratio. A zero-total draw withholds
+    the interval. A diagnostic: nominal coverage is not guaranteed.
+    """
+    if by not in ("cutoff", "season"):
+        raise ValueError("by must be cutoff or season")
+    g = _gain(rows)
+    p = np.array([r.p for r in rows])
+    hl = sorted({r.hitter for r in rows})
+    tl = sorted({getattr(r, by) for r in rows})
+    hi = np.array([hl.index(r.hitter) for r in rows])
+    ti = np.array([tl.index(getattr(r, by)) for r in rows])
+    rng = np.random.Generator(np.random.PCG64(SEED))
+    est = np.empty(draws)
+    zero = 0
+    for k in range(draws):
+        hm = np.bincount(rng.integers(0, len(hl), len(hl)), minlength=len(hl))
+        tm = np.bincount(rng.integers(0, len(tl), len(tl)), minlength=len(tl))
+        w = p * hm[hi] * tm[ti]
+        if w.sum() <= 0:
+            zero += 1
+            est[k] = np.nan
+        else:
+            est[k] = float((g * w).sum() / w.sum())
+    if zero:
+        return {"interval": None, "zero_total_draws": zero, "draws": draws}
+    lo, hi_q = np.quantile(est, [0.025, 0.975])
+    return {"interval": [float(lo), float(hi_q)], "zero_total_draws": 0, "draws": draws}
+
+
+def effective_weight(rows: list[Row]) -> float:
+    """Concentration (sum p)^2 / sum p^2 of the PA weights."""
+    p = np.array([r.p for r in rows])
+    return float(p.sum() ** 2 / (p**2).sum()) if (p**2).sum() > 0 else 0.0

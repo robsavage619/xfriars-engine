@@ -2,7 +2,7 @@
 
 Resume point for any session. Plan: `xFriars-RESEARCH-AND-SIMULATION-BUILD.md` (Codex visualizations, 2026-12-13). Baseline `b1cf5c2`. Worktree branch `claude/research-sim-build-bfa07a`. Laptop only: no iMac, no `deploy/`, no scratch database. Not edited by this build: `docs/ROLLBACK.md`, `docs/IDENTITY_REVIEW.md`, `docs/evaluation.md`, `deploy/reload-rehearsal.sh`.
 
-Next eligible: Wave C, 03 then 04 (04 needs a human reviewer) and S2 (independent of the database).
+Next eligible: 04 (needs a human reviewer and the full PA release), then Wave D: 05, 07 (after 06 data checks), 08 dry runs, S3, S4.
 
 ## Baseline (2026-12-14)
 
@@ -24,6 +24,14 @@ Full suite: 1545 passed, 22 failed, 9 skipped. All 22 failures launch Playwright
 | 02 protocol records | Core done | New `study/protocol.py`: typed `Protocol`, `InputRelease`, `EligibilityRow`, `Prediction`, `Outcome`; canonical SHA-256 (sorted keys, UTF-8, no NaN); `store` writes into `lab_events` under new kinds (no migration), same digest is a no-op, changed content is a conflict; `utc` refuses naive timestamps; `label` returns prospective only if registered < issued <= first target game and every input has a first-known time by issue; `pair` is a full outer join (missing, extra, duplicate, partial or unordered bounds, unfrozen outcome, duplicate outcome all refused). | `tests/test_protocol.py` (4). Guard files `test_release.py`, `test_scorecards.py` still pass (38 total with S1 tests). | Not built: unique-eligibility-row check per subject and cutoff, decision-to-replay linkage with cycle rejection and staleness, release type with required checks, revision-bound approvals, 72-hour reconciliation rule. Replay-from-empty-database is covered only for `store`. Needs the maintainer's 00 decision for the decision-linkage part. |
 | S1 simulation manifest | Done | New `study/sim_manifest.py`: `Manifest` (schedule, event vocabulary, outcome units, input digests, model, seed, draws, rule vintage, assumptions, unknowns) and `validate`/`manifest_digest`. Blocks duplicate `game_pk`, duplicate events, a schedule not known at issue, a schedule older than 2 days (proposed value, not evidence), expiry before issue, a club playing itself. | `tests/test_sim_manifest.py` (2): digest moves on seed, draws, input digest, unknowns and schedule version; stable on rebuild. | Not wired into `registry.py` or `decisions.py` yet. The 2-day schedule age is a placeholder pending editor approval. A "read-only reconstruction" from the real schedule table is untested (no data). |
 
+## Wave C
+
+| ID | Status | What changed | Tests and validation | Blockers and pending checks |
+|---|---|---|---|---|
+| 03 paired scorer | Core done | New `study/paired_score.py`: `score` gives PA-weighted G (primary), equal-row, equal-hitter, denominator-weighted, equal-season, weighted MSE/RMSE per arm and the covariance-gap term; `crossed_bootstrap` is Owen's crossed scheme (PCG64 seed 20261214, 10,000 draws, hitters x cutoffs or seasons), withholds the interval on any zero-total draw; `effective_weight`. | `tests/test_paired_score.py` (4): golden case +4 / -0.8 / -90/99; covariance identity G - mean(g) = cov(p,g)/mean(p) to 1e-10; row-order and weight-rescale invariance; arm swap flips sign; all-zero denominators give None; an extra zero-PA player leaves G unchanged; shared-shock bootstrap has zero spread; reproducible. | Not built: leave-one-season-out, signed effects by season, future-PA-band diagnostics, pre-cutoff band report, interval score, group vetoes, held-out opportunity benchmark, the exact 1-in-16 shared-shock enumeration, and the 1,000/10,000-panel stress suite (the plan says return `design_pending` until a statistician signs the generator). Not wired into `scorecards.py`; that waits on 00. |
+| 04 manual cycle | Not started | Nothing. | None. | Needs a human reviewer, the live identity of question 811dde64488d4688 and the full PA release. |
+| S2 exact schedule benchmark | Done for the math | New `study/schedule_dist.py`: exact win distribution by recursion, moments, tail, persistent-shift mixture, series win probability in actual home order. | `tests/test_schedule_dist.py` (5): .24/.52/.24; mass 1, mean sum p, variance sum p(1-p); binomial agreement at 78 games; best-of-three 3p^2-2p^3; mixture keeps the mean and adds 78*77*.05^2 = 15.015 variance; fresh-seed (20261216) simulation within 4 Monte Carlo SE. | The section 13.1 table (82.138 expected wins, 4.632% for 90+) needs the local schedule and the 2026 standings. Pending: reproduce it against a verified schedule on the laptop database if present, else after the rehearsal. |
+
 ## Not started
 
-03, 04, 05, 07, 08, 09, S2 to S8, section 3 relationship registry. Waves B to F depend on 00 approval and on database access.
+05, 05, 07, 08, 09, S3 to S8, section 3 relationship registry. Waves B to F depend on 00 approval and on database access.
