@@ -174,6 +174,7 @@ def agents(conn: duckdb.DuckDBPyConnection, min_runs: int = 10) -> dict[str, Any
     """Per-arm totals, cost per accepted investigation, and the retire flag."""
     out: dict[str, Any] = {"arms": {}}
     prev: float | None = None
+    ref_packets: set[str] | None = None
     for arm in ARMS:
         r = conn.execute(
             "SELECT COUNT(*), SUM(accepted::INT), SUM(cost_usd), SUM(elapsed_s), "
@@ -190,14 +191,23 @@ def agents(conn: duckdb.DuckDBPyConnection, min_runs: int = 10) -> dict[str, Any
             "unblind_excluded": unblind, "decisions_changed": changed,
             "cost_per_accepted": cost / acc if acc else None, "net_value_per_run": per_run,
         }  # fmt: skip
-        if runs < min_runs:
+        packets = {
+            r[0] for r in conn.execute(
+                "SELECT DISTINCT packet_id FROM lab_agent_runs WHERE arm = ? AND blind", [arm]
+            ).fetchall()
+        }  # fmt: skip
+        if blind_n < min_runs:
             card["flag"] = "insufficient"
+        elif ref_packets is not None and packets != ref_packets:
+            card["flag"] = "packets_differ"
         elif prev is not None and per_run is not None and per_run <= prev:
             card["flag"] = "no_gain"
         else:
             card["flag"] = "ok"
-        if per_run is not None and runs >= min_runs:
+        if per_run is not None and blind_n >= min_runs:
             prev = per_run
+            if ref_packets is None:
+                ref_packets = packets
         out["arms"][arm] = card
     return out
 
@@ -304,9 +314,9 @@ def evaluate(
     gates = {
         g: ok
         for g, ok in conn.execute(
-            "SELECT gate, arg_max(ok, recorded_at) FROM lab_change_gates WHERE change_id = ? "
-            "GROUP BY gate",
-            [cid],
+            "SELECT gate, arg_max(ok, recorded_at) FROM lab_change_gates "
+            "WHERE change_id = ? AND recorded_at >= ? GROUP BY gate",
+            [cid, ch["frozen_at"]],
         ).fetchall()
     }
     out: dict[str, Any] = {
@@ -322,6 +332,11 @@ def evaluate(
         failed.append(f"prospective_sample {len(pro)} < {MIN_PROSPECTIVE}")
     elif p["ci95"][0] < ch["min_improvement"]:
         failed.append(f"improvement_ci_low {p['ci95'][0]:.4g} < {ch['min_improvement']}")
+    mismatch = [k for k in keys if inc[k]["obs"] != cand[k]["obs"]]
+    if mismatch:
+        failed.append(f"observed_mismatch {len(mismatch)} of {len(keys)} keys")
+    if pro and any(inc[k]["grp"] is None for k in pro):
+        failed.append("subgroup_missing: prospective rows without a group label")
     bad = {}
     for g in {inc[k]["grp"] for k in pro if inc[k]["grp"] is not None}:
         ks = [k for k in pro if inc[k]["grp"] == g]
@@ -332,9 +347,13 @@ def evaluate(
         failed.append(f"subgroup_degradation {bad}")
     cov = _coverage({k: cand[k] for k in pro})
     out["coverage"] = cov
-    if cov is not None and abs(cov - ch["nominal_coverage"]) > ch["calibration_limit"]:
+    if ch["nominal_coverage"] == 0:
+        out["calibration"] = "not_declared"
+    elif cov is None:
+        failed.append("calibration_missing: no prediction intervals on prospective rows")
+    elif abs(cov - ch["nominal_coverage"]) > ch["calibration_limit"]:
         failed.append(f"calibration coverage {cov:.3f} vs nominal {ch['nominal_coverage']}")
-    for g in ("replication", "editor_review"):
+    for g in GATES:
         if gates.get(g) is not True:
             failed.append(f"gate_{g}")
     return {**out, "verdict": "hold" if failed else "promote_eligible", "failed": failed}

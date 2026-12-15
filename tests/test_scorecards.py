@@ -186,3 +186,80 @@ def test_paired_interval_matches_the_rehearsal_bootstrap(db):
     theirs = fr.summarize(rows)["vs_actual"]["ci95_points"]
     ours = sc.baseball(db, "s", "actual")["methods"]["expected"]["vs_baseline"]["ci95"]
     assert [round(v * 1000, 3) for v in ours] == theirs
+
+
+def _unrecorded(db, gates):
+    cid = sc.freeze_change(db, CHANGE, now=FREEZE)["change_id"]
+    for g in gates:
+        sc.record_gate(db, cid, g, True, "ok", NOW)
+    return cid
+
+
+def test_promotion_needs_an_input_validity_approval(db):
+    fill(db)
+    out = sc.evaluate(db, _unrecorded(db, ("replication", "editor_review")))
+    assert out["verdict"] == "hold" and "gate_input_valid" in out["failed"]
+
+
+def test_promotion_needs_calibration_intervals_and_subgroup_labels(db):
+    for i in range(40):
+        day = date(2027, 2, 1) + timedelta(days=i)
+        put(db, "inc", f"p{i}", day, 12, 10)
+        put(db, "cand", f"p{i}", day, 11, 10)
+    out = sc.evaluate(db, frozen(db))
+    assert out["verdict"] == "hold"
+    assert any("calibration_missing" in f for f in out["failed"])
+    assert any("subgroup_missing" in f for f in out["failed"])
+
+
+def test_a_changed_threshold_does_not_inherit_earlier_approvals(db):
+    fill(db)
+    cid = frozen(db)
+    assert sc.evaluate(db, cid)["verdict"] == "promote_eligible"
+    later = datetime(2027, 7, 1)
+    sc.freeze_change(db, {**CHANGE, "min_improvement": 0.1}, "looser after seeing results", later)
+    out = sc.evaluate(db, cid)
+    assert out["verdict"] == "hold" and "gate_replication" in out["failed"]
+    for g in ("replication", "editor_review", "input_valid"):
+        sc.record_gate(db, cid, g, True, "reapproved", later)
+    assert sc.evaluate(db, cid)["verdict"] == "promote_eligible"
+
+
+def test_competing_methods_must_share_the_observed_outcome(db):
+    fill(db)
+    db.execute(
+        "UPDATE lab_scored SET observed = observed + 1 WHERE method = 'cand' AND subject = 'p3'"
+    )
+    out = sc.evaluate(db, frozen(db))
+    assert out["verdict"] == "hold" and any("observed_mismatch" in f for f in out["failed"])
+
+
+def test_agents_without_blind_runs_or_with_different_packets_are_insufficient(db):
+    for i in range(10):
+        run(db, i, "engine", net=1, blind=False)
+    assert sc.agents(db)["arms"]["engine"]["flag"] == "insufficient"
+    for i in range(100, 110):
+        run(db, i, "engine", net=1)
+    for i in range(10):
+        run(db, i, "engine_researcher", net=1)
+        db.execute("UPDATE lab_agent_runs SET packet_id = 'other' WHERE run_id = ?",
+                   [f"engine_researcher{i}"])  # fmt: skip
+    for i in range(10):
+        run(db, i, "full_team", net=3)
+    cards = sc.agents(db)["arms"]
+    assert cards["engine_researcher"]["flag"] == "packets_differ"
+
+
+def test_a_point_forecast_change_can_declare_no_intervals(db):
+    for i in range(40):
+        day = date(2027, 2, 1) + timedelta(days=i)
+        grp = "a" if i % 2 else "b"
+        put(db, "inc", f"p{i}", day, 12, 10, grp)
+        put(db, "cand", f"p{i}", day, 11, 10, grp)
+    sc.freeze_change(db, {**CHANGE, "nominal_coverage": 0.0}, now=FREEZE)
+    cid = sc.freeze_change(db, {**CHANGE, "nominal_coverage": 0.0}, now=FREEZE)["change_id"]
+    for g in sc.GATES:
+        sc.record_gate(db, cid, g, True, "ok", NOW)
+    out = sc.evaluate(db, cid)
+    assert out["calibration"] == "not_declared"
+    assert out["verdict"] == "promote_eligible", out["failed"]

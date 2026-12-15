@@ -58,14 +58,32 @@ def test_omitted_or_unrun_checks_fail_the_release(db):
     assert db.execute("SELECT COUNT(*) FROM lab_releases").fetchone()[0] == 2
 
 
+MAPPED = {"source": "statcast", "ids": ["1"]}
+
+
 def test_cross_source_requires_c1_to_c5_and_the_capability(db):
-    out = rl.release(db, "s", [], {**PASS, "C3": "fail"}, cross_source=True, now=NOW)
+    out = rl.release(db, "s", [], {**PASS, "C3": "fail"}, cross_source=True, cohort=MAPPED, now=NOW)
     assert out["problems"] == ["check_C3 fail", "capability_cross-source-person unsupported"]
-    ok = rl.release(db, "s", [], PASS, {rl.CROSS_SOURCE: True}, cross_source=True, now=NOW)
+    ok = rl.release(
+        db, "s", [], PASS, {rl.CROSS_SOURCE: True}, cohort=MAPPED, cross_source=True, now=NOW
+    )
     assert ok["verdict"] == "pass"
     gap = {k: v for k, v in PASS.items() if k != "C2"}
-    out = rl.release(db, "s", [], gap, {rl.CROSS_SOURCE: True}, cross_source=True, now=NOW)
+    out = rl.release(
+        db, "s", [], gap, {rl.CROSS_SOURCE: True}, cohort=MAPPED, cross_source=True, now=NOW
+    )
     assert out["problems"] == ["check_C2 absent"]
+
+
+def test_a_release_that_checks_nothing_fails(db):
+    out = rl.release(db, "s", [], {}, now=NOW)
+    assert out["verdict"] == "fail" and out["problems"] == ["no_requirements: nothing was checked"]
+
+
+def test_a_cross_source_release_without_a_cohort_fails(db):
+    out = rl.release(db, "s", [], PASS, {rl.CROSS_SOURCE: True}, cross_source=True, now=NOW)
+    assert out["verdict"] == "fail"
+    assert out["problems"] == ["cross_source_needs_cohort: no cohort was looked up"]
 
 
 def test_excluded_players_fail_until_excepted_and_counts_are_kept(db):

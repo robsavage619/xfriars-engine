@@ -206,6 +206,10 @@ def release(
         if loose:
             problems.append(f"unaccepted_exclusions {len(loose)} of {res['counts']['cohort']}")
     problems += _column_problems(conn, fields, dates or {})
+    if cross_source and cohort is None:
+        problems.append("cross_source_needs_cohort: no cohort was looked up")
+    if not (need or caps or fields or cohort is not None):
+        problems.append("no_requirements: nothing was checked")
     verdict = "fail" if problems else "pass"
     prior = conn.execute(
         "SELECT COUNT(*) FROM lab_releases WHERE study_id = ?", [study_id]
