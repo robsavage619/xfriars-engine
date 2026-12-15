@@ -222,7 +222,8 @@ def test_a_changed_threshold_does_not_inherit_earlier_approvals(db):
     assert out["verdict"] == "hold" and "gate_replication" in out["failed"]
     for g in ("replication", "editor_review", "input_valid"):
         sc.record_gate(db, cid, g, True, "reapproved", later)
-    assert sc.evaluate(db, cid)["verdict"] == "promote_eligible"
+    out = sc.evaluate(db, cid)
+    assert out["verdict"] == "hold" and any("prospective_sample" in f for f in out["failed"])
 
 
 def test_competing_methods_must_share_the_observed_outcome(db):
@@ -272,3 +273,57 @@ def test_evaluate_reports_the_authority_and_an_effect_curve_without_a_winner(db)
     assert out["effect_curve"]["winner"] is None
     assert out["effect_curve"]["approved_threshold"] is None
     assert [r["points"] for r in out["effect_curve"]["curve"]] == [0.0, 0.5, 1.0, 2.0]
+
+
+def test_an_arm_missing_a_player_the_other_arm_has_holds(db):
+    fill(db)
+    db.execute("DELETE FROM lab_scored WHERE method = 'cand' AND subject = 'p7'")
+    out = sc.evaluate(db, frozen(db))
+    assert out["verdict"] == "hold" and any("cohort_mismatch" in f for f in out["failed"])
+
+
+def test_declared_intervals_must_cover_every_prospective_row(db):
+    fill(db)
+    db.execute(
+        "UPDATE lab_scored SET lo = NULL, hi = NULL WHERE method = 'cand' "
+        "AND subject IN (SELECT subject FROM lab_scored WHERE method = 'cand' "
+        "ORDER BY as_of LIMIT 30)"
+    )
+    out = sc.evaluate(db, frozen(db))
+    assert out["verdict"] == "hold" and any("interval_coverage" in f for f in out["failed"])
+
+
+def test_a_revised_threshold_cannot_use_observations_from_before_its_own_freeze(db):
+    fill(db)
+    cid = frozen(db)
+    later = datetime(2027, 7, 1)
+    sc.freeze_change(db, {**CHANGE, "min_improvement": 0.1}, "retuned", later)
+    for g in sc.GATES:
+        sc.record_gate(db, cid, g, True, "reapproved", later)
+    out = sc.evaluate(db, cid)
+    assert out["prospective"]["n"] == 0 and out["verdict"] == "hold"
+    assert sc.evaluate(db, cid, 1)["verdict"] == "promote_eligible"  # sealed evidence unchanged
+
+
+def test_a_wording_only_correction_keeps_the_original_prospective_window(db):
+    fill(db)
+    cid = frozen(db)
+    later = datetime(2027, 7, 1)
+    sc.freeze_change(
+        db, {**CHANGE, "rollback_rule": "revert to inc, then notify"}, "wording", later
+    )
+    for g in sc.GATES:
+        sc.record_gate(db, cid, g, True, "reapproved", later)
+    out = sc.evaluate(db, cid)
+    assert out["prospective"]["n"] == 40 and out["verdict"] == "promote_eligible", out["failed"]
+
+
+def test_subgroup_labels_must_exist_and_match_on_the_candidate_arm(db):
+    fill(db)
+    db.execute("UPDATE lab_scored SET grp = NULL WHERE method = 'cand'")
+    out = sc.evaluate(db, frozen(db))
+    assert out["verdict"] == "hold" and any("subgroup_missing" in f for f in out["failed"])
+    fill_db = db
+    fill_db.execute("UPDATE lab_scored SET grp = 'z' WHERE method = 'cand'")
+    out = sc.evaluate(db, sc.freeze_change(db, CHANGE, now=FREEZE)["change_id"])
+    assert any("subgroup_mismatch" in f for f in out["failed"])

@@ -7,6 +7,7 @@ import hashlib
 import json
 import logging
 from datetime import date, datetime
+from itertools import pairwise
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
@@ -247,6 +248,31 @@ def _change(conn: duckdb.DuckDBPyConnection, cid: str, revision: int | None = No
     return dict(zip([d[0] for d in cur.description], row, strict=True)) if row else None
 
 
+MATERIAL = (
+    "min_improvement", "max_subgroup_degradation", "calibration_limit", "nominal_coverage",
+    "set_id",
+)  # fmt: skip
+
+
+def _prospective_since(conn: duckdb.DuckDBPyConnection, cid: str, revision: int) -> date:
+    """First day whose rows are prospective for a revision.
+
+    A revision that changes what is tested (a threshold, a limit, the declared coverage or
+    the data set) restarts the prospective window at its own freeze. A wording-only revision
+    keeps the earlier window. Revision 1 always opens one.
+    """
+    rows = conn.execute(
+        f"SELECT revision, frozen_at, {', '.join(MATERIAL)} FROM lab_changes "
+        "WHERE change_id = ? AND revision <= ? ORDER BY revision",
+        [cid, revision],
+    ).fetchall()
+    start = rows[0][1]
+    for prev, cur in pairwise(rows):
+        if prev[2:] != cur[2:]:
+            start = cur[1]
+    return start.date()
+
+
 def freeze_change(
     conn: duckdb.DuckDBPyConnection,
     fields: dict[str, Any],
@@ -312,8 +338,7 @@ def evaluate(
     ch = _change(conn, cid, revision)
     if ch is None:
         raise ScorecardError(f"no change {cid}")
-    first = _change(conn, cid, 1) or ch
-    split = first["frozen_at"].date()
+    split = _prospective_since(conn, cid, ch["revision"])
     inc, cand = (
         _rows(conn, ch["set_id"], ch["incumbent"]),
         _rows(conn, ch["set_id"], ch["candidate"]),
@@ -343,11 +368,15 @@ def evaluate(
         failed.append(f"prospective_sample {len(pro)} < {MIN_PROSPECTIVE}")
     elif p["ci95"][0] < ch["min_improvement"]:
         failed.append(f"improvement_ci_low {p['ci95'][0]:.4g} < {ch['min_improvement']}")
+    if only := sorted(set(inc) ^ set(cand)):
+        failed.append(f"cohort_mismatch {len(only)} keys appear in only one arm")
     mismatch = [k for k in keys if inc[k]["obs"] != cand[k]["obs"]]
     if mismatch:
         failed.append(f"observed_mismatch {len(mismatch)} of {len(keys)} keys")
-    if pro and any(inc[k]["grp"] is None for k in pro):
+    if pro and any(inc[k]["grp"] is None or cand[k]["grp"] is None for k in pro):
         failed.append("subgroup_missing: prospective rows without a group label")
+    elif pro and any(inc[k]["grp"] != cand[k]["grp"] for k in pro):
+        failed.append("subgroup_mismatch: the two arms label a row with different groups")
     bad = {}
     for g in {inc[k]["grp"] for k in pro if inc[k]["grp"] is not None}:
         ks = [k for k in pro if inc[k]["grp"] == g]
@@ -362,6 +391,8 @@ def evaluate(
         out["calibration"] = "not_declared"
     elif cov is None:
         failed.append("calibration_missing: no prediction intervals on prospective rows")
+    elif pro and any(cand[k]["lo"] is None for k in pro):
+        failed.append("interval_coverage: declared intervals are missing on some prospective rows")
     elif abs(cov - ch["nominal_coverage"]) > ch["calibration_limit"]:
         failed.append(f"calibration coverage {cov:.3f} vs nominal {ch['nominal_coverage']}")
     for g in GATES:
