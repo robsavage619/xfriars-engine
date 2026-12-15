@@ -9,7 +9,10 @@ exact calculation cannot depend on itself.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
+
+if TYPE_CHECKING:
+    from padres_analytics.detect.registry import MetricSpec
 
 TOL = 1e-10
 RelType = Literal["identity", "shared_inputs", "context", "predictive", "mechanism", "intervention"]
@@ -128,3 +131,32 @@ def check_join_grain(rows_before: int, rows_after: int) -> None:
 def identity_holds(lhs: float, rhs: float, half_unit_bounds: float = 0.0) -> bool:
     """True when two sides agree within 1e-10 plus any propagated rounding bound."""
     return abs(lhs - rhs) <= TOL + half_unit_bounds
+
+
+def seed(metrics: list[MetricSpec]) -> Library:
+    """One definition per registry metric, with everything the registry does not say unrecorded.
+
+    Provider, vintage, numerator, denominator, family and park treatment are not
+    stated by a `MetricSpec`, so they stay `unclassified` or `None`. Nothing is
+    inferred, and every seeded metric is ineligible for compound evidence until
+    a person classifies it.
+    """
+    lib = Library()
+    for m in metrics:
+        source = m.derived_expr or f"{m.table}.{m.value_col}"
+        lib.add(
+            Definition(
+                id=m.id,
+                provider="unclassified",
+                vintage="unrecorded",
+                grain=m.grain,
+                numerator="unrecorded",
+                denominator="unrecorded",
+                unit=m.unit or "unrecorded",
+                inputs=frozenset({source}),
+                family=None,
+                park_adjusted=None,
+                location_based=False,
+            )
+        )
+    return lib

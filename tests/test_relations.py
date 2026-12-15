@@ -90,3 +90,17 @@ def test_a_doubled_join_is_refused():
     check_join_grain(600, 600)
     with pytest.raises(RelationError, match="row count"):
         check_join_grain(600, 2200)
+
+
+def test_seeding_from_the_registry_classifies_nothing():
+    from padres_analytics.detect.registry import load_registry
+    from padres_analytics.detect.relations import seed
+
+    reg = load_registry()
+    lib = seed(reg.metrics)
+    assert set(lib.defs) == {m.id for m in reg.metrics} and lib.defs
+    assert lib.compound_eligible(list(lib.defs)) == []
+    d = next(iter(lib.defs.values()))
+    assert d.provider == "unclassified" and d.park_adjusted is None
+    with pytest.raises(RelationError, match="unknown"):
+        comparable(d, 2025, d, 2025)
