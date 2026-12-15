@@ -84,3 +84,29 @@ def test_playoff_statuses_sum_to_one_per_club():
     out = simulate(season(), {}, DIV, 200, "s", {"W": "NL", "E": "NL"})
     for c in DIV:
         assert sum(out.playoffs[c].values()) == 200
+
+
+def test_head_to_head_splits_a_tie_and_unsplit_ties_stay_unresolved():
+    from padres_analytics.study.league_sim import playoff_field
+
+    wins = dict(zip(range(1, 10), [95, 70, 60, 90, 65, 62, 90, 64, 61], strict=True))
+    split = playoff_field(wins, DIVS, LEAGUE, {(4, 7): 5, (7, 4): 2})
+    assert split[1] == split[4] == "bye" and split[7] == "in"
+    flat = playoff_field(wins, DIVS, LEAGUE, {(4, 7): 3, (7, 4): 3})
+    assert flat[4] == flat[7] == "unresolved"
+    assert playoff_field(wins, DIVS, LEAGUE)[4] == "unresolved"
+
+
+def test_head_to_head_orders_three_tied_clubs_or_gives_up():
+    from padres_analytics.study.league_sim import _h2h_order
+
+    h = {(1, 2): 4, (2, 1): 1, (1, 3): 4, (3, 1): 1, (2, 3): 3, (3, 2): 2}
+    assert _h2h_order([1, 2, 3], h) == [1, 2, 3]
+    assert _h2h_order([1, 2, 3], {(1, 2): 1, (2, 1): 1}) is None
+    assert _h2h_order([1, 2], None) is None
+
+
+def test_simulated_games_feed_head_to_head():
+    out = simulate(season(), {}, DIV, 50, "s", {"W": "NL", "E": "NL"}, h2h={})
+    for c in DIV:
+        assert sum(out.playoffs[c].values()) == 50

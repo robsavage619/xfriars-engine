@@ -38,53 +38,90 @@ WILD_CARDS = 3
 BYES = 2
 
 
+H2H = dict[tuple[int, int], int]
+
+
+def _h2h_order(group: list[int], h2h: H2H | None) -> list[int] | None:
+    """Order tied clubs by combined head-to-head win rate, or None if it cannot split them."""
+    if h2h is None:
+        return None
+    pct: dict[int, float] = {}
+    for c in group:
+        w = sum(h2h.get((c, o), 0) for o in group if o != c)
+        n = w + sum(h2h.get((o, c), 0) for o in group if o != c)
+        if n == 0:
+            return None
+        pct[c] = w / n
+    if len(set(pct.values())) < len(group):
+        return None
+    return sorted(group, key=lambda c: -pct[c])
+
+
+def _rank(
+    clubs: list[int], wins: dict[int, int], h2h: H2H | None
+) -> tuple[list[int], list[set[int]]]:
+    """Clubs best first, plus the groups of equal-win clubs that head-to-head cannot split."""
+    order: list[int] = []
+    stuck: list[set[int]] = []
+    for w in sorted({wins[c] for c in clubs}, reverse=True):
+        group = sorted(c for c in clubs if wins[c] == w)
+        if len(group) > 1:
+            ordered = _h2h_order(group, h2h)
+            if ordered is None:
+                stuck.append(set(group))
+            else:
+                group = ordered
+        order.extend(group)
+    return order, stuck
+
+
+def _slots(order: list[int], stuck: list[set[int]], k: int, label: str) -> dict[int, str]:
+    """`label` for the first k, `out` for the rest, `unresolved` for a stuck group on the line."""
+    out = {c: (label if i < k else "out") for i, c in enumerate(order)}
+    for group in stuck:
+        spots = [order.index(c) for c in group]
+        if min(spots) < k <= max(spots):
+            for c in group:
+                out[c] = "unresolved"
+    return out
+
+
 def playoff_field(
-    wins: dict[int, int], division: dict[int, str], league: dict[str, str]
+    wins: dict[int, int],
+    division: dict[int, str],
+    league: dict[str, str],
+    h2h: H2H | None = None,
 ) -> dict[int, str]:
-    """Status of each club by win totals under the current MLB format (assumption).
+    """Status of each club under the current MLB format (a stated assumption).
 
     Per league: each division's leader plus the three best remaining records make
-    the field, and the two best division winners take byes. Only the win total is
-    used. The real tiebreak chain starts with head-to-head and is not encoded, so
-    any tie that would change a club's result is `unresolved`, never guessed.
-    Statuses: `bye`, `in`, `out`, `unresolved`.
+    the field, and the two best division winners take byes. Ties on wins are split
+    by combined head-to-head record among the tied clubs when `h2h` (club, club) ->
+    wins is given. The later tiebreakers (intradivision record onward) are NOT
+    encoded: a tie that head-to-head cannot split and that changes a club's result
+    is `unresolved`, never guessed. Statuses: `bye`, `in`, `out`, `unresolved`.
     """
     out: dict[int, str] = {}
     for lg in sorted(set(league.values())):
         clubs = [c for c in wins if league[division[c]] == lg]
         winners: list[int] = []
-        unsure: set[int] = set()
+        shaky: set[int] = set()
         for d in sorted({division[c] for c in clubs}):
-            mem = [c for c in clubs if division[c] == d]
-            top = max(wins[c] for c in mem)
-            lead = [c for c in mem if wins[c] == top]
-            winners.append(lead[0])
-            if len(lead) > 1:
-                unsure.update(lead)
-        rest = sorted((c for c in clubs if c not in winners), key=lambda c: -wins[c])
-        cut = rest[WILD_CARDS - 1] if len(rest) >= WILD_CARDS else None
-        pool = [c for c in rest if cut is not None and wins[c] >= wins[cut]]
-        for c in rest:
-            out[c] = "out"
-        for c in pool[:WILD_CARDS]:
-            out[c] = "in"
-        if len(pool) > WILD_CARDS and cut is not None:
-            for c in pool:
-                out[c] = "in" if wins[c] > wins[cut] else "unresolved"
-        if unsure:
-            for c in pool:
-                out[c] = "unresolved"
-        seeds = sorted(winners, key=lambda c: -wins[c])
-        for k, c in enumerate(seeds):
-            if len(seeds) <= BYES:
-                out[c] = "bye"
-                continue
-            hi, lo = wins[seeds[BYES - 1]], wins[seeds[BYES]]
-            if hi == lo and wins[c] == hi:
-                out[c] = "unresolved"
-            else:
-                out[c] = "bye" if wins[c] > lo or (hi > lo and k < BYES) else "in"
-        for c in unsure:
+            order, stuck = _rank([c for c in clubs if division[c] == d], wins, h2h)
+            winners.append(order[0])
+            for group in stuck:
+                if order[0] in group:
+                    shaky |= group
+        rest, stuck = _rank([c for c in clubs if c not in winners], wins, h2h)
+        wc = _slots(rest, stuck, WILD_CARDS, "in")
+        if shaky:
+            wc = {c: "unresolved" if v != "out" or wins[c] >= wins[rest[WILD_CARDS - 1]] else v
+                  for c, v in wc.items()}  # fmt: skip
+        out.update(wc)
+        seeds, sstuck = _rank(winners, wins, h2h)
+        top = _slots(seeds, sstuck, BYES, "bye")
+        out.update({c: "in" if v == "out" else v for c, v in top.items()})
+        for c in shaky:
             out[c] = "unresolved"
     return out
 
@@ -101,6 +138,7 @@ def simulate(
     draws: int,
     seed: str,
     league: dict[str, str] | None = None,
+    h2h: H2H | None = None,
 ) -> Result:
     """Draw every remaining game once and tally wins and division leaders.
 
@@ -112,6 +150,7 @@ def simulate(
         seed: Seed text. Each (seed, draw, game) has its own stream, so game
             and club order cannot change a result.
         league: Division name to league name. When given, tally playoff statuses.
+        h2h: Head-to-head wins already played, (club, club) -> wins. Simulated games add to it.
 
     Returns:
         Win counts per club, division-first counts with an `unresolved_tie`
@@ -135,19 +174,20 @@ def simulate(
     for i in range(draws):
         w = {c: record.get(c, (0, 0))[0] for c in clubs}
         lo = {c: record.get(c, (0, 0))[1] for c in clubs}
+        hh = dict(h2h) if h2h is not None else None
         for g in sorted(games, key=lambda x: x.pk):
-            if _u(seed, i, g.pk) < g.p_home:
-                w[g.home] += 1
-                lo[g.away] += 1
-            else:
-                w[g.away] += 1
-                lo[g.home] += 1
+            home_won = _u(seed, i, g.pk) < g.p_home
+            win, lose = (g.home, g.away) if home_won else (g.away, g.home)
+            w[win] += 1
+            lo[lose] += 1
+            if hh is not None:
+                hh[(win, lose)] = hh.get((win, lose), 0) + 1
         if sum(w.values()) != sum(lo.values()):
             raise ValueError("league wins differ from league losses")
         for c in clubs:
             wins_hist[c][w[c]] += 1
         if league:
-            for c, st in playoff_field(w, division, league).items():
+            for c, st in playoff_field(w, division, league, hh).items():
                 po[c][st] += 1
         for d in first:
             members = [c for c in clubs if division[c] == d]
