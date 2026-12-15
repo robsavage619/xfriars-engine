@@ -72,3 +72,26 @@ def test_a_policy_cannot_see_the_future_and_infeasible_series_stop():
     greedy = Policy("greedy", lambda v: 99, hold().relief_order)
     ledger = play(GAMES, greedy, STARTERS, PEN)
     assert max(n for _, p, n in ledger if p in STARTERS) == 21
+
+
+def test_three_batter_minimum_and_its_stated_exceptions():
+    from padres_analytics.study.manager_policy import removal_legal
+
+    assert not removal_legal(2, False)
+    assert removal_legal(3, False) and removal_legal(1, True) and removal_legal(0, False, True)
+
+
+def test_a_predictor_is_scored_against_a_placebo_on_the_same_games():
+    from padres_analytics.study.manager_policy import assignment_accuracy, placebo_assignments
+
+    elig = {f"g{i}": ["a", "b", "c", "d"] for i in range(400)}
+    actual = {g: "a" for g in elig}
+    assert assignment_accuracy(dict(actual), actual) == 1.0
+    assert assignment_accuracy({}, actual) == 0.0
+    plc = placebo_assignments(elig, "s")
+    assert plc == placebo_assignments(elig, "s")
+    assert 0.18 < assignment_accuracy(plc, actual) < 0.32
+    with pytest.raises(ValueError):
+        placebo_assignments({"g": []}, "s")
+    with pytest.raises(ValueError):
+        assignment_accuracy({}, {})

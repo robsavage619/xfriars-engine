@@ -8,6 +8,7 @@ exposure here is a count of prior consecutive dates, not a fatigue estimate.
 
 from __future__ import annotations
 
+import hashlib
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date
@@ -134,3 +135,27 @@ def exposure(ledger: list[tuple[int, str, int]], games: list[GameNeed], pitchers
                 streak[p] = prior + 1
                 last[p] = g.day
     return total
+
+
+def removal_legal(batters_faced: int, half_inning_over: bool, injured: bool = False) -> bool:
+    """Three-batter minimum with its injury exception; other exceptions are not encoded."""
+    return batters_faced >= 3 or half_inning_over or injured
+
+
+def assignment_accuracy(predicted: dict[str, str], actual: dict[str, str]) -> float:
+    """Share of actual game assignments predicted exactly; a missing prediction is wrong."""
+    if not actual:
+        raise ValueError("no actual assignments")
+    return sum(predicted.get(g) == p for g, p in actual.items()) / len(actual)
+
+
+def placebo_assignments(eligible: dict[str, list[str]], seed: str) -> dict[str, str]:
+    """A deterministic random pick among eligible pitchers, independent of any policy."""
+    out: dict[str, str] = {}
+    for game in sorted(eligible):
+        pool = sorted(eligible[game])
+        if not pool:
+            raise ValueError(f"no eligible pitcher for {game}")
+        h = int.from_bytes(hashlib.sha256(f"{seed}/{game}".encode()).digest()[:8], "big")
+        out[game] = pool[h % len(pool)]
+    return out
