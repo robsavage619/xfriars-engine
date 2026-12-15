@@ -59,3 +59,54 @@ def test_a_caption_needs_cleared_claims_and_only_their_numbers():
     assert any("99" in r for r in bad)
     blocked = audit_caption(text, [claim(approved_by=None)])
     assert any("no human approval" in r for r in blocked)
+
+
+def _bad(text, **kw):
+    from padres_analytics.study.export_gate import audit_caption
+
+    return audit_caption(text, [claim(**kw)])
+
+
+def test_a_caption_that_keeps_the_number_but_changes_the_meaning_is_blocked():
+    ok = claim()
+    good = (
+        "Hitter A rose 2.5 points in barrel rate per batted ball, vs 2025, "
+        "2026-04-01 to 2026-06-30."
+    )
+    assert _bad(good) == []
+    swapped = good.replace("Hitter A", "Hitter B")
+    assert any("subject missing" in r for r in _bad(swapped))
+    reversed_ = good.replace("rose", "fell")
+    assert any("direction" in r for r in _bad(reversed_))
+    denom = good.replace("per batted ball", "per plate appearance")
+    assert any("denominator" in r for r in _bad(denom))
+    assert any("adjusted" in r for r in _bad(good.replace("barrel rate", "adjusted barrel rate")))
+    assert any("adjusted" in r for r in _bad(good, adjusted=True))
+    assert any("date" in r for r in _bad(good.replace("2026-06-30", "2026-07-31")))
+    assert any("comparison" in r for r in _bad(good.replace("vs 2025", "vs 2024")))
+    assert any("unit" in r for r in _bad(good.replace("points", "percent")))
+    assert any("metric" in r for r in _bad(good.replace("barrel rate", "hard-hit rate")))
+    assert ok.verb == "rose"
+
+
+def test_predictive_language_needs_a_validated_forecast_claim():
+    text = (
+        "Hitter A rose 2.5 points in barrel rate per batted ball, vs 2025, 2026-04-01 to 2026-06-30"
+    )
+    assert any("predictive" in r for r in _bad(text + " and will keep rising."))
+    assert any("predictive" in r for r in _bad(text + ", projected to repeat."))
+
+
+def test_only_the_structured_rendering_is_verified_free_prose_goes_to_a_human():
+    from padres_analytics.study.export_gate import verdict
+
+    c = claim()
+    assert verdict(render(c), [c]) == "verified"
+    prose = (
+        "Hitter A rose 2.5 points in barrel rate per batted ball, vs 2025, "
+        "2026-04-01 to 2026-06-30, which is great."
+    )
+    assert verdict(prose, [c]) == "human_review"
+    assert verdict(prose.replace("rose", "fell"), [c]) == "blocked"
+    assert verdict(render(c), [claim(approved_by=None)]) == "blocked"
+    assert verdict(render(c), []) == "blocked"

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from dataclasses import asdict, dataclass
 
 CLASSES = ("historical", "hypothetical", "forecast", "intervention")
@@ -18,6 +19,12 @@ VERBS = {
     "forecast": {"is forecast to"},
     "intervention": {"changed"},
 }
+UP_WORDS = frozenset({"rose", "rise", "rising", "up", "increased", "gained", "climbed",
+                      "improved", "higher", "better", "jumped"})  # fmt: skip
+DOWN_WORDS = frozenset({"fell", "fall", "falling", "down", "dropped", "declined", "decreased",
+                        "lower", "worse", "slipped", "sank"})  # fmt: skip
+PREDICTIVE = ("will", "projected", "projects", "expected to", "forecast", "on pace", "likely to",
+              "should")  # fmt: skip
 CAUSAL = {"caused", "fixed", "drove", "driving", "will rebound", "available for trade"}
 
 
@@ -100,4 +107,55 @@ def audit_caption(text: str, claims: list[Claim]) -> list[str]:
     why += [f"causal phrase in text: {p}" for p in sorted(CAUSAL) if p in low]
     facts = {"claims": [asdict(c) for c in claims], "text": [render(c) for c in claims]}
     why += [f"number not held by a claim: {t}" for t in digit_audit(text, facts)]
+    if text.strip() != " ".join(render(c) for c in claims):
+        why += _meaning(text, claims)
     return why
+
+
+def _words(text: str) -> set[str]:
+    return set(re.findall(r"[a-z]+", text.lower()))
+
+
+def _meaning(text: str, claims: list[Claim]) -> list[str]:
+    """Whether free text still says what each claim's fields say."""
+    low = text.lower()
+    words = _words(text)
+    why: list[str] = []
+    for c in claims:
+        tag = c.subject
+        for field, label in (
+            (c.subject, "subject missing"),
+            (c.metric, "metric missing"),
+            (c.unit, "unit missing"),
+            (c.comparison, "comparison missing"),
+            (c.start, "date missing"),
+            (c.end, "date missing"),
+        ):
+            if field.lower() not in low:
+                why.append(f"{tag}: {label}: {field}")
+        if f"per {c.denominator}".lower() not in low:
+            why.append(f"{tag}: denominator missing: per {c.denominator}")
+        allowed = UP_WORDS if c.verb == "rose" else DOWN_WORDS if c.verb == "fell" else set()
+        wrong = (UP_WORDS | DOWN_WORDS) - allowed
+        if (c.verb == "rose" and words & DOWN_WORDS) or (c.verb == "fell" and words & UP_WORDS):
+            why.append(f"{tag}: direction reversed: text says {sorted(words & wrong)[0]}")
+        elif c.verb not in ("rose", "fell") and words & wrong:
+            why.append(f"{tag}: direction not in the claim: text says {sorted(words & wrong)[0]}")
+        if ("adjusted" in low) != c.adjusted:
+            why.append(f"{tag}: adjusted status differs from the claim")
+        if not (c.evidence_class == "forecast" and c.validated_forecast):
+            hit = [p for p in PREDICTIVE if re.search(rf"\b{re.escape(p)}\b", low)]
+            if hit:
+                why.append(f"{tag}: predictive language without a validated forecast: {hit[0]}")
+    return why
+
+
+def verdict(text: str, claims: list[Claim]) -> str:
+    """Verified (the exact structured rendering), human_review (free prose) or blocked.
+
+    Free prose is never verified automatically: even when every check passes it goes to a
+    human, because no rule here can show that prose says nothing beyond its claims.
+    """
+    if audit_caption(text, claims):
+        return "blocked"
+    return "verified" if text.strip() == " ".join(render(c) for c in claims) else "human_review"
