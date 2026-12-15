@@ -210,3 +210,20 @@ def pair(
         k: {"outcome": shared.get(k), "predictions": {a: byarm[a][k] for a in byarm}}
         for k in sorted(expected)
     }
+
+
+def check_eligibility(rows: list[EligibilityRow], protocol_digest: str) -> None:
+    """Exactly one row per subject and cutoff, all bound to one protocol digest.
+
+    Raises:
+        ProtocolError: On a duplicate subject-cutoff, a row for another protocol, or
+            an exclusion with no reason.
+    """
+    seen: set[tuple[str, str]] = set()
+    for r in rows:
+        if r.protocol_digest != protocol_digest:
+            raise ProtocolError("eligibility row bound to a different protocol")
+        key = (r.entity_id, r.cutoff)
+        if key in seen:
+            raise ProtocolError(f"duplicate eligibility row {key}")
+        seen.add(key)

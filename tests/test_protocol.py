@@ -87,3 +87,17 @@ def test_pairing_is_a_full_outer_join():
         pr.pair(keys, arms, [out("k9")])
     with pytest.raises(pr.ProtocolError, match="duplicate outcome"):
         pr.pair(keys, arms, [out("k1"), out("k1")])
+
+
+def test_eligibility_has_one_row_per_subject_and_cutoff():
+    def row(entity, cutoff="2026-06-01", dig=SHA, eligible=True):
+        return pr.EligibilityRow(
+            protocol_digest=dig, cutoff=cutoff, entity_id=entity, role="hitter",
+            eligible=eligible, reason="ok" if eligible else "under 100 PA",
+        )  # fmt: skip
+
+    pr.check_eligibility([row("1"), row("1", "2026-07-01"), row("2", eligible=False)], SHA)
+    with pytest.raises(pr.ProtocolError, match="duplicate"):
+        pr.check_eligibility([row("1"), row("1")], SHA)
+    with pytest.raises(pr.ProtocolError, match="different protocol"):
+        pr.check_eligibility([row("1", dig="b" * 64)], SHA)
