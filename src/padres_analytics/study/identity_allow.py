@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import re
 from datetime import UTC, datetime
 from typing import Any
 
@@ -142,7 +143,8 @@ def _bwar(conn: duckdb.DuckDBPyConnection) -> list[dict[str, str]]:
         conn,
         f"""
         SELECT bref_id, min(year_id), max(year_id), count(*),
-               string_agg(DISTINCT coalesce(CAST(lg_id AS VARCHAR), ''), ' '),
+               string_agg(DISTINCT coalesce(CAST(lg_id AS VARCHAR), ''), ' '
+                          ORDER BY coalesce(CAST(lg_id AS VARCHAR), '')),
                bool_and(coalesce(CAST(lg_id AS VARCHAR), '') IN {_lit(NEGRO_LEAGUES)})
         FROM hist.bwar_player_seasons
         WHERE bref_id IN (SELECT source_id FROM xw_unmapped WHERE source = 'bwar')
@@ -193,6 +195,11 @@ def reason(entry: dict[str, str], reviewer: str, now: datetime) -> str:
     )
 
 
+def _words(text: str) -> list[str]:
+    """The reason without its review stamp, as sorted words: the league list had no fixed order."""
+    return sorted(re.findall(r"\w+", text.split(" Reviewed by ")[0]))
+
+
 def write(
     conn: duckdb.DuckDBPyConnection,
     entries: list[dict[str, str]],
@@ -209,7 +216,7 @@ def write(
         text = reason(e, reviewer.strip(), now)
         key = (e["allow_source"], e["source_id"])
         if key in have:
-            if have[key].split(" Reviewed by ")[0] != text.split(" Reviewed by ")[0]:
+            if _words(have[key]) != _words(text):
                 raise IdentityError(f"{key[0]} {key[1]} already has a different reason")
             skipped += 1
         else:

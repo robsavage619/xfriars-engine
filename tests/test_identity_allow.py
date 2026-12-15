@@ -136,3 +136,22 @@ def test_a_rejected_record_gets_the_rejection_rule_first(db: duckdb.DuckDBPyConn
     (entry,) = [e for e in out["entries"] if e["source_id"] == "rej01"]
     assert entry["rule"] == "rejected_claim"
     assert "class: two people" in entry["fact"] and out["unmatched"] == {}
+
+
+def test_an_existing_reason_that_lists_the_same_leagues_in_another_order_is_skipped(
+    db: duckdb.DuckDBPyConnection,
+) -> None:
+    entry = {
+        "allow_source": "bwar",
+        "source_id": "x01",
+        "rule": "negro_league_bwar",
+        "fact": "bWAR has 4 rows, league NNL NSL; every row is in a Negro League",
+    }
+    text = ia.reason(entry, "Rob", NOW).replace("NNL NSL", "NSL NNL")
+    db.execute(
+        "INSERT INTO xw_allowlist (source, source_id, reason) VALUES ('bwar', 'x01', ?)", [text]
+    )
+    assert ia.write(db, [entry], "Rob", NOW) == {"written": 0, "skipped": 1}
+    other = dict(entry, fact="bWAR has 5 rows, league NNL NSL; every row is in a Negro League")
+    with pytest.raises(ia.IdentityError):
+        ia.write(db, [other], "Rob", NOW)
