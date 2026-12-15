@@ -49,6 +49,20 @@ An allowlist entry makes C2, C3 or C4 pass for that ID. It does not make a claim
 
 `pad lab identity-allow` matched every unmapped ID to a rule and wrote 1,300 entries to `xw_allowlist` on the iMac, reviewer Rob: `outside_game_logs` 357, `umpire_only` 1, `game_log_only_lahman_known` 1, `no_id_no_major_record` 799, `id_not_in_register` 29, `negro_league_bwar` 112, `bwar_other` 1. No ID was left without a rule, and C2, C3 and C4 now pass. C5 still fails with its 25 conflicts, so a cross-source release still fails. Each reason carries its rule, its facts and the undercount caveat. To undo, delete the rows whose reason ends "Reviewed by Rob on 2026-12-15." The rules re-run safely: an identical entry is skipped and a changed reason is refused.
 
+## The 187 look-alike stems against Retrosheet's biographical file
+
+Method. Retrosheet's `biofile0.csv` (ID, name, birth date, debut dates; data through the 2025 season) was read from an archived copy, because retrosheet.org timed out on 2026-12-14. The download and every working file stayed outside the repo. Each of the 187 IDs was looked up in the file. Its register siblings (same first five characters) were then compared by surname and birth date, falling back to the register's own birth year where the file has none for a sibling. A sibling is ruled out when the surname differs or both birth years are known and differ. Retrosheet gives distinct people distinct IDs, so the file can only show "same person" when two IDs share a name and birth date. Retrosheet asks that the following appear with any reuse: the information used here was obtained free of charge from and is copyrighted by Retrosheet (www.retrosheet.org).
+
+| Class | IDs | Meaning |
+|---|---|---|
+| Different person | 82 | In the file, and no sibling shares both surname and birth year. Examples: `haywb102`, `powem104`, `burgj101`, `pagep102`, `abrej103` |
+| Same person as a sibling | 2 | `paepj101` and `paepj801` share name and full birth date in the file. `hendl101` matches the register's `hendl110` on name and birth year only, and `hendl110` is not in the file, so it is probable, not confirmed |
+| Unresolved | 103 | 9 are absent from the file: `rivem101`, `jonew106`, `evanh103`, `friee101`, `leacf102`, `oceaf101`, `hickn102`, `cresr102`, `devim102`. 94 are in the file but a same-surname sibling has no birth date on one side. Examples: `smite112`, `jonej109`, `burkp102`, `reedc101`, `willc105` |
+
+What remains unresolved. Most of the 94 are Negro League players with no birth date in the file, so nothing in it separates them from a same-surname sibling. Settling them needs a second source (SABR bio, bWAR's Negro League pages, or Lahman's own link where it has one; 9 of the 187 already carry a Lahman link in the register data). The 82 "different" rows rest on surname and birth year, not on a name-and-date identity check, so they hold as "no known sibling is this person", not as proof of who the person is.
+
+Proposed, not applied: leave the allowlist as written. Review `paepj101`/`paepj801` and `hendl101`/`hendl110` as register merge candidates. No allowlist entry or database was changed by this section.
+
 ## Decisions for Rob
 
 1. C2, C3 and C4 entries: done above.
