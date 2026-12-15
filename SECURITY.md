@@ -8,7 +8,7 @@ Email: [use GitHub's private vulnerability reporting](https://github.com/robsava
 
 ## Scope
 
-This repository contains the open-source engine for a Padres analytics X account.
+This repository contains the source-available engine for a Padres analytics X account, published for portfolio review under an all-rights-reserved license.
 It does not handle user authentication, payments, or personal data. The primary
 risk surface is credential exposure (X API keys, database paths).
 

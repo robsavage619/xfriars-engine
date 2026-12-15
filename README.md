@@ -14,7 +14,7 @@
   <a href="https://duckdb.org/"><img src="https://img.shields.io/badge/store-DuckDB-fff100" alt="DuckDB"/></a>
   <a href="studio/"><img src="https://img.shields.io/badge/studio-React%2018-61dafb" alt="React 18"/></a>
   <a href="src/padres_analytics/storage/schemas.py"><img src="https://img.shields.io/badge/schema-v24-informational" alt="schema v24"/></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-lightgrey" alt="MIT"/></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-all%20rights%20reserved-lightgrey" alt="All rights reserved"/></a>
 </p>
 
 <p align="center">
@@ -266,4 +266,4 @@ Spotrac. Player headshots and team logos are MLB's. [CREDITS.md](CREDITS.md)
 lists every source, method, font and library. None of these sources endorse this
 project, and no data files are included in this repository.
 
-MIT, see [LICENSE](LICENSE).
+All rights reserved. Published for portfolio and evaluation only; see [LICENSE](LICENSE).
