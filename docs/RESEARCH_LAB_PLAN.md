@@ -89,3 +89,5 @@ Each line is a separate contract, then a build, then a run, in the pattern alrea
 
 1. Permitted use for FanGraphs, RosterResource and MLB Pipeline archives before D8.
 2. Where consent facts come from. Without a source, row 7 stays blocked by design.
+
+Settled 2026-12-15: the forecast question's primary metric (plate-appearance-weighted error), its 1.0 wOBA-point threshold, and the ADR-017 reopen rule (unchanged). See `docs/evaluation.md`.
