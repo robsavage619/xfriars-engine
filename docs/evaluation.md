@@ -540,3 +540,7 @@ The rehearsal restores into a new database. A restore over the live database, th
 `com.savage.padres-lab-backup` (13:00 local, between the 10:00 and 16:00 roster snapshots) runs `pad lab backup-run`: back up, rehearse the restore, store the result, prune to the newest seven. It deletes only dated directories it made. `pad lab ops` now lists `backup_missing` and `backup_stale` (no passing rehearsal in 48 hours) as halt reasons.
 
 iMac run, 2026-12-14: installed, run once by hand (pass, 59 tables, 1,316,317 rows, rehearsal 8.9 seconds, 44 seconds end to end) and once under launchd with `kickstart` (pass, exit 0). The `pad lab ops` halt list was empty afterward. The 13:00 schedule itself has not fired yet; the first scheduled run is 2026-12-15. Backups are on the same disk as the database, so a disk loss still loses both.
+
+## Identity review (C2 to C5)
+
+Read-only review of the 1,300 unmapped IDs and 25 ambiguities (2026-12-14, iMac database, register 836c6e8). Every C2, C3 and C4 ID is a Negro League era player or game except two single rows (a 1978 umpire and an 1872 player); 357 of the 359 Retrosheet IDs appear only in event games outside the game-log leagues. The documented "1872 to 1900" span for the 828 Lahman IDs is an artifact of empty debut dates. 21 of the 25 C5 conflicts show Lahman sharing one ID between different people, which the register merges into one person. No allowlist entry was written. See `docs/IDENTITY_REVIEW.md`.

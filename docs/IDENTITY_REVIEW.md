@@ -1,0 +1,49 @@
+# Identity review: checks C2 to C5
+
+Read-only review on the iMac database on 2026-12-14, with the register pinned at 836c6e8. Per-ID evidence (names, games, leagues, register look-alikes) is in `private/identity_review/` and is not committed. Nothing was written to `xw_allowlist`.
+
+## Result in one line
+
+Every unmapped ID in C2, C3 and C4 belongs to a Negro League era player or game, with two exceptions that are single rows. The register has no entry for them. C5 is different: it holds 25 real conflicts, 21 of which put two Lahman records on one person.
+
+## C2: 359 Retrosheet IDs (75,218 rows)
+
+| Group | IDs | Evidence |
+|---|---|---|
+| Every event game is outside the game-log leagues, and every club resolves to a Negro League club of 1920 to 1948 | 124 | Each of their games is unmatched to a game-log game, and the home club maps to NNL, NAL, NN2, ECL or similar in `xw_team_season` |
+| Every event game is outside the game-log leagues, and at least one club does not resolve | 220 | 1949 games (135 games, 45 IDs) and East-West All-Star games from 1950 to 1961 (93 IDs, home codes ASE and ASW) make up most of the unresolved clubs; a few are 1903 and 1926 clubs |
+| Every event game is outside the game-log leagues, other | 13 | Independent clubs |
+| In no event game | 2 | `meltd901` is the home plate umpire of one 1978 game log row. `spenu101` is the third batter in one 1872 game log row, and Lahman's `spenc01` carries it |
+
+So 357 of 359 appear only in event games that match no game-log game, which is the scope Rob set on 2026-12-12: play-by-play claims cover game-log leagues only. Fifteen of the 359 are known to Lahman through `retroID`, all Negro League players. 187 have a register ID that shares its first five characters (a surname stem and first initial) with a different suffix. Whether any of those is the same person renumbered needs Retrosheet's biographical file, which this database does not hold, so no cause is final for them.
+
+What the data cannot say: that the 220 unresolved-club IDs are Negro League players. Only the club codes say so. The reason I would write for them is the verifiable one, event games outside the game-log leagues.
+
+## C3: 828 Lahman IDs
+
+799 have neither a `bbrefID` nor a `retroID`. Every one of them either played in a Negro or independent league (NAL, NN2, NNL, IND, WES, EAS, ECL, NSL, NAC, EWL, ANL, INT) or has no batting or pitching rows (47, the executives with `99` IDs). None played in the NL or AL. 226 of the 799 share a name and birth year with someone in the register, but a name and a birth year is not an identity, and nothing here links them.
+
+29 have an external ID the register lacks. 27 are Negro League players or executives, plus `spenc01` (1872) and `stantha01` (1900). For 13 of them Lahman itself links the `bbrefID` and `retroID` of one player, which is an identity edge the register does not use.
+
+The data model notes say these 828 are "all 1872 to 1900". That is wrong. `first_season` and `last_season` come from `year(debut)`, which is empty for 799 of them. The 1872 to 1900 span belongs to the few with a debut date.
+
+## C4: 113 bWAR IDs (160 rows)
+
+All 113 are Negro League rows (NNL 43, NAL 22, NN2 19, ECL 15, NSL 9 and a few multi-league), 1920 to 1948, except `spenc01` (1872). 97 carry an `mlb_id` in the 8xxxxx range that MLB issued to Negro League players, and none of the 97 is in the register. 12 of the 113 are also in Lahman by `bbrefID`.
+
+## C5: 25 conflicts, none auto-fixable
+
+Four Lahman players whose `bbrefID` and `retroID` name two different register people. Three of the four differ by birth year or first name (Hughes 1910 against 1906, Smith 1908 against 1899, Smith 1911 against 1916), so Lahman has joined two people. The fourth, `williwo03`, looks like one person whose `bbrefID` differs by a digit.
+
+21 people with two Lahman IDs. In 14 the two records differ by more than two years of birth or by first name (for example a 1952 and a 1891 Bob McClure, a 1957 and a 1901 Eddie Miller, a 1943 Bob Johnson and an undated one), which means Lahman shares one external ID between different people and the register collapsed them into one person. A claim that joins this person to Lahman would add both people's rows. In 7 they look like one person under two IDs (Chino and Charles Smith, born 1901, and the Frazer and Frazier of 1861 are two). I did not decide any of them.
+
+C5's rule is "empty", so it cannot pass while any of these exist, and there is no allowlist for it.
+
+## What is safe to allowlist and what is not
+
+An allowlist entry makes C2, C3 or C4 pass for that ID. It does not make a claim about that person safe: the release check's per-person lookup (R5) still reports an unmapped ID as excluded, and it fails the release until someone accepts it. The only code that asks for the cross-source capability today is the release check, so the per-person guard is in place. The data model's ordering rule asked for that before any entry is written. Any new path that calls `can_support` for cross-source claims has to do the same lookup.
+
+## Decisions for Rob
+
+1. Write the C2, C3 and C4 entries by rule, one reason per rule, using the groups above. I would give each ID its rule's reason and Rob's name as reviewer.
+2. For C5, either add an allowlist for known conflicts (the check then says "equals the reviewed list", and the per-person lookup keeps marking those people ambiguous), or keep "empty" and fix Lahman's IDs at the source.
