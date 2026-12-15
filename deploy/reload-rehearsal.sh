@@ -47,8 +47,10 @@ with connect() as c:
     initialize(c)
 "; }
 tran_unzip() {
-  mkdir -p data/retrosheet/reference/tran &&
-    unzip -oq data/retrosheet/reference/tranDB.zip -d data/retrosheet/reference/tran
+  local z=data/retrosheet/reference/tranDB.zip
+  # the Wayback fallback in retro_ref_fetch.sh saves the zip gzip-wrapped
+  [ "$(head -c2 "$z")" = PK ] || { gunzip -c "$z" > "$z.tmp" && mv "$z.tmp" "$z"; }
+  mkdir -p data/retrosheet/reference/tran && unzip -oq "$z" -d data/retrosheet/reference/tran
 }
 gamelog_fetch() {
   local d=data/retrosheet/reference z
@@ -74,8 +76,8 @@ PY
 }
 
 ALL="sync init negro_pull negro_load lahman_pull lahman_load register_load retro_ref tran_unzip \
-retro_tran_load gamelog_fetch gamelogs_load mlb_tx_pull transactions_load mlb_backfill \
-ingest_history stance_load statcast_pull statcast_load statcast_leaders_2025 \
+retro_tran_load gamelog_fetch gamelogs_load ingest_history mlb_backfill mlb_tx_pull transactions_load \
+stance_load statcast_pull statcast_load statcast_leaders_2025 \
 chadwick_clone events_load counts"
 
 run sync uv sync --no-dev --frozen
@@ -90,10 +92,10 @@ run tran_unzip tran_unzip
 run retro_tran_load py private/retrosheet_transactions_load.py
 run gamelog_fetch gamelog_fetch
 run gamelogs_load py private/gamelogs_load.py
+run ingest_history uv run --no-dev --frozen pad ingest history
+run mlb_backfill py private/mlb_history_backfill.py
 run mlb_tx_pull py private/imac_queue.py
 run transactions_load py private/transactions_load.py
-run mlb_backfill py private/mlb_history_backfill.py
-run ingest_history uv run --no-dev --frozen pad ingest history
 run stance_load py private/stance_load.py
 run statcast_pull py private/statcast_league_backfill.py
 run statcast_load py private/statcast_history_load.py
