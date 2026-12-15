@@ -2,7 +2,7 @@
 
 Resume point for any session. Plan: `xFriars-RESEARCH-AND-SIMULATION-BUILD.md` (Codex visualizations, 2026-12-13). Baseline `b1cf5c2`. Worktree branch `claude/research-sim-build-bfa07a`. Laptop only: no iMac, no `deploy/`, no scratch database. Not edited by this build: `docs/ROLLBACK.md`, `docs/IDENTITY_REVIEW.md`, `docs/evaluation.md`, `deploy/reload-rehearsal.sh`.
 
-Next eligible: 04 (needs a human reviewer and the full PA release), then Wave D: 05, 07 (after 06 data checks), 08 dry runs, S3, S4.
+Next eligible: 04 (needs a human reviewer and the full PA release), 05 (after approval), 07 (after 06 data checks), 08 dry runs, then Wave E: S5, S6 and 09 feasibility.
 
 ## Baseline (2026-12-14)
 
@@ -32,6 +32,13 @@ Full suite: 1545 passed, 22 failed, 9 skipped. All 22 failures launch Playwright
 | 04 manual cycle | Not started | Nothing. | None. | Needs a human reviewer, the live identity of question 811dde64488d4688 and the full PA release. |
 | S2 exact schedule benchmark | Done for the math | New `study/schedule_dist.py`: exact win distribution by recursion, moments, tail, persistent-shift mixture, series win probability in actual home order. | `tests/test_schedule_dist.py` (5): .24/.52/.24; mass 1, mean sum p, variance sum p(1-p); binomial agreement at 78 games; best-of-three 3p^2-2p^3; mixture keeps the mean and adds 78*77*.05^2 = 15.015 variance; fresh-seed (20261216) simulation within 4 Monte Carlo SE. | The section 13.1 table (82.138 expected wins, 4.632% for 90+) needs the local schedule and the 2026 standings. Pending: reproduce it against a verified schedule on the laptop database if present, else after the rehearsal. |
 
+## Wave D (S3 and S4 only)
+
+| ID | Status | What changed | Tests and validation | Blockers and pending checks |
+|---|---|---|---|---|
+| S4 event kernel | Reference chain done | New `study/half_inning.py`: 24-state half-inning with explicit simplified runner rules, `expected_runs` solving (I-Q)v=r with a spectral-radius absorption check, and `simulate` that asserts runner conservation every step. | `tests/test_half_inning.py` (4): all-out kernel gives 0; out .75 + solo HR .25 gives exactly 1; all-walk kernel refused; bases-loaded HR scores 4; walk forces only forced runners; conservation in all 24 states times 6 events; analytic matches a 60,000-half-inning simulation (seed 20261216) within 4 SE. | Not built: Retrosheet reconstruction (needs `retrosheet_*` tables, not on the laptop), the smoothed multinomial kernel, batting-order carry across innings, inherited-runner and between-PA events (steals, pickoffs), batter/pitcher effects, walk-off handling. The runner rules are a stated reference, not an estimate. Pending: rebuild known games from events once Retrosheet tables are verified. |
+| S3 league simulation | Core done | New `study/league_sim.py`: one outcome per game applied to both clubs, per-(seed, draw, game) streams so order cannot matter, wins equal losses asserted per draw, division-first tallies with an explicit `unresolved_tie` bucket that sums to the draw count. Refuses duplicate games, unknown clubs, bad probabilities. | `tests/test_league_sim.py` (4): conservation; invariance to game and club order; one club's win tail matches the exact distribution within 4 SE; bad inputs refused. | Not built: tiebreaker rules and multi-club ordering, wild-card and bracket construction, bye logic, cancelled-game handling, held-out tail calibration, latent team strength. Playoff odds stay blocked until the rule set is encoded and verified for the season's format. |
+
 ## Not started
 
-05, 05, 07, 08, 09, S3 to S8, section 3 relationship registry. Waves B to F depend on 00 approval and on database access.
+05, 05, 07, 08, 09, S5 to S8, section 3 relationship registry. Waves B to F depend on 00 approval and on database access.

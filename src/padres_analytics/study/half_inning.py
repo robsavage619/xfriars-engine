@@ -1,0 +1,117 @@
+"""24-state half-inning reference chain: transitions, absorption and expected runs.
+
+Reference runner rules, stated so they can be audited: a walk moves only forced
+runners; a single, double or triple moves every runner that many bases; a home run
+clears the bases; an out leaves runners where they are. These are simplifications
+of real baseball, not estimates. A fitted kernel must replace the rules only
+through the same `transition` seam.
+"""
+
+from __future__ import annotations
+
+import random
+from collections.abc import Mapping
+
+import numpy as np
+
+EVENTS = ("out", "walk", "single", "double", "triple", "hr")
+BASES = {"single": 1, "double": 2, "triple": 3}
+State = tuple[int, int, int, int]  # first, second, third, outs
+TOL = 1e-10
+
+
+class KernelError(ValueError):
+    """The kernel is not a legal absorbing chain."""
+
+
+def transition(state: State, event: str) -> tuple[State | None, int]:
+    """Next state (None when the third out ends the half-inning) and runs scored."""
+    b = list(state[:3])
+    outs = state[3]
+    if event == "out":
+        return (None, 0) if outs == 2 else ((b[0], b[1], b[2], outs + 1), 0)
+    if event == "walk":
+        runs = 0
+        if b[0]:
+            if b[1]:
+                runs = 1 if b[2] else 0
+                b[2] = 1
+            b[1] = 1
+        b[0] = 1
+        return (b[0], b[1], b[2], outs), runs
+    if event == "hr":
+        return (0, 0, 0, outs), sum(b) + 1
+    if event in BASES:
+        n = BASES[event]
+        runs = 0
+        new = [0, 0, 0]
+        for i, occupied in enumerate(b):
+            if occupied:
+                j = i + n
+                if j >= 3:
+                    runs += 1
+                else:
+                    new[j] = 1
+        if n - 1 < 3:
+            new[n - 1] = 1
+        return (new[0], new[1], new[2], outs), runs
+    raise KernelError(f"unknown event {event}")
+
+
+STATES: list[State] = [
+    (a, b, c, o) for o in range(3) for c in (0, 1) for b in (0, 1) for a in (0, 1)
+]
+
+
+def _check(kernel: Mapping[str, float]) -> None:
+    if set(kernel) - set(EVENTS) or any(p < 0 for p in kernel.values()):
+        raise KernelError("kernel names an unknown event or a negative probability")
+    if abs(sum(kernel.values()) - 1.0) > TOL:
+        raise KernelError("kernel probabilities must sum to one")
+
+
+def expected_runs(kernel: Mapping[str, float]) -> float:
+    """Expected runs from the empty-bases, no-out state, solving (I - Q) v = r.
+
+    Raises:
+        KernelError: If rows are not stochastic or absorption is not certain.
+    """
+    _check(kernel)
+    idx = {s: i for i, s in enumerate(STATES)}
+    q = np.zeros((len(STATES), len(STATES)))
+    r = np.zeros(len(STATES))
+    for s in STATES:
+        for ev, p in kernel.items():
+            nxt, runs = transition(s, ev)
+            r[idx[s]] += p * runs
+            if nxt is not None:
+                q[idx[s], idx[nxt]] += p
+    if max(abs(np.linalg.eigvals(q))) >= 1 - 1e-9:
+        raise KernelError("the half-inning is not absorbed with probability one")
+    v = np.linalg.solve(np.eye(len(STATES)) - q, r)
+    return float(v[idx[(0, 0, 0, 0)]])
+
+
+def simulate(kernel: Mapping[str, float], draws: int, seed: int) -> list[int]:
+    """Runs per half-inning, with runner conservation asserted at every step."""
+    _check(kernel)
+    rng = random.Random(seed)
+    events, weights = list(kernel), list(kernel.values())
+    out = []
+    for _ in range(draws):
+        s: State | None = (0, 0, 0, 0)
+        total = 0
+        for _step in range(10_000):
+            ev = rng.choices(events, weights)[0]
+            assert s is not None
+            nxt, runs = transition(s, ev)
+            if ev != "out" and nxt is not None:
+                assert sum(s[:3]) + 1 == sum(nxt[:3]) + runs, "runner conservation"
+            total += runs
+            s = nxt
+            if s is None:
+                break
+        else:
+            raise KernelError("half-inning did not end")
+        out.append(total)
+    return out
