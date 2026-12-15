@@ -223,3 +223,23 @@ def shared_shock_clearance(
     one = [min(combo) > boundary for combo in product(season_values, repeat=seasons_per_period)]
     p = sum(one) / len(one)
     return p * p
+
+
+THRESHOLD_POINTS = (0.0, 0.5, 1.0, 2.0)
+
+
+def effect_curve(g: float | None, interval: tuple[float, float] | None) -> dict[str, Any]:
+    """Where the effect and its interval sit against 0, .5, 1 and 2 wOBA points.
+
+    Used when no practical threshold is approved. It names no winner, leaves the
+    approval field empty, and never treats an unapproved threshold as zero.
+    """
+    rows = [
+        {
+            "points": t,
+            "estimate_above": None if g is None else g > t,
+            "interval_above": None if interval is None else interval[0] > t,
+        }
+        for t in THRESHOLD_POINTS
+    ]
+    return {"approved_threshold": None, "curve": rows, "winner": None}

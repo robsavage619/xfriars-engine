@@ -227,3 +227,23 @@ def check_eligibility(rows: list[EligibilityRow], protocol_digest: str) -> None:
         if key in seen:
             raise ProtocolError(f"duplicate eligibility row {key}")
         seen.add(key)
+
+
+RECONCILIATION_HOURS = 72
+
+
+def resolution_state(
+    horizon_end: datetime, now: datetime, feeds_final: bool, hours: int = RECONCILIATION_HOURS
+) -> Literal["ready", "wait", "wait_incomplete"]:
+    """Resolve only after the horizon plus the reconciliation delay, with complete final feeds.
+
+    The 72-hour delay is a proposed value, not a validated one.
+
+    Raises:
+        ProtocolError: If either time is not timezone-aware.
+    """
+    if horizon_end.tzinfo is None or now.tzinfo is None:
+        raise ProtocolError("times must be timezone-aware")
+    if (now - horizon_end).total_seconds() < hours * 3600:
+        return "wait"
+    return "ready" if feeds_final else "wait_incomplete"

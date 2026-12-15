@@ -107,3 +107,14 @@ def test_bands_add_up_to_g_and_split_by_season():
     assert shared_shock_clearance() == pytest.approx(1 / 16, abs=TOL)
     with pytest.raises(ValueError):
         interval_score(1.0, 0.0, 0.5)
+
+
+def test_effect_curve_names_no_winner_and_never_defaults_to_zero():
+    from padres_analytics.study.paired_score import effect_curve
+
+    out = effect_curve(1.2, (0.6, 1.8))
+    assert out["approved_threshold"] is None and out["winner"] is None
+    by = {r["points"]: r for r in out["curve"]}
+    assert [by[t]["interval_above"] for t in (0.0, 0.5, 1.0, 2.0)] == [True, True, False, False]
+    assert [by[t]["estimate_above"] for t in (0.0, 0.5, 1.0, 2.0)] == [True, True, True, False]
+    assert effect_curve(None, None)["curve"][0]["estimate_above"] is None

@@ -101,3 +101,15 @@ def test_eligibility_has_one_row_per_subject_and_cutoff():
         pr.check_eligibility([row("1"), row("1")], SHA)
     with pytest.raises(pr.ProtocolError, match="different protocol"):
         pr.check_eligibility([row("1", dig="b" * 64)], SHA)
+
+
+def test_resolution_waits_for_the_delay_and_complete_feeds():
+    from datetime import UTC, datetime
+
+    end = datetime(2026, 6, 30, 23, 0, tzinfo=UTC)
+    st = pr.resolution_state
+    assert st(end, datetime(2026, 7, 3, 22, 59, tzinfo=UTC), True) == "wait"
+    assert st(end, datetime(2026, 7, 4, 0, 0, tzinfo=UTC), True) == "ready"
+    assert st(end, datetime(2026, 7, 4, 0, 0, tzinfo=UTC), False) == "wait_incomplete"
+    with pytest.raises(pr.ProtocolError):
+        st(end.replace(tzinfo=None), end, True)
