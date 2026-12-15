@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 from collections.abc import Mapping
 from dataclasses import dataclass
 
@@ -80,19 +81,27 @@ def hits(
 ) -> int:
     """Count successes: at least 60 PA and actual wOBA above the window's league wOBA.
 
-    `outcome` maps id to (PA, wOBA). A name with no entry is unknown and blocks.
-    A verified wOBA of None with low PA is a missed slot.
+    `outcome` maps id to (PA, wOBA). A verified PA below 60, zero included, is a missed
+    slot whatever the wOBA. Unknown stays unknown: a name with no entry, a missing or
+    nonfinite PA, or a missing or nonfinite wOBA at 60 PA or more blocks the count.
 
     Raises:
-        ValueError: If a named hitter has no verified outcome.
+        ValueError: On a repeated name, or a hitter without a verified outcome.
     """
+    if len(set(names)) != len(names):
+        raise ValueError("repeated name in a frozen list")
     total = 0
     for i in names:
         if i not in outcome:
             raise ValueError(f"no verified outcome for {i}")
         pa, woba = outcome[i]
-        if pa is not None and pa >= MIN_PA and woba is not None and woba > league_woba:
-            total += 1
+        if pa is None or not math.isfinite(pa):
+            raise ValueError(f"unverified outcome for {i}: PA unknown")
+        if pa < MIN_PA:
+            continue
+        if woba is None or not math.isfinite(woba):
+            raise ValueError(f"unverified outcome for {i}: wOBA unknown at {pa:g} PA")
+        total += woba > league_woba
     return total
 
 

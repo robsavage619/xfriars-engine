@@ -73,3 +73,29 @@ def test_hits_gain_and_the_plan_example():
     assert fs.mean_gain([(5, 5)]) == 0.0
     with pytest.raises(ValueError):
         fs.mean_gain([])
+
+
+def test_a_repeated_name_is_refused_not_counted_again():
+    out = {i: (80.0, 0.330) for i in range(1, 11)}
+    assert fs.hits(list(range(1, 11)), out, 0.315) == 10
+    with pytest.raises(ValueError, match="repeated"):
+        fs.hits([1] * 10, out, 0.315)
+
+
+@pytest.mark.parametrize(
+    "unknown",
+    [(None, 0.330), (90.0, None), (float("nan"), 0.330), (90.0, float("nan"))],
+)
+def test_an_unknown_outcome_blocks_instead_of_counting_as_a_miss(unknown):
+    out = {i: (80.0, 0.330) for i in range(1, 11)}
+    out[5] = unknown
+    with pytest.raises(ValueError, match="unverified outcome"):
+        fs.hits(list(range(1, 11)), out, 0.315)
+
+
+def test_verified_zero_or_low_opportunity_is_a_missed_slot_not_a_block():
+    out: dict[int, tuple[float | None, float | None]] = {i: (80.0, 0.330) for i in range(1, 11)}
+    out[5] = (0.0, None)
+    out[6] = (59.0, None)
+    out[7] = (30.0, 0.500)
+    assert fs.hits(list(range(1, 11)), out, 0.315) == 7
