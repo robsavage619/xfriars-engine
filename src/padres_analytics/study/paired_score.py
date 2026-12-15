@@ -31,7 +31,14 @@ class Row:
     pre_pa: float = 0.0
 
 
+class PanelError(ValueError):
+    """The panel cannot be scored: a duplicate, bad number, missing label or empty input."""
+
+
 def _gain(rows: list[Row]) -> np.ndarray:
+    """Per-row gain. Every estimator comes through here, so an invalid panel never scores."""
+    if problems := row_problems(rows):
+        raise PanelError("; ".join(problems[:5]))
     return np.array([1000.0 * (abs(r.a - r.y) - abs(r.x - r.y)) for r in rows])
 
 
@@ -40,21 +47,25 @@ def _wmean(g: np.ndarray, w: np.ndarray) -> float | None:
     return None if total <= 0 else float((g * w).sum() / total)
 
 
-def score(rows: list[Row]) -> dict[str, Any]:
+def score(rows: list[Row], expected: set[tuple[int, str]] | None = None) -> dict[str, Any]:
     """Primary and companion estimates from unrounded predictions.
 
     Returns:
         Estimates (None when a weight total is zero), weighted MSE and RMSE for
         each arm, and the covariance identity terms.
 
+    Args:
+        rows: One row per hitter-cutoff cell.
+        expected: When given, every (season, cutoff) cell in it must have a row.
+
     Raises:
-        ValueError: On an empty input or a negative weight.
+        PanelError: On an empty panel, duplicate cell, missing label, nonfinite or
+            nonpositive weight, or a missing expected cell. Zero-opportunity rows are not
+            rate observations and belong in the eligibility ledger, not here.
     """
-    if not rows:
-        raise ValueError("no rows to score")
-    if any(r.p < 0 or r.d < 0 for r in rows):
-        raise ValueError("weights must be nonnegative")
     g = _gain(rows)
+    if expected is not None and (gone := missing_cells(rows, expected)):
+        raise PanelError(f"expected cells have no rows: {gone[:5]}")
     p = np.array([r.p for r in rows])
     d = np.array([r.d for r in rows])
     hitters = np.array([r.hitter for r in rows])
@@ -323,7 +334,7 @@ def row_problems(rows: list[Row]) -> list[str]:
     positive PA weight.
     """
     why: list[str] = []
-    seen: set[tuple[int, str]] = set()
+    seen: set[tuple[int, int, str]] = set()
     for i, r in enumerate(rows):
         if r.hitter is None or not r.cutoff or r.season is None:
             why.append(f"row {i}: missing hitter, cutoff or season label")
@@ -332,7 +343,9 @@ def row_problems(rows: list[Row]) -> list[str]:
             why.append(f"row {i}: nonfinite value")
         elif r.p <= 0:
             why.append(f"row {i}: nonpositive PA weight")
-        cell = (r.hitter, r.cutoff)
+        elif r.d < 0:
+            why.append(f"row {i}: negative denominator")
+        cell = (r.hitter, r.season, r.cutoff)
         if cell in seen:
             why.append(f"row {i}: repeated cell {cell}")
         seen.add(cell)

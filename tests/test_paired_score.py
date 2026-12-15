@@ -47,13 +47,16 @@ def test_covariance_identity_invariances_and_sign_reversal():
     assert score(swapped)["pa_weighted"] == pytest.approx(-s["pa_weighted"], abs=TOL)
 
 
-def test_zero_denominators_give_no_score_and_zero_pa_rows_move_only_opportunity():
-    z = [row(1, 0.31, 0.30, 0.30, 0, 0), row(2, 0.30, 0.302, 0.30, 0, 0)]
-    s = score(z)
-    assert s["pa_weighted"] is None and s["denominator_weighted"] is None
-    base = score(golden())
-    more = score([*golden(), row(3, 0.35, 0.30, 0.30, 0, 0)])
-    assert more["pa_weighted"] == pytest.approx(base["pa_weighted"], abs=TOL)
+def test_zero_opportunity_rows_are_not_rate_observations_and_never_score():
+    from padres_analytics.study.paired_score import PanelError
+
+    with pytest.raises(PanelError):
+        score([row(1, 0.31, 0.30, 0.30, 0, 0), row(2, 0.30, 0.302, 0.30, 0, 0)])
+    with pytest.raises(PanelError):
+        score([*golden(), row(3, 0.35, 0.30, 0.30, 0, 0)])
+    zero_denominator = score([row(1, 0.31, 0.30, 0.30, 5, 0)])
+    assert zero_denominator["pa_weighted"] is not None
+    assert zero_denominator["denominator_weighted"] is None
     with pytest.raises(ValueError):
         score([])
     with pytest.raises(ValueError):
@@ -68,7 +71,7 @@ def test_crossed_bootstrap_reproduces_and_the_shared_shock_has_no_spread():
     one = crossed_bootstrap(rows, "season", draws=300)
     assert one == crossed_bootstrap(rows, "season", draws=300)
     assert one["interval"] == pytest.approx([10.0, 10.0])
-    zero = [row(1, 0.31, 0.3, 0.3, 0, 0, 2016, "a"), row(2, 0.31, 0.3, 0.3, 5, 5, 2017, "b")]
+    zero = [row(1, 0.31, 0.3, 0.3, 5, 5, 2016, "a"), row(2, 0.31, 0.3, 0.3, 5, 5, 2017, "b")]
     assert crossed_bootstrap(zero, "season", draws=200)["interval"] is None
     assert effective_weight(golden()) == pytest.approx(100**2 / (100 + 8100), abs=TOL)
 
@@ -190,3 +193,60 @@ def test_missing_cells_names_a_missed_date():
     rows = [Row(1, "2020-0", 2020, 0.3, 0.3, 0.3, 50.0, 100.0)]
     assert missing_cells(rows, {(2020, "2020-0"), (2020, "2020-1")}) == [(2020, "2020-1")]
     assert missing_cells(rows, {(2020, "2020-0")}) == []
+
+
+def _panel():
+    return [
+        Row(h, f"c{c}", 2020 + (c % 2), 0.31 + 0.002 * h, 0.30, 0.32 + 0.001 * c, 50.0 + h, 40.0)
+        for h in range(4)
+        for c in range(3)
+    ]
+
+
+def test_a_duplicated_observation_cannot_change_a_result_it_must_be_refused():
+    from padres_analytics.study import paired_score as ps
+
+    rows = _panel()
+    dup = [*rows, rows[0]]
+    for call in (
+        lambda r: ps.score(r),
+        lambda r: ps.crossed_bootstrap(r, by="season", draws=50),
+        lambda r: ps.jackknife_t_interval(r),
+        lambda r: ps.band_contributions(r),
+        lambda r: ps.by_season(r),
+        lambda r: ps.leave_one_season_out(r),
+        lambda r: ps.group_check(r, {h: "g" for h in range(4)}),
+    ):
+        call(rows)
+        with pytest.raises(ps.PanelError):
+            call(dup)
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        Row(1, "", 2020, 0.3, 0.3, 0.3, 50.0, 40.0),
+        Row(1, "c9", 2020, float("nan"), 0.3, 0.3, 50.0, 40.0),
+        Row(1, "c9", 2020, 0.3, 0.3, 0.3, 0.0, 40.0),
+        Row(1, "c9", 2020, 0.3, 0.3, 0.3, 50.0, -1.0),
+        Row(1, "c9", 2020, 0.3, 0.3, 0.3, float("inf"), 40.0),
+    ],
+)
+def test_invalid_rows_are_refused_at_every_scoring_entry(bad):
+    from padres_analytics.study import paired_score as ps
+
+    rows = [*_panel(), bad]
+    with pytest.raises(ps.PanelError):
+        ps.score(rows)
+    with pytest.raises(ps.PanelError):
+        ps.jackknife_t_interval(rows)
+
+
+def test_an_incomplete_expected_panel_is_refused_when_the_expectation_is_given():
+    from padres_analytics.study import paired_score as ps
+
+    rows = _panel()
+    expected = {(r.season, r.cutoff) for r in rows} | {(2020, "c9")}
+    ps.score(rows)
+    with pytest.raises(ps.PanelError):
+        ps.score(rows, expected=expected)
