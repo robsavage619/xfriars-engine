@@ -85,3 +85,16 @@ def test_reliability_curve_rises_with_sample_size_and_matches_theory():
     var_noise = np.mean(p * (1 - p))
     theory = var_true / (var_true + var_noise / 100)
     assert abs(rel[1] - theory) < 0.08
+
+
+def test_persistence_by_player_widens_the_interval_when_players_repeat():
+    g = rng(11)
+    n = 150
+    skill = np.repeat(g.normal(size=n), 4)
+    a = skill + g.normal(scale=0.5, size=n * 4)
+    b = skill + g.normal(scale=0.5, size=n * 4)
+    ids = np.repeat(np.arange(n), 4)
+    rows = ms.persistence(a, b, draws=300)
+    cl = ms.persistence(a, b, draws=300, groups=ids)
+    assert cl["r"] == rows["r"]
+    assert cl["ci95"][1] - cl["ci95"][0] > rows["ci95"][1] - rows["ci95"][0]

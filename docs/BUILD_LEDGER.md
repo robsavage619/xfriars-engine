@@ -207,3 +207,13 @@ Reading: this supports the stress suite's result that power is the binding probl
 ### Correction: the xwOBA held-out gain is era-bound (2026-12-15)
 
 The earlier held-out check (xwOBA adds to wOBA for next-season wOBA) was fit on 2015 to 2018 and 2021 origins and tested on 2022 to 2024 origins. Breaking the same panel out by origin season shows the gain is not stable: absolute-error gain over same-season wOBA, after removing each season's league-mean error from both arms (so level shifts do not drive it), is 0.15, -0.48, 1.19 and -0.26 wOBA points for 2015 to 2018 origins and 2.76, 2.12, 3.95 and 2.22 for 2021 to 2024. The test window sat entirely in the favorable era. The `xwoba` card keeps `held_out_validated` for 2022 to 2024 and now names the limit in `failure_conditions` and `heldout_era_note`. Cause is untested: a 2019 change in the xwOBA model (sprint speed on weakly hit balls) or better tracking are candidates. No claim that xwOBA beats same-season wOBA before 2021 is supported.
+
+### Referee review of the xwOBA claims, and what changed (2026-12-15)
+
+Independent referee verdict: REVISE (frame_mismatch, overconfidence, evidence_gap). I re-ran its checks and they hold.
+- The earlier correction overstated. Replacing wOBA with xwOBA loses its edge before 2021, but adding xwOBA to wOBA is positive in every origin season: leave-one-origin-out squared-error gain, in millionths, is 20, 29, 60 and 17 for 2015 to 2018 and 52, 84, 119 and 82 for 2021 to 2024. Per-origin player-bootstrap intervals exclude zero only for 2022, 2023 and 2024. So the sentence "no gain before 2021" is withdrawn; the supported statement is a smaller positive gain that cannot be told from zero season by season.
+- The era gain figures are weighted by the target season's PA. That weight was unstated and it moves single seasons by up to a point; read the era contrast, not single seasons.
+- Persistence windows were mislabeled: the origins are 2015 to 2018 and 2021 to 2024, not through 2025. Persistence intervals were row bootstraps; they are now player-clustered (`persistence(groups=)`), slightly wider: barrel .79 (.76 to .81), exit velocity .76 (.73 to .79), wOBA .50 (.45 to .54), xwOBA .67 (.62 to .70), sprint speed .95 (.94 to .96), xwOBA gap .27 (.23 to .31).
+- The gap persists more in the older era: .32 (.25 to .38) for 2015 to 2018 origins, .19 (.13 to .24) for 2021 to 2024. The pooled .27 leans on the older era. "Not luck alone" still holds in both.
+- All claims are for returning regulars (100+ batted balls or plate appearances in both seasons).
+The cards carry the corrected text and numbers.

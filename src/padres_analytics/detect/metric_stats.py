@@ -47,17 +47,26 @@ def persistence(
     w: ArrayLike | None = None,
     draws: int = DRAWS,
     seed: int = SEED,
+    groups: ArrayLike | None = None,
 ) -> dict[str, Any]:
     """Year-to-year weighted correlation of one metric for the same players, with a bootstrap CI.
 
-    Each row is a different player, so resampling rows is resampling players. A bootstrap
-    draw whose resample is constant is skipped and counted.
+    Pass `groups` (a player id per row) when a player contributes several season pairs: the
+    bootstrap then resamples whole players, so repeats do not shrink the interval. Without
+    it rows are treated as independent. A draw whose resample is constant is skipped.
     """
     a, b = np.asarray(now, float), np.asarray(nxt, float)
     wt = np.ones_like(a) if w is None else np.asarray(w, float)
     r = weighted_corr(a, b, wt)
     est, skipped = [], 0
-    for idx in _boot(len(a), draws, seed):
+    if groups is None:
+        picks = _boot(len(a), draws, seed)
+    else:
+        labels, inv = np.unique(np.asarray(groups), return_inverse=True)
+        members = [np.flatnonzero(inv == i) for i in range(len(labels))]
+        draws_by_player = _boot(len(labels), draws, seed)
+        picks = [np.concatenate([members[j] for j in row]) for row in draws_by_player]
+    for idx in picks:
         try:
             est.append(weighted_corr(a[idx], b[idx], wt[idx]))
         except ValueError:

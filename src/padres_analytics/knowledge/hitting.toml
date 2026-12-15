@@ -24,7 +24,7 @@ evidence_level = "measured"
 family = "contact_quality"
 park_adjusted = false
 location_based = false
-measured = { persistence_r = 0.792, persistence_ci95 = [0.775, 0.808], persistence_n = 2430, persistence_window = "consecutive-season pairs 2015 to 2025 excluding 2019 to 2020 and 2026, both seasons 100+ batted ball events, weighted by the smaller count, laptop database", reliability_events = [25, 50, 100, 150, 200], reliability = [0.284, 0.461, 0.656, 0.732, 0.791], reliability_window = "2026 regular season batted balls, one split-half draw of N events per player averaged over 30 random splits, Spearman-Brown; players with at least N events, so the pool shrinks as N grows (469, 466, 406, 340, 271 players); barrel is launch_speed_angle code 6; laptop database" }
+measured = { persistence_r = 0.792, persistence_ci95 = [0.762, 0.814], persistence_n = 2430, persistence_window = "consecutive-season pairs with origin seasons 2015 to 2018 and 2021 to 2024, 95% interval from a bootstrap over players, returning regulars only, both seasons 100+ batted ball events, weighted by the smaller count, laptop database", reliability_events = [25, 50, 100, 150, 200], reliability = [0.284, 0.461, 0.656, 0.732, 0.791], reliability_window = "2026 regular season batted balls, one split-half draw of N events per player averaged over 30 random splits, Spearman-Brown; players with at least N events, so the pool shrinks as N grows (469, 466, 406, 340, 271 players); barrel is launch_speed_angle code 6; laptop database" }
 
 [[card.sources]]
 url = "https://www.mlb.com/glossary/statcast/barrel"
@@ -88,7 +88,7 @@ evidence_level = "measured"
 family = "contact_quality"
 park_adjusted = false
 location_based = false
-measured = { persistence_r = 0.762, persistence_ci95 = [0.743, 0.780], persistence_n = 2430, persistence_window = "consecutive-season pairs 2015 to 2025 excluding 2019 to 2020 and 2026, both seasons 100+ batted ball events, weighted by the smaller count, laptop database", reliability_events = [25, 50, 100, 150, 200], reliability = [0.463, 0.634, 0.778, 0.824, 0.866], reliability_window = "2026 regular season batted balls, one split-half draw of N events per player averaged over 30 random splits, Spearman-Brown; players with at least N events, so the pool shrinks as N grows (469, 466, 406, 340, 271 players); barrel is launch_speed_angle code 6; laptop database" }
+measured = { persistence_r = 0.762, persistence_ci95 = [0.73, 0.786], persistence_n = 2430, persistence_window = "consecutive-season pairs with origin seasons 2015 to 2018 and 2021 to 2024, 95% interval from a bootstrap over players, returning regulars only, both seasons 100+ batted ball events, weighted by the smaller count, laptop database", reliability_events = [25, 50, 100, 150, 200], reliability = [0.463, 0.634, 0.778, 0.824, 0.866], reliability_window = "2026 regular season batted balls, one split-half draw of N events per player averaged over 30 random splits, Spearman-Brown; players with at least N events, so the pool shrinks as N grows (469, 466, 406, 340, 271 players); barrel is launch_speed_angle code 6; laptop database" }
 
 [[card.sources]]
 url = "https://www.mlb.com/glossary/statcast/exit-velocity"
@@ -148,7 +148,7 @@ evidence_level = "measured"
 family = "outcome"
 park_adjusted = false
 location_based = false
-measured = { persistence_r = 0.498, persistence_ci95 = [0.464, 0.531], persistence_n = 2430, persistence_window = "consecutive-season pairs 2015 to 2025 excluding 2019 to 2020 and 2026, both seasons 100+ batted ball events, weighted by the smaller count, laptop database" }
+measured = { persistence_r = 0.498, persistence_ci95 = [0.445, 0.543], persistence_n = 2430, persistence_window = "consecutive-season pairs with origin seasons 2015 to 2018 and 2021 to 2024, 95% interval from a bootstrap over players, returning regulars only, both seasons 100+ batted ball events, weighted by the smaller count, laptop database" }
 
 [[card.sources]]
 url = "https://www.mlb.com/glossary/advanced-stats/weighted-on-base-average"
@@ -173,12 +173,12 @@ applies_from = 2015
 sample_limits = "As wOBA."
 contextual_influences = ["sprint speed on weakly hit balls since 2019"]
 competing_explanations = ["a model output, not an observation"]
-failure_conditions = ["a model refit changes past values", "the held-out gain is for 2022 to 2024 origins only; origins 2015 to 2018 show no gain over same-season wOBA, so the result is era-bound"]
+failure_conditions = ["a model refit changes past values", "the held-out gain is significant only for 2022 to 2024 origins; origins 2015 to 2021 show a smaller positive gain whose per-origin interval includes zero, and xwOBA alone loses its edge over wOBA before 2021"]
 evidence_level = "held_out_validated"
 family = "expected"
 park_adjusted = false
 location_based = false
-measured = { persistence_r = 0.665, persistence_ci95 = [0.638, 0.691], persistence_n = 2430, persistence_window = "consecutive-season pairs 2015 to 2025 excluding 2019 to 2020 and 2026, both seasons 100+ batted ball events, weighted by the smaller count, laptop database", heldout_target = "next-season wOBA", heldout_baseline = "same-season wOBA", heldout_mse_baseline = 0.001143, heldout_mse_with_xwoba = 0.001058, heldout_gain_ci95 = [0.000053, 0.000118], heldout_n_test = 915, heldout_era_note = "absolute-error gain over same-season wOBA by origin season, wOBA points, after removing each season mean error: 2015 0.15, 2016 -0.48, 2017 1.19, 2018 -0.26, 2021 2.76, 2022 2.12, 2023 3.95, 2024 2.22", heldout_window = "fit on seasons 2015 to 2018 and 2021 pairs (1,515 rows), tested on 2022 to 2024 pairs (915 rows); bootstrap over players; laptop database" }
+measured = { persistence_r = 0.665, persistence_ci95 = [0.62, 0.704], persistence_n = 2430, persistence_window = "consecutive-season pairs with origin seasons 2015 to 2018 and 2021 to 2024, 95% interval from a bootstrap over players, returning regulars only, both seasons 100+ batted ball events, weighted by the smaller count, laptop database", heldout_target = "next-season wOBA", heldout_baseline = "same-season wOBA", heldout_mse_baseline = 0.001143, heldout_mse_with_xwoba = 0.001058, heldout_gain_ci95 = [0.000053, 0.000118], heldout_n_test = 915, heldout_era_note = "xwOBA alone versus same-season wOBA, absolute-error gain in wOBA points weighted by target-season PA after removing each season mean error, by origin season: 2015 0.15, 2016 -0.48, 2017 1.19, 2018 -0.26, 2021 2.76, 2022 2.12, 2023 3.95, 2024 2.22. Adding xwOBA to wOBA, leave-one-origin-out squared-error gain in millionths with player-bootstrap 95% interval: 2015 20 (-48 to 90), 2016 29 (-40 to 106), 2017 60 (-4 to 115), 2018 17 (-50 to 79), 2021 52 (-23 to 122), 2022 84 (26 to 147), 2023 119 (49 to 192), 2024 82 (25 to 136)", heldout_window = "fit on seasons 2015 to 2018 and 2021 pairs (1,515 rows), tested on 2022 to 2024 pairs (915 rows); bootstrap over players; laptop database" }
 
 [[card.links]]
 target = "woba"
@@ -214,7 +214,7 @@ evidence_level = "measured"
 family = "speed"
 park_adjusted = false
 location_based = false
-measured = { persistence_r = 0.950, persistence_ci95 = [0.945, 0.955], persistence_n = 2430, persistence_window = "consecutive-season pairs 2015 to 2025 excluding 2019 to 2020 and 2026, both seasons 100+ batted ball events, weighted by the smaller count, laptop database" }
+measured = { persistence_r = 0.950, persistence_ci95 = [0.943, 0.957], persistence_n = 2430, persistence_window = "consecutive-season pairs with origin seasons 2015 to 2018 and 2021 to 2024, 95% interval from a bootstrap over players, returning regulars only, both seasons 100+ batted ball events, weighted by the smaller count, laptop database" }
 
 [[card.sources]]
 url = "https://www.mlb.com/glossary/statcast/sprint-speed"
@@ -334,7 +334,7 @@ evidence_level = "measured"
 family = "expected"
 park_adjusted = false
 location_based = false
-measured = { persistence_r = 0.272, persistence_ci95 = [0.234, 0.309], persistence_n = 2792, persistence_window = "consecutive-season pairs 2015 to 2025 excluding 2019 to 2020 and 2026, both seasons 100+ plate appearances (the registry filter), weighted by the smaller PA count, laptop database" }
+measured = { persistence_r = 0.272, persistence_ci95 = [0.225, 0.314], persistence_n = 2792, persistence_by_era = "origins 2015 to 2018: 0.318 (0.252 to 0.375); origins 2021 to 2024: 0.187 (0.131 to 0.243)", persistence_window = "consecutive-season pairs with origin seasons 2015 to 2018 and 2021 to 2024, 95% interval from a bootstrap over players, returning regulars only, both seasons 100+ plate appearances (the registry filter), weighted by the smaller PA count, laptop database; the pooled value leans on the older era" }
 
 [[card.links]]
 target = "xwoba"
