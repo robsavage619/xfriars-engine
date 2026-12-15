@@ -150,3 +150,11 @@ Each defect was reproduced with a failing test first, then fixed. Full suite aft
 - Phase 6 (daily research cycle): Not started; the scheduling and registry infrastructure it would reuse has not been mapped yet.
 - Phase 7 (prove the engine learns): Partly built (memory arms, pairing); no real questions, no blinded evaluation run.
 - Phase 8 (end-to-end investigation): Not started; depends on Phases 2 and 3.
+
+## Phase 3 start: sourced metric cards (2026-12-15)
+
+State: Implemented, unit tested. Seven hitting cards (`src/padres_analytics/knowledge/hitting.toml`) load into the relations library; each has an MLB glossary source with access date. Five carry a measured year-to-year persistence from the laptop database (barrel rate .79, average exit velocity .76, wOBA .50, xwOBA .67, sprint speed .95; 2,430 player pairs, 2015 to 2025 excluding 2019 to 2020 and 2026, 100+ batted ball events both seasons, bootstrap intervals on each card). These are measured persistence only; no card is `held_out_validated`.
+
+Barrel rate versus barrels per plate appearance: in 70 of those 2,430 pairs barrel rate rose while barrels per plate appearance fell. The cause is that barrels per plate appearance equals barrel rate times batted balls per plate appearance, and the second term fell in the sampled rows. This is recorded as a link on the card, not a validated mechanism.
+
+Limits: hard-hit rate is definition-sourced only (the laptop `hard_hit_percent` column is empty); the 2020 season and 2026 are excluded from persistence, 2019 is excluded because the pair crosses 2020; seven cards are a start, not the metric knowledge system; stabilization points, formulas for park and era adjustment, pitching, fielding and baserunning cards, and the contradiction register are not built. No card has been independently reviewed.

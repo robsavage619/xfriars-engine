@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import cast
 
 import pytest
 from pydantic import ValidationError
@@ -85,3 +86,24 @@ def test_an_exact_cycle_between_cards_is_refused_when_the_library_is_seeded(tmp_
     cards = load_cards(write(tmp_path, linked("a", "b"), linked("b", "a")))
     with pytest.raises(RelationError, match="cycle"):
         to_library(cards)
+
+
+def test_the_shipped_hitting_cards_load_and_seed_a_library():
+    cards = load_cards()
+    lib = to_library(cards)
+    assert {"barrel_rate", "barrels_per_pa", "xwoba", "woba"} <= set(cards)
+    assert lib.compound_eligible(list(cards)) == list(cards)
+    assert lib.causal_reverse("barrel_rate") == ["barrels_per_pa"]
+    for c in cards.values():
+        assert all(s.url.startswith("https://") for s in c.sources)
+        if c.evidence_level == "measured":
+            lo, hi = cast("list[float]", c.measured["persistence_ci95"])
+            assert lo <= cast("float", c.measured["persistence_r"]) <= hi
+
+
+def test_barrel_rate_can_rise_while_barrels_per_pa_falls():
+    # barrels/PA is barrel rate times batted balls per PA, so fewer batted balls can win.
+    brl0, bbe0, pa0 = 0.080, 0.70, 600
+    brl1, bbe1, pa1 = 0.084, 0.62, 600
+    assert brl1 > brl0 and brl1 * bbe1 < brl0 * bbe0
+    assert pa0 == pa1
