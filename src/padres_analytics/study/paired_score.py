@@ -7,6 +7,7 @@ Diagnostics only: no verdict, threshold or approval lives here.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from itertools import product
 from typing import Any
 
 import numpy as np
@@ -27,6 +28,7 @@ class Row:
     y: float
     p: float
     d: float
+    pre_pa: float = 0.0
 
 
 def _gain(rows: list[Row]) -> np.ndarray:
@@ -116,3 +118,108 @@ def effective_weight(rows: list[Row]) -> float:
     """Concentration (sum p)^2 / sum p^2 of the PA weights."""
     p = np.array([r.p for r in rows])
     return float(p.sum() ** 2 / (p**2).sum()) if (p**2).sum() > 0 else 0.0
+
+
+FUTURE_BANDS = ((1, 29), (30, 59), (60, 89), (90, None))
+PRE_BANDS = ((100, 199), (200, 399), (400, None))
+
+
+def _band(value: float, bands: tuple[tuple[int, int | None], ...]) -> str | None:
+    for lo, hi in bands:
+        if value >= lo and (hi is None or value <= hi):
+            return f"{lo}-{hi}" if hi is not None else f"{lo}+"
+    return None
+
+
+def band_contributions(rows: list[Row], future: bool = True) -> dict[str, float]:
+    """Each band's share of G: sum over the band of p*g, divided by total p.
+
+    Future-PA bands are diagnostics only: future opportunity is never a feature
+    and never defines an actionable subgroup. Rows outside every band are left out,
+    so the bands add up to G only when they cover all rows.
+    """
+    g = _gain(rows)
+    total = sum(r.p for r in rows)
+    out: dict[str, float] = {}
+    if total <= 0:
+        return out
+    for r, gi in zip(rows, g, strict=True):
+        key = _band(r.p if future else r.pre_pa, FUTURE_BANDS if future else PRE_BANDS)
+        if key is not None:
+            out[key] = out.get(key, 0.0) + r.p * float(gi) / total
+    return out
+
+
+def by_season(rows: list[Row]) -> dict[int, float | None]:
+    """Signed PA-weighted effect for each season."""
+    out: dict[int, float | None] = {}
+    for s in sorted({r.season for r in rows}):
+        part = [r for r in rows if r.season == s]
+        out[s] = _wmean(_gain(part), np.array([r.p for r in part]))
+    return out
+
+
+def leave_one_season_out(rows: list[Row]) -> dict[int, float | None]:
+    """G with each season removed in turn."""
+    out: dict[int, float | None] = {}
+    for s in sorted({r.season for r in rows}):
+        part = [r for r in rows if r.season != s]
+        out[s] = _wmean(_gain(part), np.array([r.p for r in part])) if part else None
+    return out
+
+
+def interval_score(lower: float, upper: float, y: float, penalty: float = 10.0) -> float:
+    """U - L plus penalty times the distance outside the interval."""
+    if lower > upper:
+        raise ValueError("interval is not ordered")
+    return upper - lower + penalty * max(lower - y, 0.0) + penalty * max(y - upper, 0.0)
+
+
+def opportunity_mae(predicted: list[float], actual: list[float]) -> float:
+    """Mean absolute PA error over every player, actual zeros included."""
+    if not predicted or len(predicted) != len(actual):
+        raise ValueError("need equal, nonempty lists")
+    return float(np.mean(np.abs(np.array(predicted) - np.array(actual))))
+
+
+def group_check(
+    rows: list[Row],
+    groups: dict[int, str],
+    max_degradation: float = 1.0,
+    min_rows: int = 30,
+    min_dates: int = 5,
+) -> dict[str, dict[str, Any]]:
+    """Per registered group: rows, dates, G and whether support or degradation fails.
+
+    Proposed diagnostics, not a safety proof. `groups` maps hitter to group.
+    """
+    out: dict[str, dict[str, Any]] = {}
+    for name in sorted(set(groups.values())):
+        part = [r for r in rows if groups.get(r.hitter) == name]
+        g = _wmean(_gain(part), np.array([r.p for r in part])) if part else None
+        dates = len({r.cutoff for r in part})
+        out[name] = {
+            "rows": len(part),
+            "dates": dates,
+            "g": g,
+            "thin": len(part) < min_rows or dates < min_dates,
+            "degraded": g is not None and g < -max_degradation,
+        }
+    return out
+
+
+def shared_shock_clearance(
+    season_values: tuple[float, float] = (0.5, 1.5),
+    seasons_per_period: int = 2,
+    boundary: float = 1.0,
+) -> float:
+    """Exact probability that a season-bootstrap lower bound clears the boundary in both periods.
+
+    True gain is the mean of `season_values`. Each season is one of the two values
+    with equal probability, independent across the two periods. The bootstrap lower
+    bound of a period is the smallest mean any resample can give, which is its
+    smallest season value. A period clears when that exceeds the boundary.
+    """
+    one = [min(combo) > boundary for combo in product(season_values, repeat=seasons_per_period)]
+    p = sum(one) / len(one)
+    return p * p

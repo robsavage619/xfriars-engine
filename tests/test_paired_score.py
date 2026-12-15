@@ -71,3 +71,39 @@ def test_crossed_bootstrap_reproduces_and_the_shared_shock_has_no_spread():
     zero = [row(1, 0.31, 0.3, 0.3, 0, 0, 2016, "a"), row(2, 0.31, 0.3, 0.3, 5, 5, 2017, "b")]
     assert crossed_bootstrap(zero, "season", draws=200)["interval"] is None
     assert effective_weight(golden()) == pytest.approx(100**2 / (100 + 8100), abs=TOL)
+
+
+def test_bands_add_up_to_g_and_split_by_season():
+    rows = [
+        Row(1, "c1", 2020, 0.31, 0.30, 0.30, 10, 9, 150),
+        Row(2, "c1", 2020, 0.30, 0.302, 0.30, 90, 90, 300),
+        Row(3, "c2", 2021, 0.32, 0.30, 0.30, 45, 45, 500),
+    ]
+    from padres_analytics.study.paired_score import (
+        band_contributions,
+        by_season,
+        group_check,
+        interval_score,
+        leave_one_season_out,
+        opportunity_mae,
+        shared_shock_clearance,
+    )
+
+    g = score(rows)["pa_weighted"]
+    assert sum(band_contributions(rows).values()) == pytest.approx(g, abs=TOL)
+    assert set(band_contributions(rows)) == {"1-29", "30-59", "90+"}
+    assert sum(band_contributions(rows, future=False).values()) == pytest.approx(g, abs=TOL)
+    s = by_season(rows)
+    assert s[2020] == pytest.approx(-0.8, abs=TOL) and s[2021] == pytest.approx(20.0, abs=TOL)
+    loo = leave_one_season_out(rows)
+    assert loo[2021] == pytest.approx(-0.8, abs=TOL)
+    assert loo[2020] == pytest.approx(20.0, abs=TOL)
+    assert leave_one_season_out([rows[0]])[2020] is None
+    assert interval_score(0.28, 0.34, 0.30) == pytest.approx(0.06)
+    assert interval_score(0.28, 0.34, 0.40) == pytest.approx(0.06 + 10 * 0.06)
+    assert opportunity_mae([10, 0], [14, 3]) == pytest.approx(3.5)
+    chk = group_check(rows, {1: "a", 2: "a", 3: "b"})
+    assert chk["a"]["thin"] and chk["a"]["rows"] == 2 and not chk["a"]["degraded"]
+    assert shared_shock_clearance() == pytest.approx(1 / 16, abs=TOL)
+    with pytest.raises(ValueError):
+        interval_score(1.0, 0.0, 0.5)
