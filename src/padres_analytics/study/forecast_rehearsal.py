@@ -105,13 +105,14 @@ def _cutoff_frame(conn: duckdb.DuckDBPyConnection, cutoff: date) -> dict[str, An
             "league_woba": wmean, "league_xwoba": xmean}  # fmt: skip
 
 
-def _outcomes(conn: duckdb.DuckDBPyConnection, cutoff: date) -> dict[int, tuple[float, float]]:
+def _outcomes(conn: duckdb.DuckDBPyConnection, cutoff: date) -> dict[int, tuple[float, float, int]]:
+    """Per hitter: wOBA numerator, wOBA denominator units, and true plate appearances."""
     rows = conn.execute(
-        "SELECT batter, sum(w), sum(d) FROM _pa WHERE game_date > ? AND game_date <= ? "
-        "GROUP BY batter",
+        "SELECT batter, sum(w), sum(d), count(*) FILTER (WHERE is_pa) FROM _pa "
+        "WHERE game_date > ? AND game_date <= ? GROUP BY batter",
         [cutoff, cutoff + timedelta(days=WINDOW_DAYS)],
     ).fetchall()
-    return {r[0]: (r[1], r[2]) for r in rows}
+    return {r[0]: (r[1], r[2], r[3]) for r in rows}
 
 
 def window(conn: duckdb.DuckDBPyConnection, cutoff: date) -> dict[str, Any]:
@@ -123,14 +124,17 @@ def window(conn: duckdb.DuckDBPyConnection, cutoff: date) -> dict[str, Any]:
     out = _outcomes(conn, cutoff)
     scored, zero = [], 0
     for batter, f in frame["cohort"].items():
-        num, den = out.get(batter, (0.0, 0.0))
+        num, den, true_pa = out.get(batter, (0.0, 0.0, 0))
         if den <= 0:
             zero += 1
             continue
         actual = num / den
         scored.append(
             {
-                "batter": batter, "pa_out": den,
+                "batter": batter,
+                # legacy key: wOBA denominator units, not plate appearances
+                "pa_out": den,
+                "true_pa_out": true_pa,
                 "e_actual": abs(f["actual"] - actual),
                 "e_expected": abs(f["expected"] - actual),
                 "e_league": abs(f["league"] - actual),
@@ -159,6 +163,8 @@ def summarize(rows: list[dict[str, Any]]) -> dict[str, Any]:
         },
         "outcome_pa_quantiles": [float(q) for q in np.quantile(arr["pa_out"], [0.1, 0.5, 0.9])],
     }  # fmt: skip
+    if all("true_pa_out" in r for r in rows):
+        arr["true_pa_out"] = np.array([r["true_pa_out"] for r in rows], dtype=float)
     rng = np.random.default_rng(SEED)
     for name, key in (("vs_actual", "e_actual"), ("vs_league", "e_league")):
         diff = arr[key] - arr["e_expected"]
@@ -174,6 +180,10 @@ def summarize(rows: list[dict[str, Any]]) -> dict[str, Any]:
             "pa_weighted_diff_points": round(
                 float((diff * arr["pa_out"]).sum() / arr["pa_out"].sum()) * 1000, 3
             ),
+            "denominator_weighted_diff_points": round(
+                float((diff * arr["pa_out"]).sum() / arr["pa_out"].sum()) * 1000, 3
+            ),
+            **_true_pa_weighted(arr, diff),
             "detectable_effect_points": round(2.8 * se * 1000, 3),
         }
     return out
@@ -239,3 +249,11 @@ def rehearse(conn: duckdb.DuckDBPyConnection, seasons: tuple[int, ...] = SEASONS
         "by_season": by_season,
         "by_window": by_window,
     }
+
+
+def _true_pa_weighted(arr: dict[str, Any], diff: Any) -> dict[str, Any]:
+    """Gain weighted by true future plate appearances, or nothing without them."""
+    if "true_pa_out" not in arr or float(arr["true_pa_out"].sum()) <= 0:
+        return {}
+    w = arr["true_pa_out"]
+    return {"true_pa_weighted_diff_points": round(float((diff * w).sum() / w.sum()) * 1000, 3)}

@@ -115,3 +115,15 @@ def test_rehearse_refuses_a_season_whose_pa_check_fails(db):
     out = fr.rehearse(db, (2016,))
     assert "2016" in out["seasons_refused"] and out["seasons_run"] == []
     assert out["status"].startswith("exploratory")
+
+
+def test_true_pa_differs_from_denominator_for_a_strikeout_and_a_sacrifice(db):
+    """Two future PA, a strikeout (denominator 1) and a sacrifice bunt (0)."""
+    seed_season(db)
+    day = START + timedelta(days=31)
+    pas(db, 1, 1, day, w=0.0, event="strikeout", est=None)
+    pas(db, 1, 1, day, w=0.0, event="sac_bunt", est=None)
+    db.execute("UPDATE statcast_all_pitches SET woba_denom = 0 WHERE events = 'sac_bunt'")
+    fr._load(db, 2016)
+    _, denom, true_pa = fr._outcomes(db, START + timedelta(days=30))[1]
+    assert (denom, true_pa) == (1, 2)

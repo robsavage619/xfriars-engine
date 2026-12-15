@@ -6,7 +6,7 @@ import hashlib
 import json
 import math
 import random
-from datetime import datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from statistics import fmean, pvariance, stdev
 from typing import Annotated, Any, Literal, Self
@@ -18,6 +18,7 @@ from padres_analytics.study import bullpen
 from padres_analytics.study.replay import Key, decide
 
 PREFIX = "series-sim-v1/"
+PREFIX_V2 = "series-sim-v2/"
 Rate = Annotated[float, Field(ge=0)]
 FATIGUE_KEYS = {"0", "1", "2", "3"}
 
@@ -139,6 +140,18 @@ def _slot_outs(demand: int, slots: list[Slot]) -> list[int]:
     return base
 
 
+def _prior_streak(last: str | None, streak: int, day: date) -> int:
+    """Consecutive prior dates ending before `day`, given the last appearance."""
+    if last is None:
+        return 0
+    gap = (day - date.fromisoformat(last)).days
+    if gap == 1:
+        return streak
+    if gap == 0:
+        return streak - 1
+    return 0
+
+
 def run(
     packet: dict[str, Any],
     model: Model,
@@ -150,6 +163,7 @@ def run(
     fixed: bool = False,
     demand_override: list[int] | None = None,
     only: set[str] | None = None,
+    calendar_aware: bool = False,
 ) -> dict[str, list[int]]:
     """Simulate every option over the same shared variates.
 
@@ -163,6 +177,9 @@ def run(
         fixed: Hold latent rates and game shocks at 1, leaving run noise only.
         demand_override: Actual outs per game, replacing the sampled demand.
         only: Pitcher keys to simulate. Defaults to every pitcher in the model.
+        calendar_aware: Version 2 workload. A streak counts consecutive calendar
+            dates, so a gap in a pitcher's appearances or an unplayed date resets it
+            and a second game on one date adds nothing. False keeps v1 behavior.
 
     Returns:
         Series bullpen runs allowed per draw for each option.
@@ -176,6 +193,8 @@ def run(
         raise ValueError("demand_override must have one value per game")
     pids = sorted(only if only is not None else model.rates, key=int)
     start = {p: packet["workload"][p]["consecutive_days"] for p in pids}
+    packet_day = datetime.fromisoformat(packet["as_of"][:-1]).date()
+    dates = [date.fromisoformat(g["date"]) for g in packet["schedule"]]
     out: dict[str, list[int]] = {name: [] for name in assignments}
     for i in range(draws):
         seed_text = f"{seed}/{scenario}/{i}"
@@ -191,6 +210,11 @@ def run(
         uniforms = [[[rng.random() for _ in range(n)] for n in row] for row in counts]
         for name, mapping in assignments.items():
             extra = dict.fromkeys(pids, 0)
+            seen_last: dict[str, str | None] = {
+                p: (packet_day - timedelta(days=1)).isoformat() if start[p] > 0 else None
+                for p in pids
+            }
+            seen_streak = dict(start)
             runs = 0
             for g in range(games):
                 left = {p: model.max_outs[p] for p in pids}
@@ -206,7 +230,11 @@ def run(
                         left[who] -= 1
                         today.add(who)
                         placed += 1
-                        tired = model.fatigue[str(min(3, start[who] + extra[who]))]
+                        if calendar_aware:
+                            prior = _prior_streak(seen_last[who], seen_streak[who], dates[g])
+                        else:
+                            prior = start[who] + extra[who]
+                        tired = model.fatigue[str(min(3, prior))]
                         tired = 1 + (tired - 1) * sc.fatigue_multiplier
                         mean = (
                             model.rates[who].rate
@@ -216,11 +244,18 @@ def run(
                             * tired
                             * sc.rate_multiplier
                         )
+                        if mean < 0:
+                            raise ValueError(f"NEGATIVE_RATE/{name}/{scenario}")
                         runs += _poisson(mean, u)
                 if placed != demand[g]:
                     raise ValueError(f"UNALLOCATED/{name}/{scenario}")
                 for who in today:
                     extra[who] += 1
+                    day_g = dates[g].isoformat()
+                    if seen_last[who] != day_g:
+                        prior = _prior_streak(seen_last[who], seen_streak[who], dates[g])
+                        seen_streak[who] = prior + 1
+                        seen_last[who] = day_g
             out[name].append(runs)
     return out
 
@@ -253,6 +288,7 @@ def replay_input(
     decision_at: str | None = None,
     revision: int = 1,
     previous: str | None = None,
+    calendar_aware: bool = False,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """Build the replay input and the diagnostics from files already read."""
     packet = json.loads(packet_bytes)
@@ -262,7 +298,7 @@ def replay_input(
     if {int(p) for p in model.rates} - ids:
         raise ValueError("model prices a pitcher missing from the packet")
     hold_state, hold_reason = _eligibility(opts.hold, packet)
-    if hold_state == "no":
+    if hold_state == "no" or (calendar_aware and hold_state == "unknown"):
         raise ValueError(f"hold is unusable: {hold_reason}")
     maps = {"hold": opts.hold, **opts.challengers}
     elig = {name: _eligibility(m, packet) for name, m in maps.items()}
@@ -279,8 +315,8 @@ def replay_input(
         "options": {},
     }
     for sc in model.scenarios:
-        full = run(packet, model, live, sc, draws, seed)
-        flat = run(packet, model, live, sc, draws, seed, fixed=True)
+        full = run(packet, model, live, sc, draws, seed, calendar_aware=calendar_aware)
+        flat = run(packet, model, live, sc, draws, seed, fixed=True, calendar_aware=calendar_aware)
         for name, runs in full.items():
             outcomes[name][sc] = runs
             if name == "hold":
@@ -289,10 +325,11 @@ def replay_input(
             noise = [a - b for a, b in zip(flat["hold"], flat[name], strict=True)]
             total_var = pvariance(gain)
             share = 0.0 if total_var == 0 else max(0.0, 1 - pvariance(noise) / total_var)
+            label = "variance_sensitivity" if calendar_aware else "model_uncertainty_share"
             diag["options"].setdefault(name, {})[sc] = {
                 "mean_gain": fmean(gain),
                 "mc_se": stdev(gain) / math.sqrt(draws) if draws > 1 else None,
-                "model_uncertainty_share": share,
+                label: share,
             }
     options = []
     for name in maps:
@@ -328,7 +365,8 @@ def replay_input(
                 "status": "pass" if packet["complete"] else "not_run",
             }
         ],
-        "model": PREFIX + hashlib.sha256(model_raw.encode()).hexdigest(),
+        "model": (PREFIX_V2 if calendar_aware else PREFIX)
+        + hashlib.sha256(model_raw.encode()).hexdigest(),
         "draws": [f"d{i + 1}" for i in range(draws)],
         "scenarios": list(model.scenarios),
         "options": options,

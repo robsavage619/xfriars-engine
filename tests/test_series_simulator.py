@@ -317,3 +317,71 @@ def test_cli_simulate_and_errors(tmp_path: Path):
     assert json.loads((tmp_path / "d.json").read_text())["draws"] == 50
     (tmp_path / "model.json").write_text(json.dumps({**model(), "extra": 1}))
     assert run.invoke(app, [*args[:-2], "--diagnostics", str(tmp_path / "d2.json")]).exit_code == 2
+
+
+def _gap_packet(dates):
+    pk = packet()
+    pk["schedule"] = [{"game_pk": 900 + i, "date": d} for i, d in enumerate(dates)]
+    return pk
+
+
+def _fatigue_model():
+    m = model(rates=(0.5, 0.5, 0.5, 0.5), sd=0.0, shock=0.0)
+    m["demand"] = [9]
+    m["fatigue"] = {"0": 1.0, "1": 1.0, "2": 3.0, "3": 3.0}
+    return m
+
+
+def test_v1_ignores_calendar_gaps_and_v2_resets_the_streak():
+    mdl = models(_fatigue_model())
+    maps = {"hold": series.load_options(json.dumps(options()), mdl).hold}
+    near = _gap_packet(["2026-06-01", "2026-06-02", "2026-06-03"])
+    far = _gap_packet(["2026-06-01", "2026-06-02", "2026-06-06"])
+
+    def go(pk, aware):
+        return series.run(pk, mdl, maps, "base", 300, "s", calendar_aware=aware)["hold"]
+
+    assert go(near, False) == go(far, False)
+    assert go(near, True) == go(near, False)
+    assert fmean(go(far, True)) < fmean(go(near, True))
+
+
+def test_doubleheader_adds_no_second_consecutive_date():
+    m = _fatigue_model()
+    m["fatigue"] = {"0": 1.0, "1": 2.0, "2": 4.0, "3": 4.0}
+    mdl = models(m)
+    maps = {"hold": series.load_options(json.dumps(options()), mdl).hold}
+    dh = _gap_packet(["2026-06-01", "2026-06-01", "2026-06-02"])
+    far = _gap_packet(["2026-06-01", "2026-06-01", "2026-06-05"])
+    a = series.run(dh, mdl, maps, "base", 200, "s", calendar_aware=True)["hold"]
+    b = series.run(far, mdl, maps, "base", 200, "s", calendar_aware=True)["hold"]
+    v1 = series.run(dh, mdl, maps, "base", 200, "s")["hold"]
+    assert fmean(a) > fmean(b)
+    assert fmean(v1) > fmean(a)
+
+
+def test_negative_rate_is_rejected_and_unknown_hold_defers_in_v2():
+    m = model()
+    m["fatigue"] = {"0": 1.0, "1": 0.5, "2": 0.5, "3": 0.5}
+    m["scenarios"]["bad"] = {
+        "demand_multiplier": 1.0,
+        "rate_multiplier": 1.0,
+        "fatigue_multiplier": 5.0,
+    }
+    pk = packet()
+    pk["workload"] = {str(p): {"consecutive_days": 1} for p in PIDS}
+    with pytest.raises(ValueError, match="NEGATIVE_RATE"):
+        runs(options(), scen="bad", m=m, pk=pk, draws=5)
+    with pytest.raises(ValueError, match="hold is unusable"):
+        series.replay_input(
+            packet_bytes=bullpen.canonical(packet({13: "unknown"})),
+            model_raw=json.dumps(model()),
+            options_raw=json.dumps(options()),
+            policy=POLICY,
+            draws=5,
+            seed="s",
+            case_id="sim",
+            mode="synthetic",
+            expires=EXPIRES,
+            calendar_aware=True,
+        )
