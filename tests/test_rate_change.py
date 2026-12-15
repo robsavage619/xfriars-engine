@@ -36,3 +36,43 @@ def test_absent_category_is_unsupported_and_bad_shares_refuse():
     assert d.unsupported == pytest.approx(0.2, abs=TOL)
     with pytest.raises(ValueError):
         decompose({"a": 0.5}, {"a": 0.1}, {"a": 1.0}, {"a": 0.1})
+
+
+def test_standardizing_to_the_first_mix_removes_the_mix_effect():
+    from padres_analytics.detect.rate_change import standardize
+
+    s0 = {"a": 0.5, "b": 0.5}
+    s1 = {"a": 0.2, "b": 0.8}
+    r = {"a": 0.4, "b": 0.1}
+    out = standardize(s0, r, s1, r)
+    assert not out.suppressed
+    assert out.raw1 < out.raw0
+    assert out.adjusted0 == pytest.approx(out.adjusted1)
+    assert out.retained0 == out.retained1 == pytest.approx(1.0)
+
+
+def test_adjusted_comparison_is_withheld_below_ninety_percent_retained_mass():
+    from padres_analytics.detect.rate_change import standardize
+
+    s0 = {"a": 0.85, "b": 0.15}
+    s1 = {"a": 0.85, "c": 0.15}
+    out = standardize(s0, {"a": 0.3, "b": 0.2}, s1, {"a": 0.35, "c": 0.9})
+    assert out.suppressed and out.adjusted0 is None and out.adjusted1 is None
+    assert out.retained0 == pytest.approx(0.85) and out.categories == ("a",)
+    kept = standardize(
+        {"a": 0.95, "b": 0.05}, {"a": 0.3, "b": 0.2}, {"a": 0.95, "c": 0.05},
+        {"a": 0.35, "c": 0.9},
+    )  # fmt: skip
+    assert kept.adjusted0 is not None and kept.adjusted1 is not None
+    assert not kept.suppressed and kept.adjusted1 - kept.adjusted0 == pytest.approx(0.05)
+
+
+def test_thin_cells_leave_the_support_and_bad_shares_are_refused():
+    from padres_analytics.detect.rate_change import standardize
+
+    s = {"a": 0.5, "b": 0.5}
+    r = {"a": 0.3, "b": 0.2}
+    out = standardize(s, r, s, r, {"a": 100, "b": 3}, {"a": 100, "b": 100}, min_n=10)
+    assert out.categories == ("a",) and out.suppressed
+    with pytest.raises(ValueError):
+        standardize({"a": 0.9}, r, s, r)
