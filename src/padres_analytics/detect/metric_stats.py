@@ -97,14 +97,16 @@ def held_out_gain(
     candidate: list[int],
     draws: int = DRAWS,
     seed: int = SEED,
+    groups: ArrayLike | None = None,
 ) -> dict[str, Any]:
     """Squared-error improvement on unseen rows from adding columns to a baseline.
 
     Fits least squares on training rows twice: baseline columns only, then baseline plus
     `candidate` columns. Reports mean test squared error for each and the mean per-row
     improvement (positive means the candidate helps), with a bootstrap interval over
-    test rows. A candidate is informative only when the interval excludes zero on the
-    held-out rows; training fit alone never counts.
+    test rows, or over `groups` (such as players) when rows repeat a unit. A candidate is
+    informative only when the interval excludes zero on the held-out rows; training fit
+    alone never counts.
     """
     xtr, xte = np.asarray(x_train, float), np.asarray(x_test, float)
     ytr, yte = np.asarray(y_train, float), np.asarray(y_test, float)
@@ -113,7 +115,13 @@ def held_out_gain(
     e0 = _fit_mse(xtr[:, base], ytr, xte[:, base], yte)
     e1 = _fit_mse(xtr[:, full], ytr, xte[:, full], yte)
     d = e0 - e1
-    boots = d[_boot(len(d), draws, seed)].mean(axis=1)
+    if groups is None:
+        boots = d[_boot(len(d), draws, seed)].mean(axis=1)
+    else:
+        labels, inv = np.unique(np.asarray(groups), return_inverse=True)
+        sums, counts = np.bincount(inv, weights=d), np.bincount(inv)
+        pick = _boot(len(labels), draws, seed)
+        boots = sums[pick].sum(axis=1) / counts[pick].sum(axis=1)
     lo, hi = np.quantile(boots, [0.025, 0.975])
     return {
         "mse_baseline": float(e0.mean()), "mse_candidate": float(e1.mean()),

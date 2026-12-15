@@ -173,11 +173,17 @@ sample_limits = "As wOBA."
 contextual_influences = ["sprint speed on weakly hit balls since 2019"]
 competing_explanations = ["a model output, not an observation"]
 failure_conditions = ["a model refit changes past values"]
-evidence_level = "measured"
+evidence_level = "held_out_validated"
 family = "expected"
 park_adjusted = false
 location_based = false
-measured = { persistence_r = 0.665, persistence_ci95 = [0.638, 0.691], persistence_n = 2430, persistence_window = "consecutive-season pairs 2015 to 2025 excluding 2019 to 2020 and 2026, both seasons 100+ batted ball events, weighted by the smaller count, laptop database" }
+measured = { persistence_r = 0.665, persistence_ci95 = [0.638, 0.691], persistence_n = 2430, persistence_window = "consecutive-season pairs 2015 to 2025 excluding 2019 to 2020 and 2026, both seasons 100+ batted ball events, weighted by the smaller count, laptop database", heldout_target = "next-season wOBA", heldout_baseline = "same-season wOBA", heldout_mse_baseline = 0.001143, heldout_mse_with_xwoba = 0.001058, heldout_gain_ci95 = [0.000053, 0.000118], heldout_n_test = 915, heldout_window = "fit on seasons 2015 to 2018 and 2021 pairs (1,515 rows), tested on 2022 to 2024 pairs (915 rows); bootstrap over players; laptop database" }
+
+[[card.links]]
+target = "woba"
+kind = "predictive"
+falsifier = "xwOBA stops lowering next-season wOBA squared error on seasons held out from the fit, or the interval over players includes zero."
+
 
 [[card.sources]]
 url = "https://www.mlb.com/glossary/statcast/expected-woba"

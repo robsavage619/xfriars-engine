@@ -158,3 +158,9 @@ State: Implemented, unit tested. Seven hitting cards (`src/padres_analytics/know
 Barrel rate versus barrels per plate appearance: in 70 of those 2,430 pairs barrel rate rose while barrels per plate appearance fell. The cause is that barrels per plate appearance equals barrel rate times batted balls per plate appearance, and the second term fell in the sampled rows. This is recorded as a link on the card, not a validated mechanism.
 
 Limits: hard-hit rate is definition-sourced only (the laptop `hard_hit_percent` column is empty); the 2020 season and 2026 are excluded from persistence, 2019 is excluded because the pair crosses 2020; seven cards are a start, not the metric knowledge system; stabilization points, formulas for park and era adjustment, pitching, fielding and baserunning cards, and the contradiction register are not built. No card has been independently reviewed.
+
+### Held-out check: xwOBA for next-season wOBA (2026-12-15)
+
+State: Tested against real baseball data (laptop database); not independently verified. Baseline is same-season wOBA; adding xwOBA lowers next-season wOBA squared error from 0.001143 to 0.001058 on held-out pairs (2022 to 2024 origins, 915 rows), gain 0.000085 with a 95% interval of 0.000053 to 0.000118 from a bootstrap over players. Fit on 2015 to 2018 and 2021 origins (1,515 rows). The card `xwoba` moved to `held_out_validated`.
+
+Limits: one fit and one split, no rolling-origin repeat; squared error only, not calibration or a decision threshold; barrel rate plus exit velocity also help (gain 0.000047, interval 0.000016 to 0.000079) but less than xwOBA; 2019 to 2020 origins are excluded; not tested in a different league or era; this says xwOBA carries information beyond wOBA for next-year wOBA, not that it is the best predictor.

@@ -58,3 +58,17 @@ def test_a_truly_informative_candidate_gains_on_held_out_rows_and_noise_does_not
     junk = ms.held_out_gain(x[tr], y[tr], x[te], y[te], [0], [2], draws=500)
     assert real["ci95"][0] > 0 and real["gain"] > 0.2
     assert junk["ci95"][0] <= 0 <= junk["ci95"][1] or abs(junk["gain"]) < 0.01
+
+
+def test_group_bootstrap_widens_the_interval_when_rows_repeat_a_unit():
+    g = rng(5)
+    n = 300
+    unit = g.normal(size=n)
+    x = np.column_stack([np.zeros(n * 4), np.repeat(unit, 4)])
+    y = np.repeat(unit, 4) * 0.2 + g.normal(size=n * 4)
+    ids = np.repeat(np.arange(n), 4)
+    tr, te = slice(0, 600), slice(600, 1200)
+    rows = ms.held_out_gain(x[tr], y[tr], x[te], y[te], [0], [1], draws=400)
+    cl = ms.held_out_gain(x[tr], y[tr], x[te], y[te], [0], [1], draws=400, groups=ids[te])
+    assert cl["gain"] == pytest.approx(rows["gain"])
+    assert cl["ci95"][1] - cl["ci95"][0] > rows["ci95"][1] - rows["ci95"][0]

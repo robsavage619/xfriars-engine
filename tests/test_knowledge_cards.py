@@ -107,3 +107,12 @@ def test_barrel_rate_can_rise_while_barrels_per_pa_falls():
     brl1, bbe1, pa1 = 0.084, 0.62, 600
     assert brl1 > brl0 and brl1 * bbe1 < brl0 * bbe0
     assert pa0 == pa1
+
+
+def test_xwoba_holds_the_only_held_out_level_and_its_interval_excludes_zero():
+    cards = load_cards()
+    held = [c.id for c in cards.values() if c.evidence_level == "held_out_validated"]
+    assert held == ["xwoba"]
+    lo, hi = cast("list[float]", cards["xwoba"].measured["heldout_gain_ci95"])
+    assert 0 < lo < hi
+    assert [link.target for link in cards["xwoba"].links] == ["woba"]
