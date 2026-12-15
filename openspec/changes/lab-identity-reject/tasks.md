@@ -11,7 +11,7 @@
 - [x] 3.2 `identity-allow` rule `rejected_claim`, listed first.
 
 ## 4. Run on the iMac
-- [ ] 4.1 Backup, `pad init`, dry run of the seed file, record counts. Expect C5 25 to 9. Then `--write`, then `identity-allow --write`, then C2 to C5 status.
+- [x] 4.1 Backup, `pad init`, dry run of the seed file, record counts. Result: C5 25 to 11 (three records left out, see evaluation.md). Then `--write`, then `identity-allow --write`, then C2 to C5 status.
 
 ## 5. Close
-- [ ] 5.1 Ruff, pyright, full suite against the 22-test baseline, mutation checks, docs, commit.
+- [x] 5.1 Ruff, pyright, full suite against the 22-test baseline, mutation checks, docs, commit.

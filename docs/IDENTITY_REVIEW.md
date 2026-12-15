@@ -91,3 +91,7 @@ Proposed, not applied: leave the allowlist as written. Review `paepj101`/`paepj8
 
 1. C2, C3 and C4 entries: done above.
 2. C5: still open, and an allowlist is the wrong tool for the 14 two-ID people who are two different people merged by our Lahman join. The proposal above rejects those ID claims instead, which then needs C3 entries for the rejected records. Two disagreement rows are register errors and keep C5 failing until the register is fixed. Build it when a cross-source study is planned.
+
+## Rejections written on 2026-12-15
+
+14 rejections stored in `xw_lahman_rejections` on the iMac, reviewer Rob: `gilyalu01`, `hallch03`, `kingwi01`, `lockhaj01`, `lottra01`, `mcclubo02`, `millebu02`, `parkeal01`, `rossdi01`, `woolred01`, `wrighre01` and `youngno01` on both claims, `williwo03` on bbref and `smither02` on retro. Each record is the one that does not match the register person its IDs map to, by name and birth year. `lockhaj01` is the probable case (initials A. J. against Hubert, a year apart). Not rejected, because the comparison does not say which claim is wrong: `turneto02`, `williro02` and `williro03`. C5 is now 11 rows: those two pairs, `hughesa01` and `smithge05` (register errors), `kellyjo01`/`kellyho99`, `frazege99`/`frazge99`, `smithch11`/`smithch12`, and the four unresolved pairs. To undo a rejection, delete its row; the allowlist entry for the 12 unmapped records goes with it (reason starts `[rejected_claim]`).
