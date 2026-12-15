@@ -4092,6 +4092,33 @@ def lab_backup_run(
     raise typer.Exit(0 if out["verdict"] == "pass" else 1)
 
 
+@lab_app.command("identity-allow")
+def lab_identity_allow(
+    reviewer: str = typer.Option(..., "--reviewer", help="Name recorded in every reason."),
+    write: bool = typer.Option(False, "--write", help="Insert the entries; default is a dry run."),
+) -> None:
+    """Match the unmapped IDs in C2, C3 and C4 to rules and, with --write, allowlist them."""
+    from padres_analytics.storage.history import run_checks
+    from padres_analytics.study import identity_allow
+
+    configure_logging()
+    with _release_connection() as conn:
+        out = identity_allow.plan(conn)
+        report: dict[str, object] = {"counts": out["counts"], "unmatched": out["unmatched"]}
+        if write:
+            if out["unmatched"]:
+                typer.echo(json.dumps(report, indent=2, sort_keys=True))
+                typer.echo("refused: IDs match no rule; nothing written", err=True)
+                raise typer.Exit(2)
+            try:
+                report["write"] = identity_allow.write(conn, out["entries"], reviewer)
+            except identity_allow.IdentityError as exc:
+                typer.echo(f"refused: {exc}", err=True)
+                raise typer.Exit(2) from exc
+            report["checks"] = {r.name: r.status for r in run_checks(conn, ("C2", "C3", "C4"))}
+    typer.echo(json.dumps(report, indent=2, sort_keys=True))
+
+
 @lab_app.command("rights-coverage")
 def lab_rights_coverage(
     as_of: str | None = typer.Option(None, "--as-of", help="YYYY-MM-DD decision date."),

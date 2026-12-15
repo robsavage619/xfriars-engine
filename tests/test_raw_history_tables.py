@@ -33,6 +33,10 @@ ALLOWLIST: dict[str, str] = {
         "bullpen outs and runs per pitcher and game from retrosheet_events; the conformed "
         "views list games only and carry no pitcher columns"
     ),
+    "study/identity_allow.py": (
+        "classifies the IDs the register cannot map from retrosheet_events, lahman_people, "
+        "lahman_batting and lahman_pitching; the review needs each source's own rows"
+    ),
 }
 
 
