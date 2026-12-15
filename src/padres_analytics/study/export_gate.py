@@ -82,3 +82,22 @@ def fingerprint(c: Claim) -> str:
     """Digest of the claim and its rendered sentence, so numbers reproduce from artifacts."""
     body = {"claim": asdict(c), "text": render(c)}
     return hashlib.sha256(json.dumps(body, sort_keys=True).encode()).hexdigest()
+
+
+def audit_caption(text: str, claims: list[Claim]) -> list[str]:
+    """Every reason a caption built from these claims cannot go out.
+
+    Runs each claim through `gate`, refuses causal phrases in the free text, and
+    reuses the live digit audit so every number in the caption is held by a claim.
+    Additive: `tweets/verify.py` is not changed, and nothing here publishes.
+    """
+    from padres_analytics.tweets.verify import digit_audit
+
+    if not claims:
+        return ["no claim behind this caption"]
+    why = [f"{c.subject}: {r}" for c in claims for r in gate(c)]
+    low = text.lower()
+    why += [f"causal phrase in text: {p}" for p in sorted(CAUSAL) if p in low]
+    facts = {"claims": [asdict(c) for c in claims], "text": [render(c) for c in claims]}
+    why += [f"number not held by a claim: {t}" for t in digit_audit(text, facts)]
+    return why

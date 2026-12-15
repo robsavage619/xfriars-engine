@@ -45,3 +45,17 @@ def test_text_comes_from_fields_and_the_digest_tracks_every_field():
         {"adjusted": True},
     ):
         assert fingerprint(replace(c, **change)) != fingerprint(c)
+
+
+def test_a_caption_needs_cleared_claims_and_only_their_numbers():
+    from padres_analytics.study.export_gate import audit_caption
+
+    ok = claim()
+    text = render(ok)
+    assert audit_caption(text, [ok]) == []
+    assert audit_caption(text, []) == ["no claim behind this caption"]
+    bad = audit_caption(text + " That drove 99 more wins.", [ok])
+    assert any("causal phrase" in r for r in bad)
+    assert any("99" in r for r in bad)
+    blocked = audit_caption(text, [claim(approved_by=None)])
+    assert any("no human approval" in r for r in blocked)
