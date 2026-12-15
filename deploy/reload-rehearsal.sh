@@ -76,8 +76,8 @@ PY
 }
 
 ALL="sync init negro_pull negro_load lahman_pull lahman_load register_load retro_ref tran_unzip \
-retro_tran_load gamelog_fetch gamelogs_load ingest_history mlb_backfill mlb_tx_pull transactions_load \
-stance_load statcast_pull statcast_load statcast_leaders_2025 \
+retro_tran_load gamelog_fetch gamelogs_load ingest_history mlb_backfill mlb_tx_pull ingest_transactions transactions_load \
+stance_load league_seasons leaders milb lineups statcast_pull statcast_load statcast_leaders_2025 \
 chadwick_clone events_load counts"
 
 run sync uv sync --no-dev --frozen
@@ -95,8 +95,13 @@ run gamelogs_load py private/gamelogs_load.py
 run ingest_history uv run --no-dev --frozen pad ingest history
 run mlb_backfill py private/mlb_history_backfill.py
 run mlb_tx_pull py private/imac_queue.py
+run ingest_transactions uv run --no-dev --frozen pad ingest transactions --since 2010-01-01
 run transactions_load py private/transactions_load.py
 run stance_load py private/stance_load.py
+run league_seasons uv run --no-dev --frozen pad ingest league-seasons --start 2015
+run leaders uv run --no-dev --frozen pad ingest leaders
+run milb uv run --no-dev --frozen pad ingest milb
+run lineups uv run --no-dev --frozen pad ingest lineups
 run statcast_pull py private/statcast_league_backfill.py
 run statcast_load py private/statcast_history_load.py
 run statcast_leaders_2025 uv run --no-dev --frozen pad ingest statcast --season 2025
