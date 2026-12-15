@@ -167,3 +167,26 @@ def test_two_way_jackknife_holds_the_boundary_rate_near_nominal():
     sc = Scenario(hitter_sd=3.0, hitter_season_sd=2.0)
     out = clearance_rate(1.0, 1.0, 300, sc, method="jackknife_t2", centered=True)
     assert out["wilson95"][0] <= 0.05 and out["rate"] <= 0.06
+
+
+def test_row_problems_flags_missing_labels_bad_numbers_and_repeats():
+    from padres_analytics.study.paired_score import row_problems
+
+    good = Row(1, "2020-0", 2020, 0.3, 0.3, 0.3, 50.0, 100.0)
+    assert row_problems([good, Row(2, "2020-0", 2020, 0.3, 0.3, 0.3, 50.0, 100.0)]) == []
+    assert row_problems([]) == ["no rows"]
+    assert any("missing" in w for w in row_problems([Row(1, "", 2020, 0.3, 0.3, 0.3, 5.0, 1.0)]))
+    nan = Row(1, "c", 2020, float("nan"), 0.3, 0.3, 5.0, 1.0)
+    assert any("nonfinite" in w for w in row_problems([nan]))
+    assert any(
+        "nonpositive" in w for w in row_problems([Row(1, "c", 2020, 0.3, 0.3, 0.3, 0.0, 1.0)])
+    )
+    assert any("repeated" in w for w in row_problems([good, good]))
+
+
+def test_missing_cells_names_a_missed_date():
+    from padres_analytics.study.paired_score import missing_cells
+
+    rows = [Row(1, "2020-0", 2020, 0.3, 0.3, 0.3, 50.0, 100.0)]
+    assert missing_cells(rows, {(2020, "2020-0"), (2020, "2020-1")}) == [(2020, "2020-1")]
+    assert missing_cells(rows, {(2020, "2020-0")}) == []

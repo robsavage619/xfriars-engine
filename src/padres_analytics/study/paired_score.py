@@ -313,3 +313,35 @@ def jackknife_t_interval(
         "g": full, "se": se, "df": n - 1, "clusters": n,
         "interval": [full - t * se, full + t * se], "t": t,
     }  # fmt: skip
+
+
+def row_problems(rows: list[Row]) -> list[str]:
+    """Reasons a panel cannot be scored: missing labels, bad numbers, repeated cells.
+
+    A panel with any reason must hold, never be scored on what remains. Checks that each
+    (hitter, cutoff) cell appears once, labels are present, and numbers are finite with
+    positive PA weight.
+    """
+    why: list[str] = []
+    seen: set[tuple[int, str]] = set()
+    for i, r in enumerate(rows):
+        if r.hitter is None or not r.cutoff or r.season is None:
+            why.append(f"row {i}: missing hitter, cutoff or season label")
+        nums = (r.a, r.x, r.y, r.p, r.d)
+        if not all(isinstance(v, (int, float)) and np.isfinite(v) for v in nums):
+            why.append(f"row {i}: nonfinite value")
+        elif r.p <= 0:
+            why.append(f"row {i}: nonpositive PA weight")
+        cell = (r.hitter, r.cutoff)
+        if cell in seen:
+            why.append(f"row {i}: repeated cell {cell}")
+        seen.add(cell)
+    if not rows:
+        why.append("no rows")
+    return why
+
+
+def missing_cells(rows: list[Row], expected: set[tuple[int, str]]) -> list[tuple[int, str]]:
+    """Expected (season, cutoff) cells that have no row at all, i.e. a missed date."""
+    present = {(r.season, r.cutoff) for r in rows}
+    return sorted(expected - present)
