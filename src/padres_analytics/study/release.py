@@ -64,7 +64,7 @@ def _ambiguous_people(conn: duckdb.DuckDBPyConnection) -> set[str]:
     ).fetchall():
         people.add(pk)
     for (detail,) in conn.execute(
-        "SELECT detail FROM xw_ambiguous WHERE kind = 'lahman_bbref_retro_disagree'"
+        "SELECT detail FROM xw_ambiguous WHERE kind LIKE '%bbref_retro_disagree'"
     ).fetchall():
         m = _PAIR.search(str(detail))
         if m:
