@@ -39,6 +39,26 @@ Four Lahman players whose `bbrefID` and `retroID` name two different register pe
 
 C5's rule is "empty", so it cannot pass while any of these exist, and there is no allowlist for it.
 
+## Where the C5 error sits (2026-12-15)
+
+Method. For each of the 25 C5 rows I compared every Lahman record with Retrosheet's biographical record for the retro ID the pair shares: given name, birth year and, where the file has them, debut date. Retrosheet's information was obtained free of charge from and is copyrighted by Retrosheet (www.retrosheet.org); this section keeps only IDs, classes and counts. The 21 two-ID people and the 4 bbref/retro disagreements were checked separately.
+
+The register does not merge anyone. The merge happens in our Lahman join (`storage/history.py`), which gives a Lahman record the person key of whatever bbrefID or retroID that record names. When two Lahman records name the same ID, both take one key. So the fault is in the ID fields of the Lahman record that names an ID belonging to someone else, and the fix is local to our join.
+
+| Class | People | What it means |
+|---|---|---|
+| Two different people | 12 | One Lahman record matches the biographical record and the other does not (different name, or birth years 20 to 60 apart): `mcclubo01`/`mcclubo02`, `kingwi01`/`kingdo01`, `turneto01`/`turneto02`, `youngno01`/`youngha02`, `milleed04`/`millebu02`, `rosswi01`/`rossdi01`, `wrighre01`/`wrighhe01`, `wooldch01`/`woolred01`, `gilyalu01`/`gillipe01`, `parkebi01`/`parkeal01`, `lottra01`/`lottho01`, `hallch02`/`hallch03` |
+| Two different people, probable | 2 | Middle or first initials differ and a year is a year off: `lockhaj01`/`lockhhu01`, `williro02`/`williro03` |
+| One person recorded twice | 1 | Same name, birth year and debut date: `kellyjo01`/`kellyho99` |
+| One person recorded twice, probable | 2 | Same first name and birth year, surname spelled two ways or a nickname: `frazege99`/`frazge99`, `smithch11`/`smithch12` |
+| Unresolved | 4 | No retro ID or no usable name or year: `smith14`/`smith04`, `clay01`/`clay02`, `johnsbo03`/`johnsbo05`, `brownba02`/`brownb01` |
+
+The 4 bbref/retro disagreements. In 3 (`hughesa01`, `smithge05`, `williwo03`) the Lahman record agrees with the biographical record on given name and birth year, so the register person on the other side of the conflict is the one that does not fit. In 1 (`smither02`) the Lahman birth year matches its bbref person and not the person its retro ID names, so that record's retro ID belongs to someone else.
+
+What this means. 14 of the 21 two-ID people are two different people, 3 are one person recorded twice, and 4 cannot be settled with these sources. The failure that matters for joins is the 14: both records take one person key, so a cross-source join would add the second person's rows to the first. An allowlist would accept that. It is not safe, because it hides the wrong merge instead of removing it.
+
+Proposed, not built: a small table of Lahman player IDs whose bbref or retro claim is rejected, one row per ID with the evidence above, applied in the Lahman join so the record takes no key. It would clear the 14 and the 4 disagreements by rule, leave the 3 duplicates and 4 unresolved for review, and keep C5 empty rather than allowlisted. About half a day with tests. Waiting for a planned cross-source study, as the referee advised, is the alternative; nothing needs it today.
+
 ## What is safe to allowlist and what is not
 
 The referee found that the release lookup read ambiguities only under the cohort's own source, so a Statcast or Retrosheet cohort would have mapped a person that Lahman merges. Fixed on 2026-12-14: the lookup now marks a person ambiguous when any ambiguity row touches them, whatever source the row is filed under (the 25 rows touch 29 people on the iMac), with tests for all four kinds of row. The Padres 40-man cohort is unchanged: 38 mapped, 2 unseen.
@@ -56,7 +76,7 @@ Method. Retrosheet's `biofile0.csv` (ID, name, birth date, debut dates; data thr
 | Class | IDs | Meaning |
 |---|---|---|
 | Different person | 82 | In the file, and no sibling shares both surname and birth year. Examples: `haywb102`, `powem104`, `burgj101`, `pagep102`, `abrej103` |
-| Same person as a sibling | 2 | `paepj101` and `paepj801` share name and full birth date in the file. `hendl101` matches the register's `hendl110` on name and birth year only, and `hendl110` is not in the file, so it is probable, not confirmed |
+| Same person as a sibling | 2 (1 confirmed, 1 probable) | `paepj101` and `paepj801` share name and full birth date in the file. `hendl101` matches the register's `hendl110` on name and birth year only, and `hendl110` is not in the file, so it is probable, not confirmed |
 | Unresolved | 103 | 9 are absent from the file: `rivem101`, `jonew106`, `evanh103`, `friee101`, `leacf102`, `oceaf101`, `hickn102`, `cresr102`, `devim102`. 94 are in the file but a same-surname sibling has no birth date on one side. Examples: `smite112`, `jonej109`, `burkp102`, `reedc101`, `willc105` |
 
 What remains unresolved. Most of the 94 are Negro League players with no birth date in the file, so nothing in it separates them from a same-surname sibling. Settling them needs a second source (SABR bio, bWAR's Negro League pages, or Lahman's own link where it has one; 9 of the 187 already carry a Lahman link in the register data). The 82 "different" rows hold as "no known sibling is this person", not as proof of who the person is. For 50 the call rests on surname plus birth year. For the other 32 the file has no birth date, so it rests on a surname mismatch alone.
@@ -66,4 +86,4 @@ Proposed, not applied: leave the allowlist as written. Review `paepj101`/`paepj8
 ## Decisions for Rob
 
 1. C2, C3 and C4 entries: done above.
-2. C5: still open. The lookup now marks every person an ambiguity touches in any source, so a C5 allowlist is safe to add. The alternative is to keep "empty" and fix Lahman's IDs at the source.
+2. C5: still open, and an allowlist is the wrong tool. 14 of the 21 two-ID people are two different people merged by our Lahman join, so a list would hide wrong merges. The proposal above rejects the bad ID claims instead. Build it when a cross-source study is planned, or sooner if you want C5 to pass.
