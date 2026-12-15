@@ -50,3 +50,37 @@ def test_bad_inputs_are_refused():
         simulate(g, {}, {1: "W"}, 1, "s")
     with pytest.raises(ValueError, match="bad game"):
         simulate([Game(1, 1, 2, 1.5)], {}, DIV, 1, "s")
+
+
+LEAGUE = {"E": "AL", "C": "AL", "W": "AL"}
+DIVS = {1: "E", 2: "E", 3: "E", 4: "C", 5: "C", 6: "C", 7: "W", 8: "W", 9: "W"}
+
+
+def field(w):
+    from padres_analytics.study.league_sim import playoff_field
+
+    return playoff_field(dict(zip(range(1, 10), w, strict=True)), DIVS, LEAGUE)
+
+
+def test_playoff_field_has_three_winners_three_wild_cards_and_two_byes():
+    out = field([95, 88, 80, 90, 87, 70, 85, 86, 60])
+    assert [c for c, s in out.items() if s == "bye"] == [1, 4]
+    assert sorted(c for c, s in out.items() if s in ("in", "bye")) == [1, 2, 4, 5, 7, 8]
+    assert out[7] == "in" and out[3] == out[6] == out[9] == "out"
+
+
+def test_ties_that_change_a_result_stay_unresolved():
+    bye_tie = field([95, 70, 60, 90, 65, 62, 90, 64, 61])
+    assert bye_tie[1] == "bye" and bye_tie[4] == bye_tie[7] == "unresolved"
+    wc_tie = field([95, 88, 80, 90, 87, 70, 85, 86, 60])
+    assert "unresolved" not in wc_tie.values()
+    edge = field([95, 88, 86, 90, 87, 86, 85, 70, 60])
+    assert edge[2] == edge[5] == "in" and edge[3] == edge[6] == "unresolved"
+    div_tie = field([95, 95, 80, 90, 70, 60, 85, 65, 61])
+    assert div_tie[1] == div_tie[2] == "unresolved"
+
+
+def test_playoff_statuses_sum_to_one_per_club():
+    out = simulate(season(), {}, DIV, 200, "s", {"W": "NL", "E": "NL"})
+    for c in DIV:
+        assert sum(out.playoffs[c].values()) == 200
