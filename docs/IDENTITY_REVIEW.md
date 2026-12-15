@@ -45,7 +45,11 @@ The referee found that the release lookup read ambiguities only under the cohort
 
 An allowlist entry makes C2, C3 or C4 pass for that ID. It does not make a claim about that person safe: the release check's per-person lookup (R5) still reports an unmapped ID as excluded, and it fails the release until someone accepts it. The only code that asks for the cross-source capability today is the release check, so the per-person guard is in place. The data model's ordering rule asked for that before any entry is written. Any new path that calls `can_support` for cross-source claims has to do the same lookup.
 
+## Written on 2026-12-15
+
+`pad lab identity-allow` matched every unmapped ID to a rule and wrote 1,300 entries to `xw_allowlist` on the iMac, reviewer Rob: `outside_game_logs` 357, `umpire_only` 1, `game_log_only_lahman_known` 1, `no_id_no_major_record` 799, `id_not_in_register` 29, `negro_league_bwar` 112, `bwar_other` 1. No ID was left without a rule, and C2, C3 and C4 now pass. C5 still fails with its 25 conflicts, so a cross-source release still fails. Each reason carries its rule, its facts and the undercount caveat. To undo, delete the rows whose reason ends "Reviewed by Rob on 2026-12-15." The rules re-run safely: an identical entry is skipped and a changed reason is refused.
+
 ## Decisions for Rob
 
-1. Write the C2, C3 and C4 entries by rule, one reason per rule, using the groups above. I would give each ID its rule's reason and Rob's name as reviewer.
-2. For C5, either add an allowlist for known conflicts (the check then says "equals the reviewed list", and the per-person lookup keeps marking those people ambiguous), or keep "empty" and fix Lahman's IDs at the source.
+1. C2, C3 and C4 entries: done above.
+2. C5: still open. The lookup now marks every person an ambiguity touches in any source, so a C5 allowlist is safe to add. The alternative is to keep "empty" and fix Lahman's IDs at the source.
