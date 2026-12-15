@@ -23,7 +23,7 @@
 | Transactions | iMac `mlb_transactions_league` holds 206,017 rows for 30 clubs (a closed backfill, 2010 to 2025 by the coverage definition). The daily sync adds the Padres only (`mlb_transactions`, 585 rows) | Keeping the league table current after 2025, per-club-season verification on the exact data used, both sides of every deal reconciled, a first-observed time (the table has `ingested_at` only) |
 | Minor leagues | `ingest_milb`: Padres affiliates, hitting, one season snapshot that is replaced | Pitching, daily game lines, assignment dates, all 30 organizations, season-specific club and level membership |
 | Roster evidence | Padres 40-man only | All clubs; active roster, injured list and option assignments; effective time kept separate from first-observed time |
-| Contracts, payroll, prospects, draft | Imported on the iMac by `pad lab import-trade-lab`: `contract_years` 162,270, `team_payroll` 480, `prospect_evaluations` 498, `draft_signings` 46,875 | A check of those counts against the Trade Lab source: `contract_years` is about six times the roughly 26,000 source rows I counted, and `team_payroll` is 480 against 510. Consent defaults to unknown; no source for it exists |
+| Contracts, payroll, prospects, draft | Imported on the iMac by `pad lab import-trade-lab`: `contract_years` 162,270, `team_payroll` 480, `prospect_evaluations` 498, `draft_signings` 46,875. Counts reconciled against the Trade Lab source on 2026-12-15 (see evaluation.md) | Consent defaults to unknown; only the derived ten-and-five and Padres page entries exist |
 | Dossiers | Study dossiers exist | Stable question ID, prior belief, competing explanation, decision, cohort, as-of date, evidence IDs, revisit trigger, lesson, superseded-belief links |
 | Bullpen decision | Packet, simulator and four models | Pregame availability frozen as confirmed available, confirmed unavailable or unknown, with source and prior workload |
 
@@ -63,11 +63,11 @@ Each line is a separate contract, then a build, then a run, in the pattern alrea
 **Housekeeping, about an hour.** Tick the four stale `tasks.md` run items (usage-model, within, responsible, state) and record the calibration-table run, which failed.
 
 **Data feeds**
-1. **D1, all-club roster archive and a current league transaction feed.** Extend snapshots to 30 clubs (40-man, active, injured list, options). Keep `mlb_transactions_league` current after 2025 with first-observed times, and verify per-club-season coverage on the exact data. About a day.
+1. **D1, all-club roster archive and a current league transaction feed (built, schema v33; scheduled on the iMac).** 30-club 40-man and active snapshots at 10:20 and 16:20, and a daily 05:30 transaction load with first-observed times; the first run found no gaps and no base misses. Injured-list and minors codes only arrive in season, so the injured-list and option parts are unchecked until then.
 2. **D2, evidence provenance (built, schema v34).** One manifest per load, with source version, retrieval time, coverage-through, counts and checks. Applies to D1 and every feed after it. About half a day.
 3. **D3, minor-league feed (built, schema v37; 2026 loaded and checked, earlier seasons not yet loaded).** All organizations, hitting and pitching, daily lines, assignments, season-specific membership. About a day.
 4. **D4, absence history (built, no new table).** Classify injured-list actions, build episodes, keep open spells open. About a day.
-5. **D5, rights import.** Built and run on the iMac. Consent source built (schema v38): ten-and-five derived from service time, everything else needs a named source entered by hand. Left: reconcile the imported counts against the source (see section 2).
+5. **D5, rights import.** Built and run on the iMac; counts reconciled against the source. Consent source built (schema v38): ten-and-five derived from service time, everything else needs a named source entered by hand.
 6. **D6, plate-appearance table and nightly league append check (built, schema v35).** About a day.
 7. **D7, pregame availability freeze for relievers (built, schema v36; first in-season freeze is the real test).** Needs D1 and D4. About half a day.
 8. **D8, dated archives for projections, depth charts and prospect lists.** Needs your decision on permitted use before any automation.
@@ -89,4 +89,3 @@ Each line is a separate contract, then a build, then a run, in the pattern alrea
 
 1. Permitted use for FanGraphs, RosterResource and MLB Pipeline archives before D8.
 2. Where consent facts come from. Without a source, row 7 stays blocked by design.
-3. Whether the all-club snapshot job should join the existing launchd schedule on the iMac.
