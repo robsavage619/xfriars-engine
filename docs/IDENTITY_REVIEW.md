@@ -4,7 +4,7 @@ Read-only review on the iMac database on 2026-12-14, with the register pinned at
 
 ## Result in one line
 
-Every unmapped ID in C2, C3 and C4 belongs to a Negro League era player or game, with two exceptions that are single rows. The register has no entry for them. C5 is different: it holds 25 real conflicts, 21 of which put two Lahman records on one person.
+Every unmapped ID in C2, C3 and C4 belongs to a Negro League era player or game, with two exceptions that are single rows. The register has no entry for them. C5 is different: it holds 25 real conflicts, 21 of which put two Lahman records on one person, at least 9 of them two different people.
 
 ## C2: 359 Retrosheet IDs (75,218 rows)
 
@@ -33,9 +33,9 @@ All 113 are Negro League rows (NNL 43, NAL 22, NN2 19, ECL 15, NSL 9 and a few m
 
 ## C5: 25 conflicts, none auto-fixable
 
-Four Lahman players whose `bbrefID` and `retroID` name two different register people. Three of the four differ by birth year or first name (Hughes 1910 against 1906, Smith 1908 against 1899, Smith 1911 against 1916), so Lahman has joined two people. The fourth, `williwo03`, looks like one person whose `bbrefID` differs by a digit.
+Four Lahman players whose `bbrefID` and `retroID` name two different register people. Three differ by birth year or first name (Hughes 1910 against 1906, Smith 1908 against 1899, Smith 1911 against 1916), so Lahman has joined two people. The fourth, `williwo03`, resolves by `bbrefID` to an undated "W. Williams" and by `retroID` to Woody Williams, born 1918, and is probably one person.
 
-21 people with two Lahman IDs. In 14 the two records differ by more than two years of birth or by first name (for example a 1952 and a 1891 Bob McClure, a 1957 and a 1901 Eddie Miller, a 1943 Bob Johnson and an undated one), which means Lahman shares one external ID between different people and the register collapsed them into one person. A claim that joins this person to Lahman would add both people's rows. In 7 they look like one person under two IDs (Chino and Charles Smith, born 1901, and the Frazer and Frazier of 1861 are two). I did not decide any of them.
+21 people with two Lahman IDs. On the dates and first names alone, 10 look like different people sharing one external ID (a 1952 and a 1891 Bob McClure, a 1957 and a 1901 Eddie Miller, a 1884 and a 1923 Charley Hall), 4 look like one person recorded twice (Chino and Charlie Smith, Tom Turner, Frazer and Frazier, the two Roy Williamses), and 7 lack a birth year on one side. That sort is crude: John Kelly and Honest John Kelly, both born 1859, fell into the first group by first initial and are one person. Where the register has merged two different people, a claim that joins that person to Lahman would add both people's rows. I did not decide any of them.
 
 C5's rule is "empty", so it cannot pass while any of these exist, and there is no allowlist for it.
 
