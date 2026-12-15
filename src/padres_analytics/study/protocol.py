@@ -20,7 +20,15 @@ from padres_analytics.learn.lab import Digest, Record, Text
 if TYPE_CHECKING:
     from collections.abc import Iterable
 
-KINDS = ("protocol", "input_release", "eligibility", "prediction", "outcome", "sim_manifest")
+KINDS = (
+    "protocol",
+    "input_release",
+    "eligibility",
+    "prediction",
+    "outcome",
+    "sim_manifest",
+    "dependency",
+)
 Label = Literal["prospective", "retrospective"]
 
 

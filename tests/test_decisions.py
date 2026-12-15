@@ -179,3 +179,22 @@ def test_links_validate_kind_and_dossier(db):
     with pytest.raises(dc.DecisionError, match="unknown study"):
         dc.link(db, did, "dossier", "nope", T0)
     assert db.execute("SELECT COUNT(*) FROM lab_decision_links").fetchone()[0] == 1
+
+
+def test_a_corrected_decision_makes_its_dependents_stale_and_cycles_are_refused(db):
+    a = dc.open_decision(db, cutoff(db), T0)["decision_id"]
+    b = dc.open_decision(db, cutoff(db, action_deadline="2027-08-31"), T0)["decision_id"]
+    c = dc.open_decision(db, cutoff(db, action_deadline="2027-09-30"), T0)["decision_id"]
+    dc.depend(db, b, a)
+    dc.depend(db, b, a)
+    dc.depend(db, c, b)
+    with pytest.raises(dc.DecisionError, match="cycle"):
+        dc.depend(db, a, c)
+    with pytest.raises(dc.DecisionError, match="exist"):
+        dc.depend(db, a, "nope")
+    assert dc.check(db, T0) == []
+    dc.invalidate(db, a, "correction", "source fixed", T0)
+    stale = {r["decision_id"]: r["reasons"] for r in dc.check(db, T0)}
+    assert stale[b] == [f"DEPENDENCY_STALE/{a}"]
+    assert stale[c] == [f"DEPENDENCY_STALE/{b}"]
+    assert len(dc.show(db, a)) == 2

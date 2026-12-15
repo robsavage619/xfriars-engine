@@ -7,7 +7,12 @@ text is kept: stale only removes a node from the current set.
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass, field
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    import duckdb
 
 
 class GraphError(ValueError):
@@ -69,3 +74,15 @@ class Graph:
     def current(self) -> set[str]:
         """Nodes still eligible for a brief."""
         return set(self.needs) - self.stale()
+
+
+def load(conn: duckdb.DuckDBPyConnection) -> Graph:
+    """Rebuild the graph from stored `dependency` events."""
+    g = Graph()
+    for (payload,) in conn.execute(
+        "SELECT payload FROM lab_events WHERE kind = 'dependency' ORDER BY recorded_at, item"
+    ).fetchall():
+        e = json.loads(payload)
+        g.needs.setdefault(e["node"], set()).add(e["needs"])
+        g.needs.setdefault(e["needs"], set())
+    return g

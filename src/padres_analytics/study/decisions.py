@@ -8,6 +8,9 @@ import logging
 from datetime import date, datetime
 from typing import TYPE_CHECKING, Any
 
+from padres_analytics.learn.lab import Record, Text
+from padres_analytics.study import dependency_graph, protocol
+
 if TYPE_CHECKING:
     import duckdb
 
@@ -260,6 +263,27 @@ def link(
     )
 
 
+class Edge(Record):
+    """One decision needing another."""
+
+    node: Text
+    needs: Text
+
+
+def depend(conn: duckdb.DuckDBPyConnection, did: str, needs: str) -> None:
+    """Record that `did` rests on decision `needs`. Unknown IDs and cycles are refused."""
+    if latest(conn, did) is None or latest(conn, needs) is None:
+        raise DecisionError("both decisions must exist")
+    g = dependency_graph.load(conn)
+    g.needs.setdefault(did, set())
+    g.needs.setdefault(needs, set())
+    try:
+        g.link(did, needs)
+    except dependency_graph.GraphError as exc:
+        raise DecisionError(str(exc)) from exc
+    protocol.store(conn, "dependency", f"{did}->{needs}", 1, Edge(node=did, needs=needs))
+
+
 def show(conn: duckdb.DuckDBPyConnection, did: str) -> list[dict[str, Any]]:
     """Every revision of a decision, oldest first, without the section payloads."""
     cur = conn.execute(
@@ -277,6 +301,7 @@ def check(conn: duckdb.DuckDBPyConnection, now: datetime | None = None) -> list[
     shas = _evidence_shas(conn)
     out = []
     ids = [r[0] for r in conn.execute("SELECT DISTINCT decision_id FROM lab_decisions").fetchall()]
+    bad: set[str] = set()
     for did in sorted(ids):
         cur = latest(conn, did)
         if cur is None or cur["status"] == "resolved":
@@ -287,6 +312,25 @@ def check(conn: duckdb.DuckDBPyConnection, now: datetime | None = None) -> list[
         for eid, sha in json.loads(cur["evidence_shas"] or "{}").items():
             if shas.get(eid) != sha:
                 reasons.append(f"EVIDENCE_CORRECTED/{eid}")
+        if reasons or cur["status"] == "invalidated":
+            bad.add(did)
         if reasons:
             out.append({"decision_id": did, "status": cur["status"], "reasons": sorted(reasons)})
+    g = dependency_graph.load(conn)
+    for did in sorted(ids):
+        cur = latest(conn, did)
+        if cur is None or cur["status"] == "resolved":
+            continue
+        gone = {n for n in g.needs.get(did, set()) if n in bad or _down(g, n, bad)}
+        if gone:
+            extra = [f"DEPENDENCY_STALE/{n}" for n in sorted(gone)]
+            row = next((o for o in out if o["decision_id"] == did), None)
+            if row:
+                row["reasons"] = sorted({*row["reasons"], *extra})
+            else:
+                out.append({"decision_id": did, "status": cur["status"], "reasons": extra})
     return out
+
+
+def _down(g: dependency_graph.Graph, node: str, bad: set[str]) -> bool:
+    return any(g._reaches(node, b) for b in bad)

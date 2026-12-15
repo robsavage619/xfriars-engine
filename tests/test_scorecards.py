@@ -263,3 +263,12 @@ def test_a_point_forecast_change_can_declare_no_intervals(db):
     out = sc.evaluate(db, cid)
     assert out["calibration"] == "not_declared"
     assert out["verdict"] == "promote_eligible", out["failed"]
+
+
+def test_evaluate_reports_the_authority_and_an_effect_curve_without_a_winner(db):
+    fill(db)
+    out = sc.evaluate(db, frozen(db))
+    assert out["authority"] == "scorecards"
+    assert out["effect_curve"]["winner"] is None
+    assert out["effect_curve"]["approved_threshold"] is None
+    assert [r["points"] for r in out["effect_curve"]["curve"]] == [0.0, 0.5, 1.0, 2.0]

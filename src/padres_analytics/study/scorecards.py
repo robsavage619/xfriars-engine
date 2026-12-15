@@ -11,6 +11,8 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
+from padres_analytics.study.paired_score import effect_curve
+
 if TYPE_CHECKING:
     from pathlib import Path
 
@@ -295,6 +297,14 @@ def record_gate(
     )
 
 
+def _curve(p: dict[str, Any]) -> dict[str, Any]:
+    """Prospective gain against 0, .5, 1 and 2 wOBA points; no winner, no approved threshold."""
+    ci = p.get("ci95")
+    if not p.get("n") or ci is None:
+        return effect_curve(None, None)
+    return effect_curve(p["mean"] * 1000, (ci[0] * 1000, ci[1] * 1000))
+
+
 def evaluate(
     conn: duckdb.DuckDBPyConnection, cid: str, revision: int | None = None
 ) -> dict[str, Any]:
@@ -320,7 +330,8 @@ def evaluate(
         ).fetchall()
     }
     out: dict[str, Any] = {
-        "change_id": cid, "revision": ch["revision"], "gates": gates,
+        "change_id": cid, "revision": ch["revision"], "gates": gates, "authority": "scorecards",
+        "effect_curve": _curve(_pair(inc, cand, pro)),
         "rehearsal": _pair(inc, cand, reh), "prospective": _pair(inc, cand, pro),
     }  # fmt: skip
     if gates.get("input_valid") is False:
