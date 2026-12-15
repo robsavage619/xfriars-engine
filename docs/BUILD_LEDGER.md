@@ -217,3 +217,26 @@ Independent referee verdict: REVISE (frame_mismatch, overconfidence, evidence_ga
 - The gap persists more in the older era: .32 (.25 to .38) for 2015 to 2018 origins, .19 (.13 to .24) for 2021 to 2024. The pooled .27 leans on the older era. "Not luck alone" still holds in both.
 - All claims are for returning regulars (100+ batted balls or plate appearances in both seasons).
 The cards carry the corrected text and numbers.
+
+### Feasibility on measured variance components (2026-12-15)
+
+State: Implemented, unit tested; synthetic panels drawn from components measured on real data (stand-in arms, not forecast arms); design_pending, signed_by none; not independently verified. `stress.feasibility` reports how often a panel's centered two-way jackknife-t lower bound clears a 1.0 wOBA-point boundary, 300 panels per cell, 300 hitters stood in for by 40 with noise scaled to keep the hitter-average variance. Components: row noise SD 17.9, hitter effect SD 1.6, season shock SD 1.9 (all seasons) or 0.6 (2021 to 2024 only).
+
+An earlier run of this report scaled the noise the wrong way and understated power by a large margin; it was discarded, fixed in `82f042e`, and the test now pins the scaling. The numbers below are from the corrected code.
+
+Share of panels that clear 1.0 (true gain in wOBA points; Wilson 95% intervals are in the run output):
+
+| Season shock SD | Seasons | Gain 1.0 | Gain 2.0 | Gain 3.0 |
+|---|---|---|---|---|
+| 1.9 | 3 | .02 | .09 | .19 |
+| 1.9 | 4 | .02 | .07 | .19 |
+| 1.9 | 6 | .03 | .18 | .48 |
+| 1.9 | 8 | .02 | .18 | .57 |
+| 0.6 | 3 | .02 | .10 | .28 |
+| 0.6 | 4 | .01 | .16 | .59 |
+| 0.6 | 6 | .04 | .42 | .88 |
+| 0.6 | 8 | .03 | .51 | .96 |
+
+Reading: false clearance at a true gain equal to the boundary stays near 2% to 4% (consistent with the stress suite). A real signal worth about 2.8 points, like xwOBA over same-season wOBA in 2021 to 2024, clears a 1-point boundary about 88% of the time with six seasons if season shocks are small (0.6), and only about half the time with eight seasons if they are large (1.9). A true gain of 2 points is clear in at most about half the panels even at eight seasons. Prospective evidence arrives about one season a year, so six to eight seasons is a multi-year wait; windows of a few seasons cannot settle a 1-point boundary. This sets no threshold and lowers no standard; the practical threshold stays a maintainer decision.
+
+Limits: the 40-hitter stand-in is an approximation; the hitter-cluster jackknife has fewer clusters than the real design would; the season shock SD is estimated from 4 to 8 season means, so both values are rough; one cutoff per row; Gaussian draws, no heavy tails.
