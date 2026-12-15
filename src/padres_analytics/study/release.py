@@ -33,6 +33,45 @@ def trade_lab_version(path: Path) -> str:
     return f"{path.name} {st.st_size} bytes modified {stamp}"
 
 
+_PAIR = re.compile(r"-> (\S+), retro -> (\S+)")
+
+
+def _ambiguous_people(conn: duckdb.DuckDBPyConnection) -> set[str]:
+    """Every person any ambiguity row touches, whatever source the row is filed under.
+
+    A conflict is filed under one source (nearly all under Lahman), but the person it
+    corrupts is joined to from every source, so a cohort from Statcast or Retrosheet must
+    see it too.
+    """
+    people: set[str] = set()
+    for (pk,) in conn.execute(
+        "SELECT CAST(source_id AS VARCHAR) FROM xw_ambiguous "
+        "WHERE kind = 'person_has_many_ids_in_source'"
+    ).fetchall():
+        people.add(pk)
+    for (pk,) in conn.execute(
+        "SELECT DISTINCT CAST(s.person_key AS VARCHAR) FROM xw_ambiguous a "
+        "JOIN xw_ids_seen s ON s.source = a.source "
+        "AND CAST(s.source_id AS VARCHAR) = CAST(a.source_id AS VARCHAR) "
+        "WHERE a.kind <> 'person_has_many_ids_in_source' "
+        "AND a.kind <> 'register_id_shared' AND s.person_key IS NOT NULL"
+    ).fetchall():
+        people.add(pk)
+    for (pk,) in conn.execute(
+        "SELECT DISTINCT CAST(r.person_key AS VARCHAR) FROM xw_ambiguous a "
+        "JOIN xw_register_ids r ON r.key_kind = a.source "
+        "AND r.key_value = CAST(a.source_id AS VARCHAR) WHERE a.kind = 'register_id_shared'"
+    ).fetchall():
+        people.add(pk)
+    for (detail,) in conn.execute(
+        "SELECT detail FROM xw_ambiguous WHERE kind = 'lahman_bbref_retro_disagree'"
+    ).fetchall():
+        m = _PAIR.search(str(detail))
+        if m:
+            people.update(m.groups())
+    return people
+
+
 def lookup(
     conn: duckdb.DuckDBPyConnection, source: str, ids: Sequence[str | int]
 ) -> dict[str, Any]:
@@ -55,6 +94,7 @@ def lookup(
         "SELECT kind, CAST(source_id AS VARCHAR) FROM xw_ambiguous WHERE source = ?", [source]
     ).fetchall():
         (amb_people if kind == "person_has_many_ids_in_source" else amb_ids).add(sid)
+    amb_people |= _ambiguous_people(conn)
     mapped: list[dict[str, Any]] = []
     excluded: list[dict[str, Any]] = []
     for sid in dict.fromkeys(wanted):
