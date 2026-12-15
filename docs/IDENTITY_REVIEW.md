@@ -41,6 +41,8 @@ C5's rule is "empty", so it cannot pass while any of these exist, and there is n
 
 ## What is safe to allowlist and what is not
 
+The referee found that the release lookup read ambiguities only under the cohort's own source, so a Statcast or Retrosheet cohort would have mapped a person that Lahman merges. Fixed on 2026-12-14: the lookup now marks a person ambiguous when any ambiguity row touches them, whatever source the row is filed under (the 25 rows touch 29 people on the iMac), with tests for all four kinds of row. The Padres 40-man cohort is unchanged: 38 mapped, 2 unseen.
+
 An allowlist entry makes C2, C3 or C4 pass for that ID. It does not make a claim about that person safe: the release check's per-person lookup (R5) still reports an unmapped ID as excluded, and it fails the release until someone accepts it. The only code that asks for the cross-source capability today is the release check, so the per-person guard is in place. The data model's ordering rule asked for that before any entry is written. Any new path that calls `can_support` for cross-source claims has to do the same lookup.
 
 ## Decisions for Rob
