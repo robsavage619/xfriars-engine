@@ -184,3 +184,7 @@ Reading: average exit velocity is the least noisy at any size; barrel rate needs
 State: Tested against real baseball data (laptop pitch table, 2026 regular season); not independently verified. Three cards from the FanGraphs library definitions: chase rate (O-Swing%), zone swing rate (Z-Swing%) and whiff rate per swing. Split-half reliability at 50, 100, 200 and 400 events: chase .44, .62, .76, .87; zone swing .38, .56, .72, .84; whiff .48, .66, .80, .89. Per-event rates reach a given reliability at fewer events than barrel rate, and whiff rate is the most reliable of the three.
 
 Limits: one season; the pool shrinks as N grows; swing and zone definitions are the repo's choice (Statcast zones 1 to 9 and 11 to 14; 26 bunt-foul-tip and swinging-pitchout pitches dropped); no persistence across seasons (the pitch table only has 2025 for 133 batters); the MLB glossary has no whiff-rate or chase-rate pages (the fetched pages were empty), so FanGraphs is the source.
+
+### Reader for the cards (2026-12-15)
+
+`pad knowledge list` prints each card with its evidence level; `pad knowledge audit` names registry metrics with no card (today: `xwoba_gap`, a derived gap that has no single source definition). This gives the cards a consumer outside tests. The audit only reports; it does not stop a scan, and no detector reads the cards yet.

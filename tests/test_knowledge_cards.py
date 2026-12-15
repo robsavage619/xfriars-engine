@@ -131,3 +131,15 @@ def test_reliability_measured_on_the_three_contact_cards_rises_with_events():
         rel = cast("list[float]", cards[cid].measured["reliability"])
         events = cast("list[float]", cards[cid].measured["reliability_events"])
         assert len(rel) == len(events) and rel == sorted(rel)
+
+
+def test_knowledge_cli_lists_cards_and_names_registry_metrics_without_one():
+    from typer.testing import CliRunner
+
+    from padres_analytics.cli import app
+
+    run = CliRunner()
+    out = run.invoke(app, ["knowledge", "list"])
+    assert out.exit_code == 0 and "xwoba\theld_out_validated" in out.output
+    audit = run.invoke(app, ["knowledge", "audit"])
+    assert audit.exit_code == 0 and "without a card" in audit.output

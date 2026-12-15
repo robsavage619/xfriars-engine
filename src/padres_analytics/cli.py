@@ -28,6 +28,10 @@ app.add_typer(draft_app, name="draft")
 app.add_typer(ingest_app, name="ingest")
 scan_app = typer.Typer(help="Generic metric scanner (registry-driven).")
 app.add_typer(scan_app, name="scan")
+knowledge_app = typer.Typer(
+    help="Sourced metric cards: what each metric is and how far it is tested."
+)
+app.add_typer(knowledge_app, name="knowledge")
 live_app = typer.Typer(help="In-game (live) reads from the MLB GUMBO feed.")
 app.add_typer(live_app, name="live")
 predictions_app = typer.Typer(help="Self-grading predictions — log, grade, scorecard.")
@@ -2321,6 +2325,28 @@ def ingest_roster_cmd(
 
 
 # ── pad scan ──────────────────────────────────────────────────────────────────
+
+
+@knowledge_app.command("list")
+def knowledge_list() -> None:
+    """Print each metric card with its evidence level and sources."""
+    from padres_analytics.knowledge.cards import load_cards
+
+    for c in load_cards().values():
+        typer.echo(f"{c.id}\t{c.evidence_level}\t{len(c.sources)} source(s)\t{c.family}")
+
+
+@knowledge_app.command("audit")
+def knowledge_audit() -> None:
+    """List registry metrics that have no card, so none is scanned on an unsourced definition."""
+    from padres_analytics.detect.registry import load_registry
+    from padres_analytics.knowledge.cards import load_cards
+
+    cards = load_cards()
+    missing = [m.id for m in load_registry().metrics if m.id not in cards]
+    for mid in missing:
+        typer.echo(f"no card: {mid}")
+    typer.echo(f"{len(missing)} registry metric(s) without a card")
 
 
 @scan_app.command("run")
