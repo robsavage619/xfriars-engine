@@ -310,3 +310,48 @@ measured = { reliability_events = [50, 100, 200, 400], reliability = [0.483, 0.6
 url = "https://library.fangraphs.com/offense/plate-discipline/"
 accessed = "2026-12-15"
 supports = "O-Swing, Z-Swing and contact definitions; whiff rate is swinging strikes per swing and is not the same as SwStr%, which divides by all pitches."
+
+[[card]]
+id = "xwoba_gap"
+name = "xwOBA minus wOBA gap"
+domain = "hitting"
+provider = "Baseball Savant"
+vintage = "2026"
+grain = "player-season"
+definition = "Expected wOBA minus actual wOBA. Positive means results lagged contact quality."
+formula = "xwOBA - wOBA"
+numerator = "xwOBA minus wOBA"
+denominator = "plate appearances in the formula"
+unit = "wOBA points"
+inputs = ["exit_velocity", "launch_angle", "sprint_speed", "batting_events"]
+direction = "context_dependent"
+applies_from = 2015
+sample_limits = "The registry filters at 100 plate appearances; noise in wOBA dominates small samples."
+contextual_influences = ["defense on balls in play", "park", "sprint speed", "spray direction", "luck"]
+competing_explanations = ["a repeatable skill or trait the expected model does not see", "luck"]
+failure_conditions = ["the expected model is refit, changing past gaps", "reading a positive gap as bad luck alone"]
+evidence_level = "measured"
+family = "expected"
+park_adjusted = false
+location_based = false
+measured = { persistence_r = 0.272, persistence_ci95 = [0.234, 0.309], persistence_n = 2792, persistence_window = "consecutive-season pairs 2015 to 2025 excluding 2019 to 2020 and 2026, both seasons 100+ plate appearances (the registry filter), weighted by the smaller PA count, laptop database" }
+
+[[card.links]]
+target = "xwoba"
+kind = "identity"
+falsifier = "The gap in any row differs from xwOBA minus wOBA by more than rounding."
+
+[[card.links]]
+target = "woba"
+kind = "identity"
+falsifier = "The gap in any row differs from xwOBA minus wOBA by more than rounding."
+
+[[card.sources]]
+url = "https://www.mlb.com/glossary/statcast/expected-woba"
+accessed = "2026-12-15"
+supports = "xwOBA is built from contact quality and removes defense; the gap compares it with wOBA."
+
+[[card.sources]]
+url = "https://www.mlb.com/glossary/advanced-stats/weighted-on-base-average"
+accessed = "2026-12-15"
+supports = "wOBA, the other side of the difference."

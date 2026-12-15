@@ -94,6 +94,7 @@ def test_the_shipped_hitting_cards_load_and_seed_a_library():
     assert {"barrel_rate", "barrels_per_pa", "xwoba", "woba"} <= set(cards)
     assert lib.compound_eligible(list(cards)) == list(cards)
     assert lib.causal_reverse("barrel_rate") == ["barrels_per_pa"]
+    assert lib.causal_reverse("woba") == ["xwoba", "xwoba_gap"]
     for c in cards.values():
         assert all(s.url.startswith("https://") for s in c.sources)
         if "persistence_r" in c.measured:
@@ -142,4 +143,6 @@ def test_knowledge_cli_lists_cards_and_names_registry_metrics_without_one():
     out = run.invoke(app, ["knowledge", "list"])
     assert out.exit_code == 0 and "xwoba\theld_out_validated" in out.output
     audit = run.invoke(app, ["knowledge", "audit"])
-    assert audit.exit_code == 0 and "without a card" in audit.output
+    assert audit.exit_code == 0 and audit.output.strip().endswith(
+        "0 registry metric(s) without a card"
+    )

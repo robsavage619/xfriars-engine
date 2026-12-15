@@ -188,3 +188,7 @@ Limits: one season; the pool shrinks as N grows; swing and zone definitions are 
 ### Reader for the cards (2026-12-15)
 
 `pad knowledge list` prints each card with its evidence level; `pad knowledge audit` names registry metrics with no card (today: `xwoba_gap`, a derived gap that has no single source definition). This gives the cards a consumer outside tests. The audit only reports; it does not stop a scan, and no detector reads the cards yet.
+
+### The xwOBA gap persists (2026-12-15)
+
+State: Tested against real baseball data (laptop database); not independently verified. Year-to-year correlation of the xwOBA minus wOBA gap is .27 (95% interval .23 to .31, 2,792 pairs, 100+ PA both seasons, 2015 to 2025 excluding 2019 to 2020 and 2026). A pure-luck gap would correlate near zero, so a repeatable part exists: some hitters carry a gap year after year (speed, spray direction and defense on their balls are candidates, none tested). Reading a positive gap as bad luck alone overstates it. The `xwoba_gap` card records this; `pad knowledge audit` now finds no registry metric without a card. Limit: persistence says the gap repeats, not why, and the expected model may be missing a real input.
