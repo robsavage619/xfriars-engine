@@ -183,3 +183,67 @@ def suite(
 def with_gain(sc: Scenario, **kw: Any) -> Scenario:
     """A copy of a scenario with some fields changed."""
     return replace(sc, **kw)
+
+
+def swap_arms(rows: list[ps.Row]) -> list[ps.Row]:
+    """The same panel with the two arms exchanged, so every row gain changes sign."""
+    return [replace(r, a=r.x, x=r.a) for r in rows]
+
+
+def identical_arms(rows: list[ps.Row]) -> list[ps.Row]:
+    """The same panel with arm A copied from arm X, so every row gain is exactly zero."""
+    return [replace(r, a=r.x) for r in rows]
+
+
+def two_period_clearance(
+    true_gain: float,
+    boundary: float,
+    panels: int,
+    sc: Scenario | None = None,
+    seed: int = SEED,
+) -> dict[str, Any]:
+    """Share of panel pairs where both disjoint periods clear the boundary (jackknife t).
+
+    Periods are independent panels of the same scenario; the decision needs both.
+    """
+    sc = sc or Scenario()
+    rng = np.random.Generator(np.random.PCG64(seed))
+    cleared = 0
+    for _ in range(panels):
+        ok = True
+        for _period in range(2):
+            iv = ps.jackknife_t_interval(panel(true_gain, sc, rng), "season", True)["interval"]
+            ok = ok and iv is not None and iv[0] > boundary
+        cleared += ok
+    lo, hi = wilson(cleared, panels)
+    return {
+        "panels": panels, "cleared": cleared, "rate": cleared / panels, "wilson95": [lo, hi],
+        "design_status": "design_pending", "signed_by": None,
+    }  # fmt: skip
+
+
+def risk_report(
+    results: dict[str, dict[str, Any]], tolerance: float = 0.05, alpha: float = 0.05
+) -> dict[str, Any]:
+    """Plan 5.2 item 7 on false-clearance rows: Bonferroni-adjusted upper Wilson bound per row.
+
+    The z value is the two-sided normal quantile at alpha / (2 * rows), so all rows hold
+    together at level `1 - alpha`. A row passes when its adjusted upper bound is at or
+    below `tolerance`. Overall `ok` needs every row to pass; any failure keeps the method
+    exploratory. Power rows (lower bound >= .80 at twice the boundary) are not scored here.
+    """
+    from statistics import NormalDist
+
+    m = len(results)
+    if m == 0:
+        raise ValueError("no scenarios to report")
+    z = NormalDist().inv_cdf(1 - alpha / (2 * m))
+    rows = {}
+    for name, r in results.items():
+        lo, hi = wilson(r["cleared"], r["panels"], z)
+        rows[name] = {"rate": r["rate"], "upper": hi, "passes": hi <= tolerance, "lower": lo}
+    return {
+        "z": z, "tolerance": tolerance, "scenarios": m, "rows": rows,
+        "ok": all(v["passes"] for v in rows.values()),
+        "design_status": "design_pending", "signed_by": None,
+    }  # fmt: skip

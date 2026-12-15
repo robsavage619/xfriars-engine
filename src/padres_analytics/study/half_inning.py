@@ -58,6 +58,50 @@ def transition(state: State, event: str) -> tuple[State | None, int]:
     raise KernelError(f"unknown event {event}")
 
 
+NON_PA = ("wild_pitch", "steal_second", "caught_stealing_second")
+
+
+def non_pa_transition(state: State, event: str) -> tuple[State | None, int]:
+    """Next state and runs for an event between plate appearances, under simplified rules.
+
+    `wild_pitch` moves every runner up one base (third scores); `steal_second` moves a
+    runner from first to an empty second; `caught_stealing_second` removes that runner and
+    adds an out (None when it is the third out). An event with no legal runner raises, so a
+    caller never silently skips it. Real play (pickoffs, errors, two-out plays) is not modeled.
+
+    Raises:
+        KernelError: On an unknown event or one with no runner to act on.
+    """
+    a, b, c, outs = state
+    if event == "wild_pitch":
+        if not (a or b or c):
+            raise KernelError("wild pitch with the bases empty")
+        return (0, a, b, outs), c
+    if event in ("steal_second", "caught_stealing_second"):
+        if not a or (event == "steal_second" and b):
+            raise KernelError(f"{event} needs a runner on first and an open second")
+        if event == "steal_second":
+            return (0, 1, c, outs), 0
+        return (None, 0) if outs == 2 else ((0, b, c, outs + 1), 0)
+    raise KernelError(f"unknown non-PA event {event}")
+
+
+def walk_off_runs(deficit_before: int, runs: int) -> int:
+    """Runs that count when the home team bats last: play stops once it takes the lead.
+
+    `deficit_before` is visitor minus home score before the event. Returns `runs` while the
+    home team is still tied or behind after it; otherwise only the runs up to the lead.
+
+    Raises:
+        ValueError: On a negative run count.
+    """
+    if runs < 0:
+        raise ValueError("runs must not be negative")
+    if deficit_before < 0:
+        return 0
+    return min(runs, deficit_before + 1)
+
+
 STATES: list[State] = [
     (a, b, c, o) for o in range(3) for c in (0, 1) for b in (0, 1) for a in (0, 1)
 ]

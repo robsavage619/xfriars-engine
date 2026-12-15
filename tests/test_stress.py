@@ -59,3 +59,45 @@ def test_clearance_is_rare_below_the_boundary_and_common_well_above_it():
 def test_suite_runs_every_scenario():
     out = suite(panels=3, draws=30)
     assert set(out) == set(SCENARIOS)
+
+
+def test_swapped_arms_flip_the_gain_and_identical_arms_zero_it():
+    from padres_analytics.study import paired_score as ps
+    from padres_analytics.study.stress import identical_arms, panel, swap_arms
+
+    rows = panel(2.0, Scenario(), np.random.Generator(np.random.PCG64(1)))
+    g = ps.score(rows)["pa_weighted"]
+    assert ps.score(swap_arms(rows))["pa_weighted"] == pytest.approx(-g)
+    assert ps.score(identical_arms(rows))["pa_weighted"] == pytest.approx(0.0, abs=1e-12)
+
+
+def test_swapped_and_identical_arms_never_clear_the_boundary():
+    from padres_analytics.study import paired_score as ps
+    from padres_analytics.study.stress import identical_arms, panel, swap_arms
+
+    rng = np.random.Generator(np.random.PCG64(2))
+    for _ in range(100):
+        rows = panel(1.0, Scenario(), rng)
+        for variant in (swap_arms(rows), identical_arms(rows)):
+            iv = ps.jackknife_t_interval(variant, "season", True)["interval"]
+            assert iv is None or iv[0] <= 1.0
+
+
+def test_two_period_decision_clears_less_often_than_one_period():
+    from padres_analytics.study.stress import two_period_clearance
+
+    one = clearance_rate(2.0, 1.0, 200, Scenario(), method="jackknife_t2")
+    two = two_period_clearance(2.0, 1.0, 200, Scenario())
+    assert two["rate"] <= one["rate"] + 0.1 and two["design_status"] == "design_pending"
+
+
+def test_risk_report_uses_bonferroni_z_and_fails_a_bad_row():
+    from padres_analytics.study.stress import risk_report
+
+    ok = {"a": {"cleared": 0, "panels": 1000, "rate": 0.0}}
+    bad = {"a": ok["a"], "b": {"cleared": 200, "panels": 1000, "rate": 0.2}}
+    one, two = risk_report(ok), risk_report(bad)
+    assert one["ok"] and not two["ok"] and two["rows"]["b"]["passes"] is False
+    assert two["z"] > one["z"] == pytest.approx(1.96, abs=1e-3)
+    with pytest.raises(ValueError):
+        risk_report({})

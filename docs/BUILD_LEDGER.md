@@ -94,3 +94,10 @@ Full suite: 1545 passed, 22 failed, 9 skipped. All 22 failures launch Playwright
 ## Not started
 
 04, the section 3 relationship registry, the 02 remainder, and everything under the blockers in each table. They wait on the 00 decision, a human reviewer, or database access after the reload rehearsal.
+
+## Added 2026-12-15 (second pass, laptop only, all synthetic or fixture work)
+
+- 03 stress suite: `stress.swap_arms`, `identical_arms` (exact counterexamples; neither can clear the boundary), `two_period_clearance` (both disjoint periods must clear; at the boundary 0 of 1,000 pairs cleared, Wilson upper .004), and `risk_report` (plan 5.2 item 7 on false-clearance rows: Bonferroni-adjusted upper Wilson bound against .05). Applied to the centered two-way jackknife-t run (1,000 panels, 11 scenarios, z 2.838): every row passes except heavy tails (rate .032, adjusted upper .052). So the method **fails the plan's tolerance and stays exploratory**. Still unbuilt in 03: the power row (lower bound .80 at twice the boundary), the 10,000-panel confirmation run on seed 20261216, the missing-label and missed-date cases, and gate-specific rejection tallies. All still `design_pending`, unsigned.
+- 01: `study/dispositions.py` (`check_dispositions` refuses a missing, repeated, unknown or ineligible disposition; `manifest` and `frozen` give a per-input row count and key digest and name any input that changed). The vocabulary defaults to the two outcomes docs/evaluation.md reports (scored, no positive denominator); more must be passed explicitly. Not wired into `release.py` or the replays.
+- 3.3: `study/explanation.py` (`Explanation` record, `build`): contributions must close to the change within 1e-10, exactly two distinct alternatives, next test and strongest claim required. Not yet fed to `detect/hypothesis/context.py` or the research packet.
+- S4: `half_inning.non_pa_transition` (wild pitch, steal of second, caught stealing, simplified and stated) and `walk_off_runs`. Still unbuilt: inherited-runner responsibility (needs runner identities), pickoffs, errors, extra-inning automatic runner, the multinomial challenger, Retrosheet rebuild.

@@ -86,3 +86,41 @@ def test_the_next_batter_carries_across_innings():
     hr = {"hr": 1.0, "out": 0.0}
     with pytest.raises(KernelError):
         lineup_game([hr] * 9, 1, 1)
+
+
+def test_non_pa_events_follow_the_stated_rules():
+    from padres_analytics.study.half_inning import KernelError, non_pa_transition
+
+    assert non_pa_transition((1, 1, 1, 0), "wild_pitch") == ((0, 1, 1, 0), 1)
+    assert non_pa_transition((1, 0, 0, 1), "steal_second") == ((0, 1, 0, 1), 0)
+    assert non_pa_transition((1, 0, 1, 1), "caught_stealing_second") == ((0, 0, 1, 2), 0)
+    assert non_pa_transition((1, 0, 0, 2), "caught_stealing_second") == (None, 0)
+    for state, event in [((0, 0, 0, 0), "wild_pitch"), ((0, 0, 0, 0), "steal_second"),
+                         ((1, 1, 0, 0), "steal_second"), ((1, 0, 0, 0), "balk")]:  # fmt: skip
+        with pytest.raises(KernelError):
+            non_pa_transition(state, event)
+
+
+def test_non_pa_events_conserve_runners():
+    from itertools import product
+
+    from padres_analytics.study.half_inning import STATES, KernelError, non_pa_transition
+
+    for st, ev in product(STATES, ("wild_pitch", "steal_second")):
+        try:
+            nxt, runs = non_pa_transition(st, ev)
+        except KernelError:
+            continue
+        assert nxt is not None
+        assert sum(st[:3]) == sum(nxt[:3]) + runs
+
+
+def test_walk_off_stops_the_count_at_the_winning_run():
+    from padres_analytics.study.half_inning import walk_off_runs
+
+    assert walk_off_runs(0, 4) == 1  # tied, grand slam: only the winning run counts
+    assert walk_off_runs(2, 4) == 3  # down two, ties then wins on the third
+    assert walk_off_runs(3, 1) == 1  # still behind: all runs count
+    assert walk_off_runs(-1, 2) == 0  # already ahead: no further play
+    with pytest.raises(ValueError):
+        walk_off_runs(0, -1)
