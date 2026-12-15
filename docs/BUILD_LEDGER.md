@@ -113,3 +113,40 @@ Full suite: 1545 passed, 22 failed, 9 skipped. All 22 failures launch Playwright
 
 - 03 confirmation run: the procedure locked in the earlier passes (centered generator, two-way cluster-jackknife t on season, Bonferroni z 2.838) was run on fresh panels, 10,000 per scenario, seed 20261216. All 11 false-clearance rows pass: upper bounds .005 (two seasons) to .038 (six seasons, rate .0322). The six-seasons row is the closest to the .05 tolerance. Limits unchanged: generator parameters are invented and unsigned (`design_pending`), one boundary only, power fails the .80 floor in every scenario (see the third pass), and the two-period joint decision was run only at the boundary.
 - 03 input checks: `paired_score.row_problems` (missing hitter, cutoff or season label, nonfinite number, nonpositive PA weight, repeated cell, empty panel) and `missing_cells` (names expected season-cutoff cells with no row). Generated panels, including the 30% dropout scenario, raise no problems. Not wired into `score` or the intervals: callers must hold a panel on any problem, and nothing calls these yet.
+
+## Independent review at ba7fc95: Phase 1 defects (2026-12-15)
+
+Each defect was reproduced with a failing test first, then fixed. Full suite after: 22 failed (the Chromium baseline), 1,714 passed.
+
+| Defect | Commit | Reproduced by | What changed | Still open |
+|---|---|---|---|---|
+| Paired scorer scored a duplicated observation | `d11ee0c` | Duplicate row accepted by `score`, bootstrap, jackknife, bands, by-season, leave-one-out, group check (the reviewer's -3.00 to +1.33 figures were not re-derived) | `_gain`, the root of every estimator, now runs `row_problems` and raises `PanelError`; `score(expected=)` refuses a missing expected cell; zero-opportunity rows are refused (they belong in the eligibility ledger) | A `d <= p` weight-compatibility rule was not added: fixtures and the generator use `d > p`. Callers outside the paired scorer do not exist yet |
+| `promote_eligible` with a missing player, missing intervals, a revised threshold scored on pre-freeze rows, missing candidate labels | `939e151` | Four red tests | Arm symmetry (`cohort_mismatch`), declared intervals on every prospective row, candidate labels must exist and match, prospective window restarts at a revision that changes a threshold, limit, coverage or set (a wording-only revision keeps its window) | The frozen cohort is not stored as a key list, so `cohort_mismatch` only catches arms that disagree. A new registry field is needed to freeze the cohort. The earlier test that re-approved a revision and expected `promote_eligible` encoded this defect and was changed |
+| Shortlist counted unknown PA or missing wOBA as a miss, and a repeated player ten times | `50171d8` | Red tests | `hits` blocks on unknown or nonfinite PA, blocks on missing wOBA at 60 PA or more, refuses repeated names; verified low or zero PA stays a missed slot | `hits` does not check the names against the sealed list; list size is not enforced |
+| Caption audit passed a changed player, reversed direction and changed denominator | `381fb6c`, `9011f68` | Red test on the reviewer's three changes plus date, comparison, unit, metric and adjusted status | `audit_caption` checks subject, metric, unit, comparison, dates, denominator, direction, adjusted status and predictive language; `verdict` returns `verified` only for the exact structured rendering, `human_review` for free prose, `blocked` otherwise; `claim_from_stat` lifts a detector `Stat` into a claim that stays blocked until rights, release and approval are supplied | The reviewer's exact caption was not available, so the test mirrors the described change. No live caption path calls `audit_caption` or `claim_from_stat` yet; there is no rule against a second, unlisted name in free prose beyond the human review it forces |
+| Corrected simulator not reachable from the CLI | `d091304` | CLI had no way to run it | `pad study simulate --sim-version 2`; version 1 stays default; diagnostics state `sim_version`, that demand is sampled (a pregame forecast, not realized outs), and that the arithmetic correction is not a physiological estimate | v2 is not the default; the actual-versus-forecast split exists only as that label |
+
+## State by capability (vocabulary: Proposed, Implemented, Unit tested, Integrated, Tested against real baseball data, Independently verified, Empirically validated, Operational, Blocked)
+
+| Capability | State | Evidence and limit |
+|---|---|---|
+| Paired scorer and jackknife interval | Unit tested | Synthetic stress only; false clearance passes at 10,000 panels per scenario, power fails everywhere; generator unsigned, so exploratory |
+| Scorecards promotion verdict | Unit tested, integrated with `pad lab change-evaluate` | No real data run; frozen cohort list absent |
+| Shortlist scoring (`forecast_seal`) | Unit tested | No real data |
+| Export gate and caption audit | Unit tested | Not integrated into any live caption path |
+| Calendar-aware simulator | Unit tested, integrated (CLI flag) | Synthetic fixtures only; no calibration against real series |
+| Relationship library | Implemented, unit tested | Seeded from the registry as `unclassified`; not populated with evidence |
+| League, half-inning, lineup, manager, memory and standardization cores | Unit tested | No real data; no integration across levels |
+| Section 13.1 schedule audit | Tested against real data (laptop schedule), independently reproduces the plan's `check.json` | One cutoff, one season |
+| Replays A to D, event audit, real coverage inventory | Blocked | Need `league_plate_appearances` 2016 to 2025 on the iMac; reload rehearsal owner has not confirmed |
+| 04 assessment, 05 sealing, 07 cohort | Blocked | Reviewer judgment, the iMac record of 811dde64488d4688, and 06 data |
+
+## Phases 2 to 8 of the review brief: status
+
+- Phase 2 (real data and forecast audit): Blocked on the iMac data. Not started. No laptop substitute exists (the laptop lacks `league_plate_appearances`).
+- Phase 3 (populated metric knowledge system): Not started. Needs primary-source research per metric and an evidence register; the seeded library is the container only.
+- Phase 4 (validate the decision engine): Partly done. False-clearance validation exists on synthetic panels. Missing: parameters estimated from real data (needs the iMac), an independent statistician review, multiplicity and stopping rules, joint power over both periods beyond the boundary row, and a feasibility report.
+- Phase 5 (integrated simulation): Not started beyond the existing separate cores.
+- Phase 6 (daily research cycle): Not started; the scheduling and registry infrastructure it would reuse has not been mapped yet.
+- Phase 7 (prove the engine learns): Partly built (memory arms, pairing); no real questions, no blinded evaluation run.
+- Phase 8 (end-to-end investigation): Not started; depends on Phases 2 and 3.
