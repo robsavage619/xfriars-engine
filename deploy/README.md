@@ -8,6 +8,8 @@ Nothing here is installed or loaded by the repo. These are the files and the ste
 | `com.xfriars.sync.plist` | Runs `run-job.sh sync` at 03:30 local, after the last West Coast game. |
 | `com.xfriars.daily.plist` | Runs `run-job.sh daily` at 07:00 local. |
 | `com.savage.padres-lab-backup.plist` | Runs `pad lab backup-run` at 13:00 local: back up, rehearse the restore, store the result, keep the newest seven. Install it by hand as shown under Install. |
+| `com.savage.padres-lab-backup-pull.plist` | Laptop side. Runs `pull-backup.sh` at 13:30 local: copies the newest backup down, restores the copy into a scratch database, keeps the newest seven. |
+| `pull-backup.sh` | Laptop side. The copy and its restore check. |
 | `run-job.sh` | Starts the job through the API, waits for it, and exits non-zero on failure. |
 | `studio-tunnel.sh` | Laptop side. Forwards the Studio port over SSH. |
 | `pull-snapshot.sh` | Laptop side. Copies the database down for development. |
@@ -52,6 +54,15 @@ To replace a job, `launchctl bootout gui/$(id -u)/com.xfriars.<label>`, then wai
 Test a job by hand before trusting the schedule: `deploy/run-job.sh daily; echo $?`.
 
 ## From the laptop
+
+The off-machine backup copy lands in `~/lab-backups-mirror`. A copy that fails its restore check is kept as `<name>-failed` and nothing is pruned. Install the schedule on the laptop, with the iMac's address in place of `HOST`:
+
+```bash
+sed -e "s|__HOME__|$HOME|g" -e "s|__HOST__|rob.savage@HOST|" deploy/com.savage.padres-lab-backup-pull.plist > ~/Library/LaunchAgents/com.savage.padres-lab-backup-pull.plist
+launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.savage.padres-lab-backup-pull.plist
+```
+
+Try it first by hand: `deploy/pull-backup.sh rob.savage@HOST`.
 
 ```bash
 deploy/studio-tunnel.sh user@host          # then open http://localhost:7547/

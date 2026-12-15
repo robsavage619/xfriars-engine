@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import shutil
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
@@ -332,3 +333,12 @@ def test_a_locked_database_is_retried_then_fails_visibly(tmp_path):
         ops.scheduled_run(locked, locked, tmp_path / "r", NOW, tries=3, wait=60,
                           sleep=sleeps.append)  # fmt: skip
     assert len(calls) == 3 and sleeps == [60, 60]
+
+
+def test_a_backup_copied_elsewhere_restores_from_its_new_location(db, tmp_path):
+    _seed(db)
+    ops.backup(db, tmp_path / "bk")
+    shutil.copytree(tmp_path / "bk", tmp_path / "moved" / "bk")
+    shutil.rmtree(tmp_path / "bk")
+    out = ops.rehearse_restore(tmp_path / "moved" / "bk", tmp_path / "s.db")
+    assert out["verdict"] == "pass", out["problems"]

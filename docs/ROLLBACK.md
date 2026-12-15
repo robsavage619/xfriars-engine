@@ -32,10 +32,10 @@ The rehearsal checks every file against the manifest, builds an empty database w
 
 1. Stop the scheduled jobs that write to the database. List them with `launchctl list` and unload each one that belongs to this project.
 2. Copy the live database file aside with `cp` and keep the copy. This is the way back from a bad restore.
-3. Run `restore.sql` from the newest verified backup against the live database:
+3. Run the newest verified backup's `restore.sql` against the live database. `ops.restore_statements` points it at the directory the backup is in now, so a copy on another disk or machine restores as it is:
 
 ```bash
-uv run python -c "import duckdb, pathlib; from padres_analytics.config import DUCKDB_PATH; c = duckdb.connect(str(DUCKDB_PATH)); [c.execute(s) for s in pathlib.Path('DIR/restore.sql').read_text().splitlines() if s.strip()]"
+uv run python -c "import duckdb, pathlib; from padres_analytics.study import ops; from padres_analytics.config import DUCKDB_PATH; c = duckdb.connect(str(DUCKDB_PATH)); [c.execute(s) for s in ops.restore_statements(pathlib.Path('DIR'))]"
 ```
 
 4. Run `pad lab ops` and check the halt list is empty and the counts match the backup's `manifest.json`.

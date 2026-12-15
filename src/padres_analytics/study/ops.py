@@ -202,6 +202,15 @@ def _plain(path: Path) -> str:
     return text
 
 
+def restore_statements(backup_dir: Path) -> list[str]:
+    """Return restore.sql's statements pointed at ``backup_dir``, wherever the backup now lives."""
+    text = (backup_dir / "restore.sql").read_text()
+    m = re.search(r"read_parquet\('([^']*)/[^'/]*\.parquet'\)", text)
+    if m:
+        text = text.replace(m.group(1), _plain(backup_dir.resolve()))
+    return [ln for ln in text.splitlines() if ln.strip()]
+
+
 def backup(
     conn: duckdb.DuckDBPyConnection, out_dir: Path, now: datetime | None = None
 ) -> dict[str, Any]:
@@ -270,9 +279,8 @@ def rehearse_restore(backup_dir: Path, scratch: Path) -> dict[str, Any]:
         conn = duckdb.connect(str(scratch))
         try:
             initialize(conn)
-            for stmt in (backup_dir / "restore.sql").read_text().splitlines():
-                if stmt.strip():
-                    conn.execute(stmt)
+            for stmt in restore_statements(backup_dir):
+                conn.execute(stmt)
             for t, meta in manifest["tables"].items():
                 rows, fp = fingerprint(conn, t)
                 if (rows, fp) != (meta["rows"], meta["fingerprint"]):
