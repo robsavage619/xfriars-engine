@@ -247,3 +247,32 @@ def risk_report(
         "ok": all(v["passes"] for v in rows.values()),
         "design_status": "design_pending", "signed_by": None,
     }  # fmt: skip
+
+
+def power_report(
+    boundary: float = 1.0,
+    panels: int = 1000,
+    seed: int = SEED,
+    floor: float = 0.80,
+    alpha: float = 0.05,
+) -> dict[str, Any]:
+    """Plan 5.2 item 7 power rows: lower Wilson bound of clearance at twice the boundary.
+
+    Uses the centered two-way jackknife-t interval. A scenario passes when its
+    Bonferroni-adjusted lower bound is at least `floor`. Joint power over two periods is
+    not computed here; it needs `two_period_clearance`.
+    """
+    from statistics import NormalDist
+
+    z = NormalDist().inv_cdf(1 - alpha / (2 * len(SCENARIOS)))
+    rows = {}
+    for name, sc in SCENARIOS.items():
+        r = clearance_rate(
+            2 * boundary, boundary, panels, sc, seed=seed, method="jackknife_t2", centered=True
+        )
+        lo, _ = wilson(r["cleared"], panels, z)
+        rows[name] = {"power": r["rate"], "lower": lo, "passes": lo >= floor}
+    return {
+        "z": z, "floor": floor, "rows": rows, "ok": all(v["passes"] for v in rows.values()),
+        "design_status": "design_pending", "signed_by": None,
+    }  # fmt: skip

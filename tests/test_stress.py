@@ -101,3 +101,11 @@ def test_risk_report_uses_bonferroni_z_and_fails_a_bad_row():
     assert two["z"] > one["z"] == pytest.approx(1.96, abs=1e-3)
     with pytest.raises(ValueError):
         risk_report({})
+
+
+def test_power_report_fails_a_scenario_that_cannot_detect_twice_the_boundary():
+    from padres_analytics.study.stress import power_report
+
+    out = power_report(panels=60)
+    assert set(out["rows"]) == set(SCENARIOS) and out["ok"] is False
+    assert out["rows"]["two_seasons"]["power"] < 0.2 and out["signed_by"] is None
