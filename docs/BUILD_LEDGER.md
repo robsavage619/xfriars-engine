@@ -164,3 +164,17 @@ Limits: hard-hit rate is definition-sourced only (the laptop `hard_hit_percent` 
 State: Tested against real baseball data (laptop database); not independently verified. Baseline is same-season wOBA; adding xwOBA lowers next-season wOBA squared error from 0.001143 to 0.001058 on held-out pairs (2022 to 2024 origins, 915 rows), gain 0.000085 with a 95% interval of 0.000053 to 0.000118 from a bootstrap over players. Fit on 2015 to 2018 and 2021 origins (1,515 rows). The card `xwoba` moved to `held_out_validated`.
 
 Limits: one fit and one split, no rolling-origin repeat; squared error only, not calibration or a decision threshold; barrel rate plus exit velocity also help (gain 0.000047, interval 0.000016 to 0.000079) but less than xwOBA; 2019 to 2020 origins are excluded; not tested in a different league or era; this says xwOBA carries information beyond wOBA for next-year wOBA, not that it is the best predictor.
+
+### Split-half reliability of contact metrics (2026-12-15)
+
+State: Tested against real baseball data (laptop database, 2026 regular season); not independently verified. Reliability of the per-batted-ball mean at N events, from random split halves with Spearman-Brown, averaged over 30 splits:
+
+| Events | Barrel | Hard hit | Avg exit velocity | Players |
+|---|---|---|---|---|
+| 25 | .28 | .36 | .46 | 469 |
+| 50 | .46 | .54 | .63 | 466 |
+| 100 | .66 | .70 | .78 | 406 |
+| 150 | .73 | .77 | .82 | 340 |
+| 200 | .79 | .82 | .87 | 271 |
+
+Reading: average exit velocity is the least noisy at any size; barrel rate needs roughly twice the batted balls to match it. These numbers measure noise, not predictive value. Limits: one season; the player pool shrinks as N grows and holds regulars, so the curve is for players with that many batted balls, not for all hitters; no half-point (.50) crossing is stated because the grid does not bracket it finely; barrel is Savant code 6 in `launch_speed_angle`. `hard_hit_rate` is now `measured` (reliability only; season persistence is still unmeasured).

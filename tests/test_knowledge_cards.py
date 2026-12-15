@@ -96,7 +96,7 @@ def test_the_shipped_hitting_cards_load_and_seed_a_library():
     assert lib.causal_reverse("barrel_rate") == ["barrels_per_pa"]
     for c in cards.values():
         assert all(s.url.startswith("https://") for s in c.sources)
-        if c.evidence_level == "measured":
+        if "persistence_r" in c.measured:
             lo, hi = cast("list[float]", c.measured["persistence_ci95"])
             assert lo <= cast("float", c.measured["persistence_r"]) <= hi
 
@@ -116,3 +116,11 @@ def test_xwoba_holds_the_only_held_out_level_and_its_interval_excludes_zero():
     lo, hi = cast("list[float]", cards["xwoba"].measured["heldout_gain_ci95"])
     assert 0 < lo < hi
     assert [link.target for link in cards["xwoba"].links] == ["woba"]
+
+
+def test_reliability_measured_on_the_three_contact_cards_rises_with_events():
+    cards = load_cards()
+    for cid in ("barrel_rate", "avg_exit_velocity", "hard_hit_rate"):
+        rel = cast("list[float]", cards[cid].measured["reliability"])
+        events = cast("list[float]", cards[cid].measured["reliability_events"])
+        assert len(rel) == len(events) and rel == sorted(rel)

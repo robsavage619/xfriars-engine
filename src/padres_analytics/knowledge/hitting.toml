@@ -24,7 +24,7 @@ evidence_level = "measured"
 family = "contact_quality"
 park_adjusted = false
 location_based = false
-measured = { persistence_r = 0.792, persistence_ci95 = [0.775, 0.808], persistence_n = 2430, persistence_window = "consecutive-season pairs 2015 to 2025 excluding 2019 to 2020 and 2026, both seasons 100+ batted ball events, weighted by the smaller count, laptop database" }
+measured = { persistence_r = 0.792, persistence_ci95 = [0.775, 0.808], persistence_n = 2430, persistence_window = "consecutive-season pairs 2015 to 2025 excluding 2019 to 2020 and 2026, both seasons 100+ batted ball events, weighted by the smaller count, laptop database", reliability_events = [25, 50, 100, 150, 200], reliability = [0.284, 0.461, 0.656, 0.732, 0.791], reliability_window = "2026 regular season batted balls, one split-half draw of N events per player averaged over 30 random splits, Spearman-Brown; players with at least N events, so the pool shrinks as N grows (469, 466, 406, 340, 271 players); barrel is launch_speed_angle code 6; laptop database" }
 
 [[card.sources]]
 url = "https://www.mlb.com/glossary/statcast/barrel"
@@ -88,7 +88,7 @@ evidence_level = "measured"
 family = "contact_quality"
 park_adjusted = false
 location_based = false
-measured = { persistence_r = 0.762, persistence_ci95 = [0.743, 0.780], persistence_n = 2430, persistence_window = "consecutive-season pairs 2015 to 2025 excluding 2019 to 2020 and 2026, both seasons 100+ batted ball events, weighted by the smaller count, laptop database" }
+measured = { persistence_r = 0.762, persistence_ci95 = [0.743, 0.780], persistence_n = 2430, persistence_window = "consecutive-season pairs 2015 to 2025 excluding 2019 to 2020 and 2026, both seasons 100+ batted ball events, weighted by the smaller count, laptop database", reliability_events = [25, 50, 100, 150, 200], reliability = [0.463, 0.634, 0.778, 0.824, 0.866], reliability_window = "2026 regular season batted balls, one split-half draw of N events per player averaged over 30 random splits, Spearman-Brown; players with at least N events, so the pool shrinks as N grows (469, 466, 406, 340, 271 players); barrel is launch_speed_angle code 6; laptop database" }
 
 [[card.sources]]
 url = "https://www.mlb.com/glossary/statcast/exit-velocity"
@@ -113,11 +113,12 @@ applies_from = 2015
 sample_limits = "Needs batted balls."
 contextual_influences = ["park"]
 competing_explanations = ["a fixed threshold ignores launch angle"]
-failure_conditions = ["the laptop column hard_hit_percent is empty, so nothing is measured here"]
-evidence_level = "definition_sourced"
+failure_conditions = ["the laptop season column hard_hit_percent is empty, so persistence is not measured; reliability uses 2026 batted balls with launch speed of 95 mph or more"]
+evidence_level = "measured"
 family = "contact_quality"
 park_adjusted = false
 location_based = false
+measured = { reliability_events = [25, 50, 100, 150, 200], reliability = [0.357, 0.542, 0.699, 0.767, 0.823], reliability_window = "2026 regular season batted balls, one split-half draw of N events per player averaged over 30 random splits, Spearman-Brown; players with at least N events, so the pool shrinks as N grows (469, 466, 406, 340, 271 players); barrel is launch_speed_angle code 6; laptop database" }
 
 [[card.sources]]
 url = "https://www.mlb.com/glossary/statcast/hard-hit-rate"

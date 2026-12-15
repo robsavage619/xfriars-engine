@@ -72,3 +72,16 @@ def test_group_bootstrap_widens_the_interval_when_rows_repeat_a_unit():
     cl = ms.held_out_gain(x[tr], y[tr], x[te], y[te], [0], [1], draws=400, groups=ids[te])
     assert cl["gain"] == pytest.approx(rows["gain"])
     assert cl["ci95"][1] - cl["ci95"][0] > rows["ci95"][1] - rows["ci95"][0]
+
+
+def test_reliability_curve_rises_with_sample_size_and_matches_theory():
+    g = rng(7)
+    p = np.clip(g.normal(0.10, 0.04, size=400), 0.01, 0.4)
+    series = [(g.random(300) < q).astype(float) for q in p]
+    curve = ms.reliability_curve(series, [40, 100, 300], splits=20)
+    rel = [c["reliability"] for c in curve]
+    assert rel[0] < rel[1] < rel[2]
+    var_true = np.var(p)
+    var_noise = np.mean(p * (1 - p))
+    theory = var_true / (var_true + var_noise / 100)
+    assert abs(rel[1] - theory) < 0.08

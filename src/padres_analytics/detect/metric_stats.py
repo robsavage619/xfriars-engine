@@ -127,3 +127,37 @@ def held_out_gain(
         "mse_baseline": float(e0.mean()), "mse_candidate": float(e1.mean()),
         "gain": float(d.mean()), "ci95": [float(lo), float(hi)], "n_test": len(d),
     }  # fmt: skip
+
+
+def reliability_curve(
+    series: list[np.ndarray],
+    sizes: list[int],
+    splits: int = 50,
+    seed: int = SEED,
+) -> list[dict[str, Any]]:
+    """Split-half reliability of a per-event mean as the sample size grows.
+
+    Each entry of `series` is one player's event values (for example 1 if the batted ball
+    was a barrel, else 0). For each size N, players with at least N events are kept, N
+    events are drawn at random, split into two halves of N // 2, and the half means are
+    correlated across players. The Spearman-Brown value is averaged over `splits` repeats.
+    Reliability describes the metric's noise at N events, not whether it predicts anything.
+    """
+    g = np.random.Generator(np.random.PCG64(seed))
+    out: list[dict[str, Any]] = []
+    for n in sizes:
+        pool = [s for s in series if len(s) >= n]
+        rel = []
+        for _ in range(splits):
+            a, b = [], []
+            for s in pool:
+                pick = g.permutation(len(s))[: n // 2 * 2]
+                a.append(s[pick[: n // 2]].mean())
+                b.append(s[pick[n // 2 :]].mean())
+            try:
+                rel.append(split_half(a, b)["reliability"])
+            except ValueError:
+                continue
+        mean = float(np.mean(rel)) if rel else None
+        out.append({"n_events": n, "players": len(pool), "reliability": mean})
+    return out
