@@ -211,6 +211,63 @@ def restore_statements(backup_dir: Path) -> list[str]:
     return [ln for ln in text.splitlines() if ln.strip()]
 
 
+def _fk_depth(conn: duckdb.DuckDBPyConnection) -> dict[str, int]:
+    """Each table's distance from a table with no foreign keys (parents are 0)."""
+    refs: dict[str, set[str]] = {}
+    for child, parent in conn.execute(
+        "SELECT table_name, referenced_table FROM duckdb_constraints() "
+        "WHERE constraint_type = 'FOREIGN KEY' AND referenced_table IS NOT NULL"
+    ).fetchall():
+        refs.setdefault(child, set()).add(parent)
+    depth: dict[str, int] = {}
+
+    def walk(table: str, seen: frozenset[str]) -> int:
+        if table in depth:
+            return depth[table]
+        parents = refs.get(table, set()) - seen - {table}
+        depth[table] = 1 + max((walk(p, seen | {table}) for p in parents), default=-1)
+        return depth[table]
+
+    for t in set(refs) | {p for ps in refs.values() for p in ps}:
+        walk(t, frozenset())
+    return depth
+
+
+_TABLE_IN_STMT = re.compile(
+    r'^(?:CREATE TABLE IF NOT EXISTS|ALTER TABLE|DELETE FROM|INSERT INTO) "([^"]+)"'
+)
+
+
+def restore(conn: duckdb.DuckDBPyConnection, backup_dir: Path) -> int:
+    """Run a backup's restore script in an order that respects foreign keys.
+
+    Creates and alters every table first, then deletes children before parents, then
+    inserts parents before children, so a restore over a populated database works.
+
+    Returns:
+        The number of statements run.
+    """
+    stmts = restore_statements(backup_dir)
+    for s in stmts:
+        if s.startswith(("CREATE TABLE", "ALTER TABLE")):
+            conn.execute(s)
+    depth = _fk_depth(conn)
+
+    def table_of(stmt: str) -> str:
+        m = _TABLE_IN_STMT.match(stmt)
+        return m.group(1) if m else ""
+
+    deletes = sorted(
+        (s for s in stmts if s.startswith("DELETE")), key=lambda s: -depth.get(table_of(s), 0)
+    )
+    inserts = sorted(
+        (s for s in stmts if s.startswith("INSERT")), key=lambda s: depth.get(table_of(s), 0)
+    )
+    for s in deletes + inserts:
+        conn.execute(s)
+    return len(stmts)
+
+
 def backup(
     conn: duckdb.DuckDBPyConnection, out_dir: Path, now: datetime | None = None
 ) -> dict[str, Any]:
@@ -279,8 +336,7 @@ def rehearse_restore(backup_dir: Path, scratch: Path) -> dict[str, Any]:
         conn = duckdb.connect(str(scratch))
         try:
             initialize(conn)
-            for stmt in restore_statements(backup_dir):
-                conn.execute(stmt)
+            restore(conn, backup_dir)
             for t, meta in manifest["tables"].items():
                 rows, fp = fingerprint(conn, t)
                 if (rows, fp) != (meta["rows"], meta["fingerprint"]):

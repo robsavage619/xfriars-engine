@@ -342,3 +342,16 @@ def test_a_backup_copied_elsewhere_restores_from_its_new_location(db, tmp_path):
     shutil.rmtree(tmp_path / "bk")
     out = ops.rehearse_restore(tmp_path / "moved" / "bk", tmp_path / "s.db")
     assert out["verdict"] == "pass", out["problems"]
+
+
+def test_restore_over_a_populated_database_respects_foreign_keys(db, tmp_path):
+    db.execute(
+        "INSERT INTO stat_candidates (candidate_id, detector, as_of, payload_kind, facts_json, "
+        "provenance_json, coverage_window, claim_scope, novelty_score) "
+        "VALUES ('c1', 'd', DATE '2026-01-01', 'k', '{}', '{}', 'w', 's', 0.0)"
+    )
+    db.execute("INSERT INTO tweet_drafts (draft_id, candidate_id, text) VALUES ('t1', 'c1', 'x')")
+    ops.backup(db, tmp_path / "bk", NOW)
+    assert ops.restore(db, tmp_path / "bk") > 0
+    assert db.execute("SELECT count(*) FROM stat_candidates").fetchone() == (1,)
+    assert db.execute("SELECT count(*) FROM tweet_drafts").fetchone() == (1,)
