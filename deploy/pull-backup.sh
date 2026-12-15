@@ -12,15 +12,26 @@ keep=${3:-7}
 cd "${0:A:h}/.."
 mkdir -p "$dest"
 
+fail() {
+  echo "pull-backup failed: $1" >&2
+  osascript -e "display notification \"$1\" with title \"Lab backup mirror\"" 2>/dev/null || true
+  exit 1
+}
+
 latest=$(ssh -o BatchMode=yes -o ConnectTimeout=20 "$host" \
   'cd ~/lab-backups && ls | grep -E "^[0-9]{8}-[0-9]{6}$" | while read d; do [ -f "$d/manifest.json" ] && echo "$d"; done | sort | tail -1') || {
-  echo "Cannot reach $host" >&2; exit 1; }
-[[ -n $latest ]] || { echo "No backup found on $host" >&2; exit 1; }
+  fail "cannot reach $host"; }
+[[ -n $latest ]] || fail "no backup found on $host"
 if [[ -f $dest/$latest/manifest.json ]]; then
   echo "Already have $latest"; exit 0
 fi
 
-rsync -a --delete "${host}:lab-backups/${latest}/" "${dest}/${latest}.part/"
+for attempt in 1 2 3; do
+  rsync -a --partial --delete -e "ssh -o BatchMode=yes -o ServerAliveInterval=15 -o ServerAliveCountMax=4" \
+    "${host}:lab-backups/${latest}/" "${dest}/${latest}.part/" && break
+  [[ $attempt -eq 3 ]] && fail "rsync of $latest failed three times, copy left as .part"
+  echo "rsync attempt $attempt failed, retrying" >&2; sleep "${RETRY_WAIT:-60}"
+done
 mv "$dest/$latest.part" "$dest/$latest"
 
 scratch=$(mktemp -d)/restore.duckdb
@@ -36,8 +47,7 @@ rm -rf "${scratch:h}"
 echo "$latest $verdict"
 if [[ $verdict != *'"verdict": "pass"'* ]]; then
   mv "$dest/$latest" "$dest/$latest-failed"
-  echo "Copy failed its restore check; kept as $latest-failed" >&2
-  exit 1
+  fail "copy of $latest failed its restore check, kept as $latest-failed"
 fi
 ls "$dest" | grep -E '^[0-9]{8}-[0-9]{6}$' | sort -r | tail -n +$((keep + 1)) | while read -r old; do
   rm -rf "${dest:?}/$old"; echo "pruned $old"
