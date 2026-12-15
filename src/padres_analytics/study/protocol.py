@@ -28,7 +28,6 @@ KINDS = (
     "outcome",
     "sim_manifest",
     "dependency",
-    "authority",
 )
 Label = Literal["prospective", "retrospective"]
 
