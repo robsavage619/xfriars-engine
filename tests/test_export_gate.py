@@ -110,3 +110,31 @@ def test_only_the_structured_rendering_is_verified_free_prose_goes_to_a_human():
     assert verdict(prose.replace("rose", "fell"), [c]) == "blocked"
     assert verdict(render(c), [claim(approved_by=None)]) == "blocked"
     assert verdict(render(c), []) == "blocked"
+
+
+def test_a_detector_stat_becomes_a_claim_that_stays_blocked_until_a_person_clears_it():
+    import pytest
+
+    from padres_analytics.detect.angles import Stat
+    from padres_analytics.study.export_gate import claim_from_stat
+
+    stat = Stat(key="barrel", value=2.5, unit="points", label="barrel rate", n=300)
+    c = claim_from_stat(
+        stat, subject="Hitter A", verb="rose", denominator="batted ball", comparison="vs 2025",
+        start="2026-04-01", end="2026-06-30", evidence_class="historical",
+    )  # fmt: skip
+    assert (c.value, c.unit, c.metric) == (2.5, "points", "barrel rate")
+    assert {"rights not cleared for export", "inputs not released", "no human approval"} <= set(
+        gate(c)
+    )
+    assert gate(replace(c, rights="open", released=True, approved_by="editor")) == []
+    with pytest.raises(ValueError, match="does not show"):
+        claim_from_stat(
+            Stat("k", 1.0, "pct", "x", shown=False), subject="A", verb="was", denominator="PA",
+            comparison="c", start="s", end="e", evidence_class="historical",
+        )  # fmt: skip
+    with pytest.raises(ValueError, match="denominator"):
+        claim_from_stat(
+            stat, subject="A", verb="rose", denominator=" ", comparison="c", start="s",
+            end="e", evidence_class="historical",
+        )  # fmt: skip

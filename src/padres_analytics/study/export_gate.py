@@ -11,6 +11,10 @@ import hashlib
 import json
 import re
 from dataclasses import asdict, dataclass
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from padres_analytics.detect.angles import Stat
 
 CLASSES = ("historical", "hypothetical", "forecast", "intervention")
 VERBS = {
@@ -159,3 +163,48 @@ def verdict(text: str, claims: list[Claim]) -> str:
     if audit_caption(text, claims):
         return "blocked"
     return "verified" if text.strip() == " ".join(render(c) for c in claims) else "human_review"
+
+
+def claim_from_stat(
+    stat: Stat,
+    *,
+    subject: str,
+    verb: str,
+    denominator: str,
+    comparison: str,
+    start: str,
+    end: str,
+    evidence_class: str,
+    adjusted: bool = False,
+) -> Claim:
+    """Lift a detector `Stat` into a claim, taking only what the stat itself holds.
+
+    The stat supplies the value, its unit and its label (the metric). Everything a stat
+    does not carry is required here and never guessed: who it is about, which way it
+    moved, the denominator, the comparison, the dates and the evidence class. The claim
+    starts unreleased, with restricted rights and no approver, so `gate` blocks it until a
+    person clears each of those. The stat's `shown=False` numbers are not claims.
+
+    Raises:
+        ValueError: If the stat is not shown, has no label, or a required text is empty.
+    """
+    if not stat.shown:
+        raise ValueError("a number the card does not show is not a claim")
+    given = {"subject": subject, "verb": verb, "denominator": denominator,
+             "comparison": comparison, "start": start, "end": end,
+             "metric": stat.label, "unit": stat.unit}  # fmt: skip
+    if empty := [k for k, v in given.items() if not v.strip()]:
+        raise ValueError(f"claim needs {empty}")
+    return Claim(
+        subject=subject,
+        verb=verb,
+        metric=stat.label,
+        value=stat.value,
+        unit=stat.unit,
+        denominator=denominator,
+        comparison=comparison,
+        start=start,
+        end=end,
+        evidence_class=evidence_class,
+        adjusted=adjusted,
+    )
