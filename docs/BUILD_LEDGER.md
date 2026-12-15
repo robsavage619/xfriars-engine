@@ -178,3 +178,9 @@ State: Tested against real baseball data (laptop database, 2026 regular season);
 | 200 | .79 | .82 | .87 | 271 |
 
 Reading: average exit velocity is the least noisy at any size; barrel rate needs roughly twice the batted balls to match it. These numbers measure noise, not predictive value. Limits: one season; the player pool shrinks as N grows and holds regulars, so the curve is for players with that many batted balls, not for all hitters; no half-point (.50) crossing is stated because the grid does not bracket it finely; barrel is Savant code 6 in `launch_speed_angle`. `hard_hit_rate` is now `measured` (reliability only; season persistence is still unmeasured).
+
+### Plate-discipline cards (2026-12-15)
+
+State: Tested against real baseball data (laptop pitch table, 2026 regular season); not independently verified. Three cards from the FanGraphs library definitions: chase rate (O-Swing%), zone swing rate (Z-Swing%) and whiff rate per swing. Split-half reliability at 50, 100, 200 and 400 events: chase .44, .62, .76, .87; zone swing .38, .56, .72, .84; whiff .48, .66, .80, .89. Per-event rates reach a given reliability at fewer events than barrel rate, and whiff rate is the most reliable of the three.
+
+Limits: one season; the pool shrinks as N grows; swing and zone definitions are the repo's choice (Statcast zones 1 to 9 and 11 to 14; 26 bunt-foul-tip and swinging-pitchout pitches dropped); no persistence across seasons (the pitch table only has 2025 for 133 batters); the MLB glossary has no whiff-rate or chase-rate pages (the fetched pages were empty), so FanGraphs is the source.

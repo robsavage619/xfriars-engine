@@ -220,3 +220,93 @@ measured = { persistence_r = 0.950, persistence_ci95 = [0.945, 0.955], persisten
 url = "https://www.mlb.com/glossary/statcast/sprint-speed"
 accessed = "2026-12-15"
 supports = "Sprint speed is feet per second in the fastest one-second window; the 2018 update added home-to-first runs."
+
+[[card]]
+id = "o_swing_rate"
+name = "Chase rate (O-Swing%)"
+domain = "hitting"
+provider = "Baseball Savant pitch data, defined as in the FanGraphs library"
+vintage = "2026"
+grain = "player-season"
+definition = "Share of pitches outside the strike zone that the hitter swings at."
+formula = "swings at pitches outside the zone / pitches outside the zone"
+numerator = "swings at pitches outside the zone"
+denominator = "pitches outside the zone"
+unit = "percent"
+inputs = ["pitch_location", "pitch_description", "strike_zone"]
+direction = "context_dependent"
+applies_from = 2015
+sample_limits = "Per-pitch rates reach a stable reading faster than per-batted-ball rates but still move with small samples."
+contextual_influences = ["pitch mix faced", "count", "umpire zone", "pitcher quality"]
+competing_explanations = ["a hitter who sees more pitches far off the plate chases less"]
+failure_conditions = ["the strike zone definition varies by source, year and umpire", "game situation and opposing pitcher are not controlled"]
+evidence_level = "measured"
+family = "plate_discipline"
+park_adjusted = false
+location_based = true
+measured = { reliability_events = [50, 100, 200, 400], reliability = [0.438, 0.615, 0.76, 0.866], reliability_window = "2026 regular season pitches, one split-half draw of N events per player averaged over 30 random splits, Spearman-Brown; players with at least N events, so the pool shrinks as N grows; swing is any swing description (swinging strike, foul, foul tip, in play, foul bunt, missed bunt); Statcast zones 1 to 9 are inside and 11 to 14 outside; laptop database" }
+
+[[card.sources]]
+url = "https://library.fangraphs.com/offense/plate-discipline/"
+accessed = "2026-12-15"
+supports = "O-Swing, Z-Swing and contact definitions; whiff rate is swinging strikes per swing and is not the same as SwStr%, which divides by all pitches."
+
+[[card]]
+id = "z_swing_rate"
+name = "Zone swing rate (Z-Swing%)"
+domain = "hitting"
+provider = "Baseball Savant pitch data, defined as in the FanGraphs library"
+vintage = "2026"
+grain = "player-season"
+definition = "Share of pitches inside the strike zone that the hitter swings at."
+formula = "swings at pitches inside the zone / pitches inside the zone"
+numerator = "swings at pitches inside the zone"
+denominator = "pitches inside the zone"
+unit = "percent"
+inputs = ["pitch_location", "pitch_description", "strike_zone"]
+direction = "context_dependent"
+applies_from = 2015
+sample_limits = "Per-pitch rates reach a stable reading faster than per-batted-ball rates but still move with small samples."
+contextual_influences = ["pitch mix faced", "count", "umpire zone", "pitcher quality"]
+competing_explanations = ["a hitter who sees more hittable pitches swings more"]
+failure_conditions = ["the strike zone definition varies by source, year and umpire", "game situation and opposing pitcher are not controlled"]
+evidence_level = "measured"
+family = "plate_discipline"
+park_adjusted = false
+location_based = true
+measured = { reliability_events = [50, 100, 200, 400], reliability = [0.375, 0.556, 0.72, 0.838], reliability_window = "2026 regular season pitches, one split-half draw of N events per player averaged over 30 random splits, Spearman-Brown; players with at least N events, so the pool shrinks as N grows; swing is any swing description (swinging strike, foul, foul tip, in play, foul bunt, missed bunt); Statcast zones 1 to 9 are inside and 11 to 14 outside; laptop database" }
+
+[[card.sources]]
+url = "https://library.fangraphs.com/offense/plate-discipline/"
+accessed = "2026-12-15"
+supports = "O-Swing, Z-Swing and contact definitions; whiff rate is swinging strikes per swing and is not the same as SwStr%, which divides by all pitches."
+
+[[card]]
+id = "whiff_rate"
+name = "Whiff rate (per swing)"
+domain = "hitting"
+provider = "Baseball Savant pitch data, defined as in the FanGraphs library"
+vintage = "2026"
+grain = "player-season"
+definition = "Share of swings that miss the ball."
+formula = "swinging strikes / swings"
+numerator = "swinging strikes"
+denominator = "swings"
+unit = "percent"
+inputs = ["pitch_location", "pitch_description", "strike_zone"]
+direction = "context_dependent"
+applies_from = 2015
+sample_limits = "Per-pitch rates reach a stable reading faster than per-batted-ball rates but still move with small samples."
+contextual_influences = ["pitch mix faced", "count", "umpire zone", "pitcher quality"]
+competing_explanations = ["pitch type mix", "contact skill versus swing selection"]
+failure_conditions = ["the strike zone definition varies by source, year and umpire", "game situation and opposing pitcher are not controlled"]
+evidence_level = "measured"
+family = "plate_discipline"
+park_adjusted = false
+location_based = true
+measured = { reliability_events = [50, 100, 200, 400], reliability = [0.483, 0.664, 0.796, 0.888], reliability_window = "2026 regular season pitches, one split-half draw of N events per player averaged over 30 random splits, Spearman-Brown; players with at least N events, so the pool shrinks as N grows; swing is any swing description (swinging strike, foul, foul tip, in play, foul bunt, missed bunt); Statcast zones 1 to 9 are inside and 11 to 14 outside; laptop database" }
+
+[[card.sources]]
+url = "https://library.fangraphs.com/offense/plate-discipline/"
+accessed = "2026-12-15"
+supports = "O-Swing, Z-Swing and contact definitions; whiff rate is swinging strikes per swing and is not the same as SwStr%, which divides by all pitches."

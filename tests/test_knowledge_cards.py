@@ -120,7 +120,14 @@ def test_xwoba_holds_the_only_held_out_level_and_its_interval_excludes_zero():
 
 def test_reliability_measured_on_the_three_contact_cards_rises_with_events():
     cards = load_cards()
-    for cid in ("barrel_rate", "avg_exit_velocity", "hard_hit_rate"):
+    for cid in (
+        "barrel_rate",
+        "avg_exit_velocity",
+        "hard_hit_rate",
+        "o_swing_rate",
+        "z_swing_rate",
+        "whiff_rate",
+    ):
         rel = cast("list[float]", cards[cid].measured["reliability"])
         events = cast("list[float]", cards[cid].measured["reliability_events"])
         assert len(rel) == len(events) and rel == sorted(rel)
