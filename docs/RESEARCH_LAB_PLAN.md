@@ -30,7 +30,7 @@ Rechecked against the code and schema on December 16, 2026. Section 6 rows marke
 
 | Item | Charter section | Waits on |
 |---|---|---|
-| Dated archives of prospect lists, projections and depth charts | Where to get the data | Permitted use (decision 1) |
+| Dated archives of prospect lists, projections and depth charts | Where to get the data | Out by decision (D8, 2026-12-16; section 4) |
 | Depth chart, acquisition board, season and playoff simulator | The standing baseball operation | Those archives, and standings distributions validated on archived dates |
 | Organizational research (what changes after joining San Diego) | The standing baseball operation | The depth chart and acquisition board |
 | Daily research coordinator that calls a model | Daily work and memory | A superseding ADR (ADR-014, ADR-017) |
@@ -41,6 +41,7 @@ The editor memo has a template and a check: `pad lab memo-new PATH` and `pad lab
 ## 4. Out by decision
 
 - **Model-calling agent roles** (research director, scouting, analysts, methodologist, coordinator): ADR-014 and ADR-017 keep the worker fake-only, so the $30 experiment and every role that calls a model stay out until a superseding ADR. Their deterministic parts (queue, intake, scorecards) are in section 6.
+- **D8, projection, depth-chart and prospect archives (decided 2026-12-16):** no archive for now. Buy no membership and collect nothing new, by script or by hand. The terms pages read that day restrict FanGraphs access to its own interface and ban automated scripts on MLB.com, so the Trade Lab's FanGraphs and MLB Pipeline fetchers are not to be run; what they already stored stays private and unpublished. Nothing in code enforces this yet. Given up: dated 30-club prospect lists and projection snapshots, which cannot be recovered later, and the depth chart and acquisition board stay blocked. Revisit when a real question needs outside projections, and confirm each page has a member export before paying.
 - **Handoff 7, roster strategy:** waits on budget, control and alternative-use data, plus a consent source that does not exist.
 
 ## 5. Open verification
@@ -61,7 +62,7 @@ Each line is a separate contract, then a build, then a run, in the pattern alrea
 5. **D5, rights import.** Built and run on the iMac; counts reconciled against the source. Consent source built (schema v38): ten-and-five derived from service time, everything else needs a named source entered by hand.
 6. **D6, plate-appearance table and nightly league append check (built, schema v35).** About a day.
 7. **D7, pregame availability freeze for relievers (built, schema v36; first in-season freeze is the real test).** Needs D1 and D4. About half a day.
-8. **D8, dated archives for projections, depth charts and prospect lists.** Needs your decision on permitted use before any automation.
+8. **D8, dated archives for projections, depth charts and prospect lists (no archive for now, decided 2026-12-16; section 4).**
 
 **Research machinery (no new data)**
 9. **R1, 30-day forecast rehearsal (built; exploratory report recorded in evaluation.md).** Runs on data already loaded. About a day, plus an iMac run.
@@ -78,7 +79,6 @@ Each line is a separate contract, then a build, then a run, in the pattern alrea
 
 ## 7. Decisions needed from Rob
 
-1. Permitted use for FanGraphs, RosterResource and MLB Pipeline archives before D8.
-2. Where consent facts come from. Without a source, row 7 stays blocked by design.
+1. Where consent facts come from. Without a source, row 7 stays blocked by design.
 
 Settled 2026-12-15: the forecast question's primary metric (plate-appearance-weighted error), its 1.0 wOBA-point threshold, and the ADR-017 reopen rule (unchanged). See `docs/evaluation.md`.
