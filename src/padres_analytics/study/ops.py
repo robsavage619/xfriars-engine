@@ -268,6 +268,24 @@ def restore(conn: duckdb.DuckDBPyConnection, backup_dir: Path) -> int:
     return len(stmts)
 
 
+def _create_statement(
+    conn: duckdb.DuckDBPyConnection, table: str, columns: list[tuple[str, str]]
+) -> str:
+    """One-line CREATE TABLE IF NOT EXISTS that keeps the table's primary key.
+
+    A table made with ``CREATE TABLE AS`` has no key, and an ingest's ``ON CONFLICT`` then fails.
+    """
+    cols = ", ".join(f'"{c}" {k}' for c, k in columns)
+    key = conn.execute(
+        "SELECT constraint_column_names FROM duckdb_constraints() "
+        "WHERE schema_name = 'main' AND table_name = ? AND constraint_type = 'PRIMARY KEY'",
+        [table],
+    ).fetchone()
+    if key:
+        cols += ", PRIMARY KEY (" + ", ".join(f'"{c}"' for c in key[0]) + ")"
+    return f'CREATE TABLE IF NOT EXISTS "{table}" ({cols});'
+
+
 def backup(
     conn: duckdb.DuckDBPyConnection, out_dir: Path, now: datetime | None = None
 ) -> dict[str, Any]:
@@ -289,15 +307,13 @@ def backup(
         rows, fp = fingerprint(conn, t)
         tables[t] = {"rows": rows, "fingerprint": fp, "sha256": _sha_file(file),
                      "bytes": file.stat().st_size}  # fmt: skip
-        sql.append(
-            f'CREATE TABLE IF NOT EXISTS "{t}" AS '
-            f"SELECT * FROM read_parquet('{_plain(file)}') LIMIT 0;"
-        )
-        for col, kind in conn.execute(
+        columns = conn.execute(
             "SELECT column_name, data_type FROM information_schema.columns "
             "WHERE table_schema = 'main' AND table_name = ? ORDER BY ordinal_position",
             [t],
-        ).fetchall():
+        ).fetchall()
+        sql.append(_create_statement(conn, t, columns))
+        for col, kind in columns:
             sql.append(f'ALTER TABLE "{t}" ADD COLUMN IF NOT EXISTS "{col}" {kind};')
         load = f"INSERT INTO \"{t}\" BY NAME SELECT * FROM read_parquet('{_plain(file)}');"
         sql += [f'DELETE FROM "{t}";', load]

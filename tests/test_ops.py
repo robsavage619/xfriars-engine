@@ -225,6 +225,20 @@ def test_restore_creates_tables_that_only_an_ingest_makes(db, tmp_path):
     assert back.execute("SELECT team_id, wins FROM standings").fetchone() == (135, 90)
 
 
+def test_restore_keeps_the_primary_key_so_on_conflict_still_works(db, tmp_path):
+    db.execute(
+        "CREATE TABLE standings (team_id INTEGER, season INTEGER, wins INTEGER, "
+        "PRIMARY KEY (team_id, season))"
+    )
+    db.execute("INSERT INTO standings VALUES (135, 2027, 90)")
+    ops.backup(db, tmp_path / "bk", NOW)
+    out = ops.rehearse_restore(tmp_path / "bk", tmp_path / "s.db")
+    assert out["verdict"] == "pass", out["problems"]
+    back = duckdb.connect(str(tmp_path / "s.db"))
+    back.execute("INSERT INTO standings VALUES (135, 2027, 91) ON CONFLICT DO NOTHING")
+    assert back.execute("SELECT wins FROM standings").fetchall() == [(90,)]
+
+
 def test_backup_halts_when_missing_stale_or_only_failed(db):
     _snapshot(db, 1)
     assert ops.metrics(db, NOW)["halt"] == ["backup_missing"]
