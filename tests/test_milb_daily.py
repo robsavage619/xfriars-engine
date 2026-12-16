@@ -135,3 +135,11 @@ def test_moves_match_transactions(db):
         [NOW],
     )
     assert md.moves(db, 2026)["11->12"]["share"] == 1.0
+
+
+def test_a_club_with_no_parent_org_is_stored_and_excluded(db):
+    orphan = {**CLUBS[0], "team_id": 300, "parent_org_id": None}
+    out = md.capture_clubs(db, Fake(clubs=[*CLUBS, orphan]), 2019, NOW)
+    assert out["excluded"] == 2 and md.affiliated(db, 2019) == {100: 11}
+    stored = db.execute("SELECT parent_org_id, reason FROM milb_clubs WHERE team_id = 300")
+    assert stored.fetchone() == (0, "parent_not_mlb")

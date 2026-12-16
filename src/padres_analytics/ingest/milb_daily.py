@@ -90,10 +90,11 @@ def capture_clubs(
     at = now or _now()
     rows = []
     for t in client.milb_clubs(season):
+        # parent_org_id is in the primary key; 0 records that the feed named no parent
         ok = t["parent_org_id"] in CLUB_IDS and t["sport_id"] in SPORTS
         rows.append(
             [season, t["team_id"], t["name"], t["sport_id"], t["level"], t["league_id"],
-             t["league_name"], t["parent_org_id"], ok, None if ok else "parent_not_mlb", at]
+             t["league_name"], t["parent_org_id"] or 0, ok, None if ok else "parent_not_mlb", at]
         )  # fmt: skip
     before = conn.execute("SELECT count(*) FROM milb_clubs WHERE season = ?", [season]).fetchone()
     conn.executemany(
