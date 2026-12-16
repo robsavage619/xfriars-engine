@@ -1169,21 +1169,26 @@ def ingest_league_windows_cmd(
     """Ingest the non-team league cohort for two calendar windows (league-control control)."""
     configure_logging()
     from padres_analytics.ingest.mlb_api import ingest_league_windows
+    from padres_analytics.ingest.sync import _last_game
     from padres_analytics.storage.db import connect
     from padres_analytics.storage.schemas import initialize
 
     ref_season = season or _default_season()
-    as_of = _la_today()
-    typer.echo(f"Ingesting league windows ({days}d) ending {as_of}, season {ref_season} …")
 
     with connect() as conn:
         initialize(conn)
         try:
+            # Anchored to the last game: windows ending "today" are empty all winter.
+            as_of = _last_game(conn, ref_season)
+            typer.echo(f"Ingesting league windows ({days}d) ending {as_of}, season {ref_season} …")
             n = ingest_league_windows(conn, ref_season, as_of, days)
         except Exception as exc:
             typer.echo(f"Error: {exc}", err=True)
             raise typer.Exit(ERR) from exc
 
+    if not n:
+        typer.echo("Error: no league-hitter window rows returned.", err=True)
+        raise typer.Exit(ERR)
     typer.echo(f"Done. {n} league-hitter window rows written to league_window_batting.")
 
 
@@ -2236,6 +2241,35 @@ def ingest_history_cmd(
             raise typer.Exit(ERR) from exc
 
     typer.echo(f"Done. {n_bat} batting + {n_pit} pitching player-season rows written.")
+
+
+@ingest_app.command("league-pitching")
+def ingest_league_pitching_cmd(
+    start: int = typer.Option(2010, "--start", help="First season."),
+    end: int = typer.Option(0, "--end", help="Last season. Defaults to current."),
+    delay: float = typer.Option(1.0, "--delay", help="Seconds between teams."),
+) -> None:
+    """Ingest player-season pitching for all 30 teams. Run after `ingest standings`."""
+    configure_logging()
+    from padres_analytics.ingest.mlb_api import ingest_league_pitcher_seasons
+    from padres_analytics.storage.db import connect
+    from padres_analytics.storage.schemas import initialize
+
+    ref_end = end or _default_season()
+    rows = teams = failed = 0
+    with connect() as conn:
+        initialize(conn)
+        for season in range(start, ref_end + 1):
+            tally = ingest_league_pitcher_seasons(conn, season, delay_seconds=delay)
+            rows += tally["rows"]
+            teams += tally["teams"]
+            failed += tally["failed"]
+            typer.echo(f"{season}: {tally['teams']} teams, {tally['failed']} failed")
+
+    typer.echo(f"Done. {rows} rows, {failed} team-seasons failed.")
+    if failed or not teams:
+        typer.echo("Error: incomplete (no teams means standings is empty).", err=True)
+        raise typer.Exit(ERR)
 
 
 # ── pad ingest milb ───────────────────────────────────────────────────────────
@@ -4748,15 +4782,19 @@ def ingest_league_events_cmd(
         initialize(conn)
         for name in groups:
             typer.echo(f"\n[{name}] {LEAGUE_GROUPS[name].describes}")
-            tally = ingest_league_events(
-                conn,
-                ref_season,
-                name,
-                min_pa=min_pa,
-                delay_seconds=delay,
-                fresh_through=cutoff,
-                limit=limit,
-            )
+            try:
+                tally = ingest_league_events(
+                    conn,
+                    ref_season,
+                    name,
+                    min_pa=min_pa,
+                    delay_seconds=delay,
+                    fresh_through=cutoff,
+                    limit=limit,
+                )
+            except RuntimeError as exc:
+                typer.echo(f"Error: {exc}", err=True)
+                raise typer.Exit(ERR) from exc
             typer.echo(
                 f"[{name}] {tally['fetched']} fetched, {tally['skipped']} skipped, "
                 f"{tally['failed']} failed, {tally['rows']:,} rows written."

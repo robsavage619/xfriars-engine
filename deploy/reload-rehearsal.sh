@@ -87,29 +87,6 @@ from padres_analytics.study import ops
 print(ops.restore(duckdb.connect(str(DUCKDB_PATH)), pathlib.Path(sys.argv[1])), 'rows restored')
 " "$d"
 }
-league_pitching() { py -c "
-import sys
-from padres_analytics.ingest.mlb_api import ingest_pitcher_seasons, league_team_ids
-from padres_analytics.storage.db import connect
-last, rows, bad = int(sys.argv[1]), 0, 0
-with connect() as c:
-    for t in league_team_ids(c):
-        try:
-            rows += ingest_pitcher_seasons(c, 2010, last, t)
-        except Exception as e:
-            bad += 1
-            print('team', t, 'failed:', e)
-print('rows', rows, 'failed', bad)
-sys.exit(1 if bad else 0)
-" "$season"; }
-league_windows() { py -c "
-import sys
-from padres_analytics.ingest.mlb_api import ingest_league_windows
-from padres_analytics.ingest.sync import _last_game
-from padres_analytics.storage.db import connect
-with connect() as c:
-    print('rows', ingest_league_windows(c, int(sys.argv[1]), _last_game(c, int(sys.argv[1]))))
-" "$season"; }
 counts() { py -I - <<'PY' > "$root/counts.tsv"
 import duckdb
 from padres_analytics.config import DUCKDB_PATH
@@ -151,13 +128,13 @@ run ingest_transactions uv run --no-dev --frozen pad ingest transactions --since
 run transactions_load py private/transactions_load.py
 run stance_load py private/stance_load.py
 run league_seasons uv run --no-dev --frozen pad ingest league-seasons --start 2010
-run league_pitching league_pitching
+run league_pitching uv run --no-dev --frozen pad ingest league-pitching --end "$season"
 run mlb_backfill_season py private/mlb_history_backfill.py "$season" "$season"
 run leaders uv run --no-dev --frozen pad ingest leaders
 run milb uv run --no-dev --frozen pad ingest milb
 run lineups uv run --no-dev --frozen pad ingest lineups --season "$season"
 run pitching_lines uv run --no-dev --frozen pad ingest pitching-lines --season "$season"
-run league_windows league_windows
+run league_windows uv run --no-dev --frozen pad ingest league-windows --season "$season"
 run statcast_pull py private/statcast_league_backfill.py
 run statcast_load py private/statcast_history_load.py
 run statcast_leaders_2025 uv run --no-dev --frozen pad ingest statcast --season 2025

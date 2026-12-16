@@ -72,7 +72,7 @@ The backup skips every table `ops.is_rebuildable` names: the `lahman_`, `negro_l
 3. `pad ingest transactions --since 2010-01-01` before `private/transactions_load.py`, which checks against the Padres-only `mlb_transactions`.
 4. `retro_ref_fetch.sh` falls back to a Wayback copy when retrosheet.org does not answer, and that copy arrives gzip-wrapped. Unwrap it before unzipping. The script does this. The private shell script does not.
 5. `pad ingest standings` and `pad ingest roster` before the restore. `ops.restore` creates a table that does not exist with `CREATE TABLE AS`, which drops the primary key, and `ingest_standings` then fails with "no UNIQUE/PRIMARY KEY constraints" on `ON CONFLICT`. Seen on 2026-12-15 after a restore into an empty database; with the two ingests run first the standings step passed. Backups taken from the fix on write the key into `restore.sql`, so the restore keeps it; a backup made before that still creates the table without one, so keep these two ingests ahead of the restore until the older backups are pruned.
-6. League player seasons before anything that lists teams or players: `league_pitching` reads the 30 team ids from `standings`; `pad ingest league-events` reads qualified hitters from `statcast_batting_expected`, so `pad ingest statcast --season N` comes first (without it the league fill reports 0 qualified batters and exits 0).
+6. League player seasons before anything that lists teams or players: `pad ingest league-pitching` reads the 30 team ids from `standings`; `pad ingest league-events` reads qualified hitters from `statcast_batting_expected`, so `pad ingest statcast --season N` comes first (without it the league fill now stops with an error; before 2026-12-16 it reported 0 qualified batters and exited 0).
 7. `private/mlb_history_backfill.py N N` (or the season's `pad ingest gamebox`) before `pad ingest lineups` and `pad ingest pitching-lines`, which read `game_box`. That, not the offseason, is why the first pass wrote 0 lineup rows: `game_box` held nothing for 2026. `pad ingest win-probability` reads postseason games from `statcast_pitches`, so it runs after `pad ingest all-events`.
 
 ### Measured times
@@ -93,11 +93,11 @@ One pass on the iMac, steps run one at a time. Times are wall clock from the scr
 | All-team transactions | `imac_queue.py`, `pad ingest transactions --since 2010-01-01`, `transactions_load.py` | 5 min | 206,017 league rows |
 | Batting stance | `stance_load.py` | 1 min | 2,715 rows |
 | League player seasons, batting | `pad ingest league-seasons --start 2010` (2015 start in the first pass: 12.5 min, 13,196 rows) | 18 min | 21,263 rows in the table, equal to live |
-| League player seasons, pitching | `league_pitching` step: `ingest_pitcher_seasons(conn, 2010, 2026, team)` for each of the 30 teams | 35 min | 14,581 rows, 0 failed; table 15,380, equal to live |
+| League player seasons, pitching | `pad ingest league-pitching` (2010 on, 30 teams) | 35 min | 14,581 rows, 0 failed; table 15,380, equal to live |
 | Leaders, MiLB | `pad ingest leaders`, `milb` | under 1 min | 387 and 168 rows |
 | 2026 box scores and game batting | `private/mlb_history_backfill.py 2026 2026` | 67 s | 162 box scores, 1,841 game rows |
 | Lineups, pitching lines | `pad ingest lineups --season 2026`, `pad ingest pitching-lines --season 2026` | 5 min 43 s each | 1,458 and 712 rows; `player_game_logs` 2,858, equal to live |
-| League windows | `league_windows` step: `ingest_league_windows(conn, 2026, last game)` | 6 s | 330 rows, equal to live |
+| League windows | `pad ingest league-windows --season 2026` (ends at the last stored game) | 6 s | 330 rows, equal to live |
 | Statcast pitches, fetch | `statcast_league_backfill.py` | 24 min | 376 files, 8,565,721 pitches |
 | Statcast pitches, load | `statcast_history_load.py` | 2 min | every season within 1% of MLB totals |
 | Statcast leaderboards, one season | `pad ingest statcast --season 2025` (2026: 2 min 33 s) | 2.5 to 3.5 min | 673 rows per table in 2025 |

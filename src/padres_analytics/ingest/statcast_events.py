@@ -480,9 +480,21 @@ def ingest_league_events(
 
     Raises:
         KeyError: If ``group`` is not a known target.
+        RuntimeError: If the season's expected-stats leaderboard is not loaded.
     """
     target = LEAGUE_GROUPS[group]
     players = qualified_batter_ids(conn, season, min_pa)
+    # No leaderboard at all is a missing load, not a season with nobody qualified.
+    if (
+        not players
+        and not conn.execute(
+            "SELECT 1 FROM statcast_batting_expected WHERE year = ? LIMIT 1", [season]
+        ).fetchone()
+    ):
+        raise RuntimeError(
+            f"statcast_batting_expected has no rows for {season}: "
+            f"run `pad ingest statcast --season {season}` first"
+        )
 
     already: dict[int, date] = {}
     if fresh_through is not None:

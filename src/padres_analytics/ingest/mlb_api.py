@@ -2051,7 +2051,10 @@ def ingest_league_pitcher_seasons(
     tally = {"teams": 0, "failed": 0, "rows": 0}
     for team_id in league_team_ids(conn):
         try:
-            tally["rows"] += ingest_pitcher_seasons(conn, season, season, team_id)
+            n = ingest_pitcher_seasons(conn, season, season, team_id)
+            if not n:  # an API error is logged and skipped inside, so it shows as no rows
+                raise RuntimeError("no pitcher rows")
+            tally["rows"] += n
             tally["teams"] += 1
         except Exception as exc:  # one club's outage must not cost the others
             logger.error("league pitcher seasons: team=%d failed: %s", team_id, exc)
