@@ -4,7 +4,15 @@ Every number is a stored column copied as is; nothing is computed or rounded her
 come from ``statcast_batter_percentile_ranks`` (Baseball Savant already ranks each mark 0 to
 100), raw values and their denominators from the Savant leaderboard that holds that stat. A
 mark with no stored raw value keeps ``value`` null. The site reads these files and draws the
-bars. Run ``python -m padres_analytics.export.players``.
+bars.
+
+The one computed pair is ``cohort_percentile`` and ``cohort_ranked``. Savant does not rank every
+mark against the same hitters (max exit velocity and sprint speed take in everyone), so compare
+marks, or players, only on the cohort pair. The cohort is the hitters Savant ranks on xwOBA that
+season, its qualified hitters. A mark Savant already ranks on exactly that group copies its
+percentile; one with a stored raw value is re-ranked within it; any other leaves both null.
+
+Run ``python -m padres_analytics.export.players``.
 """
 
 from __future__ import annotations
@@ -114,6 +122,9 @@ class Mark(_Strict):
     unit: Unit | None = None
     denominator: int | None = None
     denominator_label: str | None = None
+    cohort_percentile: int | None = Field(default=None, ge=0, le=100)
+    cohort_ranked: int | None = Field(default=None, ge=2)
+    """The percentile and group size among the season's qualified hitters. Use to compare."""
     gloss: str | None = None
     neutral: bool = False
 
@@ -238,6 +249,77 @@ def _raw(
     return out
 
 
+COHORT_MARK = "xwoba"  # Savant ranks it on qualified hitters only
+
+
+def _cohorts(conn: duckdb.DuckDBPyConnection, year: int) -> dict[str, dict[int, float] | None]:
+    """How each mark can be ranked within the season's qualified hitters.
+
+    A key maps to None when Savant already ranks it on exactly that group, or to the group's
+    raw values when it can be re-ranked. A key that can be neither is absent.
+    """
+    ids = {
+        k: {
+            int(r[0])
+            for r in conn.execute(
+                f"SELECT player_id FROM statcast_batter_percentile_ranks"
+                f" WHERE year = ? AND {k} IS NOT NULL",
+                [year],
+            ).fetchall()
+        }
+        for k in LABELS
+    }
+    cohort = ids[COHORT_MARK]
+    out: dict[str, dict[int, float] | None] = {}
+    for key, ranked in ids.items():
+        if len(cohort) < 2:
+            break
+        if ranked == cohort:
+            out[key] = None
+        elif key in RAW:
+            source, column, _, _ = RAW[key]
+            rows = conn.execute(
+                f"SELECT p.player_id, x.{column} FROM statcast_batter_percentile_ranks p"
+                f" JOIN {TABLES[source][0]} x ON x.player_id = p.player_id AND x.year = p.year"
+                f" WHERE p.year = ? AND p.{COHORT_MARK} IS NOT NULL AND x.{column} IS NOT NULL"
+                " AND abs(date_diff('day', p.ingested_at, x.ingested_at)) <= 1",
+                [year],
+            ).fetchall()
+            if len(rows) == len(cohort):  # a partial group would not be the same comparison
+                out[key] = {int(pid): float(v) for pid, v in rows}
+    return out
+
+
+def _rank_within(values: dict[int, float], pid: int, value: float) -> int:
+    """Savant's percentile rule: the share of the other hitters below, from 1 to 100.
+
+    It reproduces Savant's stored percentiles on the marks it ranks on qualified hitters.
+    """
+    others = [v for p, v in values.items() if p != pid]
+    return max(1, round(100 * sum(v < value for v in others) / len(others)))
+
+
+def _cohort_fields(
+    groups: dict[str, dict[int, float] | None],
+    key: str,
+    pid: int,
+    percentile: int,
+    ranked: int,
+    value: float | None,
+) -> dict[str, int]:
+    if key not in groups:
+        return {}
+    values = groups[key]
+    if values is None:
+        return {"cohort_percentile": percentile, "cohort_ranked": ranked}
+    if value is None:
+        return {}
+    return {
+        "cohort_percentile": _rank_within(values, pid, value),
+        "cohort_ranked": len(values),
+    }
+
+
 def _bars(conn: duckdb.DuckDBPyConnection, latest: int) -> dict[int, PlayerBars]:
     """Each player's bars from his latest ranked season that has any mark."""
     cols = ", ".join(LABELS)
@@ -251,6 +333,7 @@ def _bars(conn: duckdb.DuckDBPyConnection, latest: int) -> dict[int, PlayerBars]
             [STATCAST_FIRST_YEAR],
         ).fetchall()
     }
+    cohorts = {year: _cohorts(conn, year) for year in ranked}
     cur = conn.execute(
         f"SELECT player_id, player_name, year, ingested_at, {cols}"
         " FROM statcast_batter_percentile_ranks WHERE year >= ? ORDER BY year",
@@ -273,6 +356,14 @@ def _bars(conn: duckdb.DuckDBPyConnection, latest: int) -> dict[int, PlayerBars]
         ]
         if not marks:
             continue
+        marks = [
+            m.model_copy(
+                update=_cohort_fields(
+                    cohorts[int(year)], m.key, int(pid), m.percentile, m.ranked, m.value
+                )
+            )
+            for m in marks
+        ]
         marks.sort(key=lambda m: (-m.percentile, m.label))
         if all(m.neutral for m in marks):
             continue

@@ -148,3 +148,31 @@ def test_raw_value_and_denominator_come_from_the_leaderboard_that_holds_them(
     }
     assert "Baseball Savant exit velocity and barrels" in rec["sources"]
     assert "Baseball Savant sprint speed" not in rec["sources"]
+
+
+def test_cohort_rank_compares_every_mark_within_the_qualified_hitters(
+    padres_db: duckdb.DuckDBPyConnection, tmp_path: Path
+) -> None:
+    _roster(padres_db, 1, "Bat, A")
+    # three qualified hitters; a fourth is ranked on max EV only, and hits it hardest
+    _ranks(padres_db, 1, "Bat, A", xwoba=50.0, max_ev=67.0, oaa=40.0)
+    _ranks(padres_db, 2, "Two, B", xwoba=100.0, max_ev=33.0)
+    _ranks(padres_db, 3, "Three, C", xwoba=1.0, max_ev=1.0)
+    _ranks(padres_db, 4, "Bench, D", max_ev=100.0)
+    for pid, speed in [(1, 114.0), (2, 110.0), (3, 108.0), (4, 120.0)]:
+        padres_db.execute(
+            "INSERT INTO statcast_batter_exitvelo_barrels (player_id, player_name, year,"
+            " attempts, max_hit_speed, ingested_at) VALUES (?, 'x', 2026, 100, ?, '2026-12-09')",
+            [pid, speed],
+        )
+    export_players(padres_db, tmp_path)
+    marks = {m["key"]: m for m in json.loads((tmp_path / "1.json").read_text())["marks"]}
+    got = {
+        k: (m["percentile"], m["ranked"], m["cohort_percentile"], m["cohort_ranked"])
+        for k, m in marks.items()
+    }
+    assert got == {
+        "xwoba": (50, 3, 50, 3),
+        "max_ev": (67, 4, 100, 3),
+        "oaa": (40, 1, None, None),
+    }
