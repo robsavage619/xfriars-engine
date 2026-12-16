@@ -1,8 +1,10 @@
 """Player-page percentile bars: one allow-listed record per 40-man player.
 
-Every number is a column of ``statcast_batter_percentile_ranks`` copied as stored (Baseball
-Savant already ranks each mark 0 to 100); nothing is computed or rounded here. The site
-reads these files and draws the bars. Run ``python -m padres_analytics.export.players``.
+Every number is a stored column copied as is; nothing is computed or rounded here. Percentiles
+come from ``statcast_batter_percentile_ranks`` (Baseball Savant already ranks each mark 0 to
+100), raw values and their denominators from the Savant leaderboard that holds that stat. A
+mark with no stored raw value keeps ``value`` null. The site reads these files and draws the
+bars. Run ``python -m padres_analytics.export.players``.
 """
 
 from __future__ import annotations
@@ -10,7 +12,7 @@ from __future__ import annotations
 import sys
 from datetime import date
 from pathlib import Path
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -23,7 +25,31 @@ if TYPE_CHECKING:
 STATCAST_FIRST_YEAR = 2015
 SOURCE = "Baseball Savant percentile ranks"
 SOURCE_EXPECTED = "Baseball Savant expected statistics"
+SOURCE_CONTACT = "Baseball Savant exit velocity and barrels"
+SOURCE_SPRINT = "Baseball Savant sprint speed"
 COVERAGE_WINDOW = "Statcast, 2015 onward"
+
+Unit = Literal["rate", "count", "percent", "mph", "ft_per_s"]
+
+# source name -> (table, denominator column, what the denominator counts)
+TABLES: dict[str, tuple[str, str | None, str | None]] = {
+    SOURCE_EXPECTED: ("statcast_batting_expected", "pa", "plate appearances"),
+    SOURCE_CONTACT: ("statcast_batter_exitvelo_barrels", "attempts", "batted balls"),
+    SOURCE_SPRINT: ("statcast_sprint_speed", "competitive_runs", "competitive runs"),
+}
+# mark key -> (source, column, unit, has a stored denominator). The at-bats under xBA and
+# xSLG are not stored, so those two carry a value and no denominator.
+RAW: dict[str, tuple[str, str, Unit, bool]] = {
+    "xwoba": (SOURCE_EXPECTED, "est_woba", "rate", True),
+    "xba": (SOURCE_EXPECTED, "est_ba", "rate", False),
+    "xslg": (SOURCE_EXPECTED, "est_slg", "rate", False),
+    "brl": (SOURCE_CONTACT, "barrels", "count", True),
+    "brl_percent": (SOURCE_CONTACT, "brl_percent", "percent", True),
+    "exit_velocity": (SOURCE_CONTACT, "avg_hit_speed", "mph", True),
+    "max_ev": (SOURCE_CONTACT, "max_hit_speed", "mph", True),
+    "hard_hit_percent": (SOURCE_CONTACT, "hard_hit_percent", "percent", True),
+    "sprint_speed": (SOURCE_SPRINT, "sprint_speed", "ft_per_s", True),
+}
 
 LABELS: dict[str, str] = {
     "xwoba": "xwOBA",
@@ -77,13 +103,17 @@ class _Strict(BaseModel):
 
 
 class Mark(_Strict):
-    """One bar: a label and the stored percentile on the 0 to 100 axis."""
+    """One bar: the stored percentile and, where stored, the raw number behind it."""
 
     key: str
     label: str
     percentile: int = Field(ge=0, le=100)
     ranked: int = Field(ge=1)
     """How many hitters Savant ranked on this mark that season: the comparison group."""
+    value: float | None = None
+    unit: Unit | None = None
+    denominator: int | None = None
+    denominator_label: str | None = None
     gloss: str | None = None
     neutral: bool = False
 
@@ -181,6 +211,33 @@ def _results(conn: duckdb.DuckDBPyConnection, pid: int, year: int) -> Results | 
     )
 
 
+def _raw(
+    conn: duckdb.DuckDBPyConnection, pid: int, year: int, ranks_on: date
+) -> dict[str, dict[str, Any]]:
+    """Raw value and denominator per mark key, only from rows loaded with the ranks.
+
+    A leaderboard whose own fetch failed keeps older rows, so a row loaded more than a day
+    from the percentile row is left out rather than paired with it.
+    """
+    out: dict[str, dict[str, Any]] = {}
+    for source, (table, denom_col, denom_label) in TABLES.items():
+        keys = [k for k, spec in RAW.items() if spec[0] == source]
+        cols = ", ".join([*(RAW[k][1] for k in keys), denom_col or "NULL", "ingested_at"])
+        row = conn.execute(
+            f"SELECT {cols} FROM {table} WHERE player_id = ? AND year = ?", [pid, year]
+        ).fetchone()
+        if row is None or row[-1] is None or abs((row[-1].date() - ranks_on).days) > 1:
+            continue
+        for key, value in zip(keys, row, strict=False):
+            if value is None:
+                continue
+            _, _, unit, has_denom = RAW[key]
+            out[key] = {"value": value, "unit": unit, "source": source}
+            if has_denom and row[-2] is not None:
+                out[key] |= {"denominator": int(row[-2]), "denominator_label": denom_label}
+    return out
+
+
 def _bars(conn: duckdb.DuckDBPyConnection, latest: int) -> dict[int, PlayerBars]:
     """Each player's bars from his latest ranked season that has any mark."""
     cols = ", ".join(LABELS)
@@ -200,6 +257,7 @@ def _bars(conn: duckdb.DuckDBPyConnection, latest: int) -> dict[int, PlayerBars]
         [STATCAST_FIRST_YEAR],
     )
     for pid, name, year, ingested, *vals in cur.fetchall():
+        raw = _raw(conn, int(pid), int(year), ingested.date())
         marks = [
             Mark(
                 key=k,
@@ -208,6 +266,7 @@ def _bars(conn: duckdb.DuckDBPyConnection, latest: int) -> dict[int, PlayerBars]
                 ranked=int(ranked[int(year)][k]),
                 gloss=GLOSSES.get(k),
                 neutral=k in NEUTRAL,
+                **{f: x for f, x in raw.get(k, {}).items() if f != "source"},
             )
             for k, v in zip(LABELS, vals, strict=True)
             if v is not None
@@ -218,12 +277,15 @@ def _bars(conn: duckdb.DuckDBPyConnection, latest: int) -> dict[int, PlayerBars]
         if all(m.neutral for m in marks):
             continue
         results = _results(conn, int(pid), int(year))
+        used = {str(raw[m.key]["source"]) for m in marks if m.key in raw}
+        if results:
+            used.add(SOURCE_EXPECTED)
         out[int(pid)] = PlayerBars(
             player_id=int(pid),
             name=str(name),
             season=int(year),
             latest_season=latest,
-            sources=[SOURCE, *([SOURCE_EXPECTED] if results else [])],
+            sources=[SOURCE, *(t for t in TABLES if t in used)],
             coverage_window=COVERAGE_WINDOW,
             through=ingested.date(),
             finding=finding(marks),

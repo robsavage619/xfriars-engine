@@ -111,3 +111,40 @@ def test_finding_skips_neutral_marks_and_uses_roster_name(
     }
     by_key = {m["key"]: m for m in rec["marks"]}
     assert by_key["swing_length"]["neutral"] and by_key["xwoba"]["gloss"]
+
+
+def test_raw_value_and_denominator_come_from_the_leaderboard_that_holds_them(
+    padres_db: duckdb.DuckDBPyConnection, tmp_path: Path
+) -> None:
+    _roster(padres_db, 1, "Bat, A")
+    _ranks(padres_db, 1, "Bat, A", brl=94.0, xba=70.0, oaa=50.0, sprint_speed=8.0)
+    padres_db.execute(
+        "INSERT INTO statcast_batter_exitvelo_barrels (player_id, player_name, year, attempts,"
+        " barrels, ingested_at) VALUES (1, 'Bat, A', 2026, 460, 57, '2026-12-09')"
+    )
+    padres_db.execute(
+        "INSERT INTO statcast_batting_expected (player_id, player_name, year, pa, est_ba,"
+        " ingested_at) VALUES (1, 'Bat, A', 2026, 640, 0.27, '2026-12-09')"
+    )
+    padres_db.execute(
+        "CREATE TABLE IF NOT EXISTS player_season_batting"
+        " (player_id INTEGER, season INTEGER, team_id INTEGER, pa INTEGER)"
+    )
+    # left over from an older load: must not be paired with the newer percentile
+    padres_db.execute(
+        "INSERT INTO statcast_sprint_speed VALUES (1, 'Bat, A', 2026, 26.1, 90, '2026-11-01')"
+    )
+    export_players(padres_db, tmp_path)
+    rec = json.loads((tmp_path / "1.json").read_text())
+    got = {
+        m["key"]: (m["value"], m["unit"], m["denominator"], m["denominator_label"])
+        for m in rec["marks"]
+    }
+    assert got == {
+        "brl": (57, "count", 460, "batted balls"),
+        "xba": (0.27, "rate", None, None),
+        "oaa": (None, None, None, None),
+        "sprint_speed": (None, None, None, None),
+    }
+    assert "Baseball Savant exit velocity and barrels" in rec["sources"]
+    assert "Baseball Savant sprint speed" not in rec["sources"]
