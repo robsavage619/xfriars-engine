@@ -10,5 +10,5 @@
 - [x] 2.2 Ledger append. Test append only behavior.
 
 ## 3. Run on the iMac
-- [ ] 3.1 Build with the default frozen protocol, then run calibrate once and record the result and ledger line, whichever way it lands.
+- [x] 3.1 Build with the default frozen protocol, then run calibrate once and record the result and ledger line, whichever way it lands. (Run 2026-12-13. Result: failed, not passed.)
 - [x] 3.2 Docs with copyable commands. ruff, pyright, suite. State what a pass and a fail each mean.

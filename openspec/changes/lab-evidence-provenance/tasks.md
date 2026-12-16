@@ -14,7 +14,7 @@
 - [x] 3.2 `pad lab provenance [--max-age-days]` with the five flags and exit codes. Test each flag.
 
 ## 4. Run on the iMac
-- [ ] 4.1 `pad init` for v34, then one run of each recording feed: `load-transactions --days 7`, `snapshot-all`, `import-trade-lab`, and the league append if a game day is due. Record `pad lab provenance` output, including the unrecorded count.
+- [x] 4.1 `pad init` for v34, then one run of each recording feed: `load-transactions --days 7`, `snapshot-all`, `import-trade-lab`, and the league append if a game day is due. Record `pad lab provenance` output, including the unrecorded count. (Run 2026-12-14; the append was not due. 1,305 sources unrecorded.)
 
 ## 5. Close
-- [ ] 5.1 Ruff, pyright, full suite against the 22-test baseline, docs, commit. Mark D2 in the plan as built.
+- [x] 5.1 Ruff, pyright, full suite against the 22-test baseline, docs, commit. Mark D2 in the plan as built. (Done: commit 1a17be8 recorded the run; the plan marks D2 built.)

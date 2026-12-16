@@ -372,6 +372,17 @@ uv run pad study usage-calibrate --attribution state --test 2023-2025 --seed usa
 
 Labels: `association_survives_state`, `explained_by_state`, `inconclusive`. `usage-reconcile` applies as before.
 
+### Usage-model results
+
+Run once on the iMac on 2026-12-13 (Pacific). The ledger is `private/calibration/ledger.jsonl`; the reconciled labels come from `pad study usage-reconcile`. None of these lifts the simulator's exploratory label.
+
+| Model | Primary | Second looks | Standing result |
+|---|---|---|---|
+| Usage-conditional | 2015 to 2019: `worse` for both pitcher arms (mean CRPS difference +0.013 and +0.014, intervals above 0) | 2023 to 2025: `no_detectable_effect` | Pitcher rates did not beat the league rate |
+| Responsible-pitcher | 2010 to 2014: `inconclusive` | 2015 to 2019 and 2023 to 2025: `inconclusive` | `inconclusive` |
+| Within-bullpen slope | 2005 to 2009: `association_detected` (slope 3.2) | 2010 to 2014, 2015 to 2019, 2023 to 2025: the same (4.6, 5.0, 5.8) | An association, not a causal effect |
+| Game-state control | 2005 to 2009: `explained_by_state` (slope 0.11) | `association_survives_state`, `explained_by_state`, `explained_by_state` (0.52, 0.00, -0.23) | `inconclusive`: the slopes disagree in sign |
+
 ## Rights and cost inputs (schema v32)
 
 The Trade Lab holds contract, payroll, prospect and draft tables. `pad lab import-trade-lab` copies them into this database as dated, append-only snapshots so the roster strategy row has inputs it can cite. It opens the Trade Lab file read-only.
@@ -424,6 +435,8 @@ uv run pad lab provenance --max-age-days 3
 Flags: `UNRECORDED`, `INCOMPLETE`, `CHECK_FAILED`, `NO_CHECKS`, and `STALE` only with `--max-age-days`. Exit 1 on `INCOMPLETE` or `CHECK_FAILED`.
 
 First iMac run (2026-12-14): `pad init` took the database to v34. The transaction load (`--days 7`), `snapshot-all` and the rights import each wrote a recorded run, all with passing checks and coverage through 2026-12-14. `pad lab provenance` lists 1,305 sources with no recorded coverage, because ingest names its sources per player or season (for example `baseball-savant/.../{season}/{player_id}`), so one feed appears as many sources. Grouping them by feed is a change for a later pass. The Statcast append was not due and has not yet recorded a run.
+
+League base table coverage, checked read-only on the iMac on 2026-12-16: `mlb_transactions_league` holds 206,017 rows dated 2010-01-01 to 2025-12-31, all 30 clubs in all 16 seasons, at least 225 rows in every club-season, no duplicate (transaction, club) pair and no null date or club. `pad coverage` reports it OK for 2010 to 2025. Some club-months are empty: April and May 2020 for most clubs, and ten others (February 2010, 2011 and 2022, January 2017, December 2021, October 2025). The independently loaded `transaction_legs` feed also has nothing for those ten, so they are not load gaps. The table stops at 2025; later moves are in `transaction_legs`.
 
 ## Absence history
 

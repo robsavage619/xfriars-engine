@@ -10,5 +10,5 @@
 - [x] 2.3 Manifest, ledger line, refusal on a changed manifest. Test append only behavior.
 
 ## 3. Run on the iMac
-- [ ] 3.1 Score 2015 to 2019 once and record the label and ledger line, whichever way it lands. Then the 2023 to 2025 second look, once.
+- [x] 3.1 Score 2015 to 2019 once and record the label and ledger line, whichever way it lands. Then the 2023 to 2025 second look, once. (Run 2026-12-13; results in docs/evaluation.md. Primary: worse. Second look: no detectable effect.)
 - [x] 3.2 Docs with copyable commands. ruff, pyright, suite. State what each label means for the simulator.

@@ -20,7 +20,7 @@
 
 | Item | What exists | What is missing |
 |---|---|---|
-| Transactions | iMac `mlb_transactions_league` holds 206,017 rows for 30 clubs (a closed backfill, 2010 to 2025 by the coverage definition). The daily sync adds the Padres only (`mlb_transactions`, 585 rows) | Keeping the league table current after 2025, per-club-season verification on the exact data used, both sides of every deal reconciled, a first-observed time (the table has `ingested_at` only) |
+| Transactions | iMac `mlb_transactions_league` holds 206,017 rows for 30 clubs (a closed backfill, 2010 to 2025 by the coverage definition). The daily sync adds the Padres only (`mlb_transactions`, 585 rows) | Keeping the league table current after 2025, both sides of every deal reconciled, a first-observed time (the table has `ingested_at` only) |
 | Minor leagues | `ingest_milb`: Padres affiliates, hitting, one season snapshot that is replaced | Pitching, daily game lines, assignment dates, all 30 organizations, season-specific club and level membership |
 | Roster evidence | Padres 40-man only | All clubs; active roster, injured list and option assignments; effective time kept separate from first-observed time |
 | Contracts, payroll, prospects, draft | Imported on the iMac by `pad lab import-trade-lab`: `contract_years` 162,270, `team_payroll` 480, `prospect_evaluations` 498, `draft_signings` 46,875. Counts reconciled against the Trade Lab source on 2026-12-15 (see evaluation.md) | Consent defaults to unknown; only the derived ten-and-five and Padres page entries exist |
@@ -54,13 +54,13 @@
 
 ## 5. Open verification
 
-Two read-only inventories ran on the iMac on December 14. Findings: league Statcast is loaded (`statcast_all_pitches` 8,723,645 rows; `statcast_pitch_events` and `statcast_thrown_pitches` views over it), `mlb_transactions_league` has 30 clubs and 206,017 rows, Retrosheet events 16,540,502 and transactions 74,298, the league schedule runs 2010 to 2026, and only 3 roster snapshots exist, all Padres. `milb_batting` has 115 rows, all 2026. `research_jobs`, `lab_events` and `evidence_manifest` are empty: the lab machinery has not yet been used on a live decision. `statcast_league_windows` is empty. The first audit wrongly listed league transactions as not wired. Still unverified: date ranges and per-club-season coverage of `mlb_transactions_league`, and the rights import counts against the source. The charter says to treat each proof as unknown until it passes on the exact data used.
+Two read-only inventories ran on the iMac on December 14. Findings: league Statcast is loaded (`statcast_all_pitches` 8,723,645 rows; `statcast_pitch_events` and `statcast_thrown_pitches` views over it), `mlb_transactions_league` has 30 clubs and 206,017 rows, Retrosheet events 16,540,502 and transactions 74,298, the league schedule runs 2010 to 2026, and only 3 roster snapshots exist, all Padres. `milb_batting` has 115 rows, all 2026. `research_jobs`, `lab_events` and `evidence_manifest` are empty: the lab machinery has not yet been used on a live decision. `statcast_league_windows` is empty. The first audit wrongly listed league transactions as not wired. Verified on 2026-12-16: `mlb_transactions_league` runs 2010-01-01 to 2025-12-31 with all 30 clubs every season (see `docs/evaluation.md`). The rights import counts were reconciled on 2026-12-15. The charter says to treat each proof as unknown until it passes on the exact data used.
 
 ## 6. Plan, in order
 
 Each line is a separate contract, then a build, then a run, in the pattern already used. Sizes are estimates for contract plus build plus tests, not counting an iMac run.
 
-**Housekeeping, about an hour.** Tick the four stale `tasks.md` run items (usage-model, within, responsible, state) and record the calibration-table run, which failed.
+**Housekeeping (done 2026-12-16).** The usage-model, within, responsible, state, calibration-table and provenance run items are ticked. The calibration run failed.
 
 **Data feeds**
 1. **D1, all-club roster archive and a current league transaction feed (built, schema v33; scheduled on the iMac).** 30-club 40-man and active snapshots at 10:20 and 16:20, and a daily 05:30 transaction load with first-observed times; the first run found no gaps and no base misses. Injured-list and minors codes only arrive in season, so the injured-list and option parts are unchecked until then.
