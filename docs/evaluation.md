@@ -434,7 +434,7 @@ uv run pad lab provenance --max-age-days 3
 
 Flags: `UNRECORDED`, `INCOMPLETE`, `CHECK_FAILED`, `NO_CHECKS`, and `STALE` only with `--max-age-days`. Exit 1 on `INCOMPLETE` or `CHECK_FAILED`.
 
-First iMac run (2026-12-14): `pad init` took the database to v34. The transaction load (`--days 7`), `snapshot-all` and the rights import each wrote a recorded run, all with passing checks and coverage through 2026-12-14. `pad lab provenance` lists 1,305 sources with no recorded coverage, because ingest names its sources per player or season (for example `baseball-savant/.../{season}/{player_id}`), so one feed appears as many sources. Grouping them by feed is a change for a later pass. The Statcast append was not due and has not yet recorded a run.
+First iMac run (2026-12-14): `pad init` took the database to v34. The transaction load (`--days 7`), `snapshot-all` and the rights import each wrote a recorded run, all with passing checks and coverage through 2026-12-14. `pad lab provenance` lists 1,305 sources with no recorded coverage, because ingest names its sources per player or season (for example `baseball-savant/.../{season}/{player_id}`), so one feed appears as many sources. Since 2026-12-16 the report prints those as one line per feed with a source count; anything recorded, incomplete or failing keeps its own line. The Statcast append was not due and has not yet recorded a run.
 
 League base table coverage, checked read-only on the iMac on 2026-12-16: `mlb_transactions_league` holds 206,017 rows dated 2010-01-01 to 2025-12-31, all 30 clubs in all 16 seasons, at least 225 rows in every club-season, no duplicate (transaction, club) pair and no null date or club. `pad coverage` reports it OK for 2010 to 2025. Some club-months are empty: April and May 2020 for most clubs, and ten others (February 2010, 2011 and 2022, January 2017, December 2021, October 2025). The independently loaded `transaction_legs` feed also has nothing for those ten, so they are not load gaps. The table stops at 2025; later moves are in `transaction_legs`.
 
@@ -499,6 +499,10 @@ The 15 dropped splits are rows a sport's query returned for a team in another sp
 Moves: for each player seen on more than one team, the share of team changes with a transaction leg between the last game at the old team and the first at the new one, within one day. Promotions are matched well: Rookie to Single-A 89 percent, Single-A to High-A 89 percent, High-A to Double-A 84 percent and Double-A to Triple-A 73 percent. Moves within one level are 77 to 99 percent. Moves down are matched less often: Triple-A to Double-A 54 percent, and moves down to Rookie from Triple-A, High-A and Single-A only 20 to 32 percent, which fits rehab assignments and temporary placements that this transaction feed does not always record. This is information only and gates nothing. Rehab flags belong to the D4 absence episodes and are not copied into the lines.
 
 Earlier seasons (2010 to 2025) are not loaded. A season costs about 2,400 requests and 35 minutes on the iMac at a 0.5 second delay.
+
+## Editor memo
+
+`pad lab memo-new PATH` writes the charter's one-page memo and `pad lab memo-check PATH` returns it (exit 1) when a field is empty, the denominator lacks a count or a `YYYY-MM-DD` date, a claim uses causal wording with no `Causal design` section, or it runs over 500 words. The causal check is a word list, so it can miss a paraphrase. It does not verify numbers or confirm that the lab ID exists.
 
 ## Consent source (schema v38)
 

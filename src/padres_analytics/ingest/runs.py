@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import uuid
 from collections.abc import Generator
 from contextlib import contextmanager
@@ -147,6 +148,28 @@ def known_run(
     return dict(zip([d[0] for d in cur.description], row, strict=True))
 
 
+def _by_feed(sources: list[dict[str, object]]) -> list[dict[str, object]]:
+    """Collapse unrecorded per-player and per-season sources into one line per feed.
+
+    Anything recorded or otherwise flagged stays on its own line.
+    """
+    out: list[dict[str, object]] = []
+    feeds: dict[str, dict[str, object]] = {}
+    for s in sources:
+        name = str(s["source"])
+        feed = re.sub(r"/\d+(?=/|$)", "/*", name)
+        if s["flags"] != ["UNRECORDED"] or feed == name:
+            out.append(s)
+        elif feed not in feeds:
+            feeds[feed] = {**s, "source": feed, "sources": 1, "counts": None}
+            out.append(feeds[feed])
+        else:
+            line = feeds[feed]
+            line["sources"] += 1  # type: ignore[operator]
+            line["finished_at"] = max(str(line["finished_at"]), str(s["finished_at"]))
+    return out
+
+
 def report(
     conn: duckdb.DuckDBPyConnection, max_age_days: int | None = None, today: date | None = None
 ) -> dict[str, object]:
@@ -193,4 +216,4 @@ def report(
             }
         )
     fail = any({"INCOMPLETE", "CHECK_FAILED"} & set(s["flags"]) for s in sources)  # type: ignore[arg-type]
-    return {"sources": sources, "unrecorded": unrecorded, "fail": fail}
+    return {"sources": _by_feed(sources), "unrecorded": unrecorded, "fail": fail}

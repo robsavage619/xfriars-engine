@@ -3618,6 +3618,30 @@ def lab_milb_check(season: int = typer.Option(..., "--season")) -> None:
         raise typer.Exit(1)
 
 
+@lab_app.command("memo-new")
+def lab_memo_new(path: Path = typer.Argument(...)) -> None:
+    """Write a blank editor memo. Refuses to overwrite a file."""
+    from padres_analytics.study import memo
+
+    if path.exists():
+        typer.echo(f"refused: {path} exists", err=True)
+        raise typer.Exit(2)
+    path.write_text(memo.template(), encoding="utf-8")
+
+
+@lab_app.command("memo-check")
+def lab_memo_check(path: Path = typer.Argument(..., exists=True)) -> None:
+    """Return an editor memo that is incomplete, causal without a design, or over a page."""
+    from padres_analytics.study import memo
+
+    problems = memo.check(path.read_text(encoding="utf-8"))
+    for problem in problems:
+        typer.echo(problem)
+    if problems:
+        raise typer.Exit(1)
+    typer.echo("memo passes")
+
+
 @lab_app.command("consent-record")
 def lab_consent_record(
     player_id: int = typer.Option(..., "--player-id"),

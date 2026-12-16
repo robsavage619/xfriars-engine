@@ -18,34 +18,25 @@
 
 ## 2. Partly built
 
+Rechecked against the code and schema on December 16, 2026. Section 6 rows marked built are not repeated here.
+
 | Item | What exists | What is missing |
 |---|---|---|
-| Transactions | iMac `mlb_transactions_league` holds 206,017 rows for 30 clubs (a closed backfill, 2010 to 2025 by the coverage definition). The daily sync adds the Padres only (`mlb_transactions`, 585 rows) | Keeping the league table current after 2025, both sides of every deal reconciled, a first-observed time (the table has `ingested_at` only) |
-| Minor leagues | `ingest_milb`: Padres affiliates, hitting, one season snapshot that is replaced | Pitching, daily game lines, assignment dates, all 30 organizations, season-specific club and level membership |
-| Roster evidence | Padres 40-man only | All clubs; active roster, injured list and option assignments; effective time kept separate from first-observed time |
-| Contracts, payroll, prospects, draft | Imported on the iMac by `pad lab import-trade-lab`: `contract_years` 162,270, `team_payroll` 480, `prospect_evaluations` 498, `draft_signings` 46,875. Counts reconciled against the Trade Lab source on 2026-12-15 (see evaluation.md) | Consent defaults to unknown; only the derived ten-and-five and Padres page entries exist |
-| Dossiers | Study dossiers exist | Stable question ID, prior belief, competing explanation, decision, cohort, as-of date, evidence IDs, revisit trigger, lesson, superseded-belief links |
-| Bullpen decision | Packet, simulator and four models | Pregame availability frozen as confirmed available, confirmed unavailable or unknown, with source and prior workload |
+| Roster evidence | 30-club 40-man and active snapshots; transaction legs keep the effective date apart from the first-observed time | Injured-list and option codes are unchecked until they appear in season |
+| Contracts, payroll, prospects, draft | Imported on the iMac by `pad lab import-trade-lab`, counts reconciled on 2026-12-15; consent entry and derivation (`lab_consent_*`, `pad lab consent-record`) | Consent defaults to unknown; only the derived ten-and-five and Padres page entries exist |
+| Bullpen decision | Packet, simulator, four models and the pregame availability freeze | The first in-season freeze is the real test; the simulator stays exploratory |
 
 ## 3. Not built
 
-| Item | Charter section |
-|---|---|
-| Absence history (injury episodes, open spells, rehab, returns) | Where to get the data, first priority |
-| Dated archives of prospect lists, projections and depth charts | Where to get the data, second priority |
-| Plate-appearance derivation from league events and daily hitter totals; nightly league append verified against finalized games | What to collect, first |
-| Evidence provenance on every load (source version, retrieval time, coverage-through, row counts, checks, corrections, prior versions kept) | What to collect, first |
-| 30-day forecast rehearsal (cutoffs, two frozen forecasts, scoring on new plate appearances only, leak tests) | Forecast validation |
-| Question intake identity and deterministic scheduling queue | How the lab decides what to learn |
-| Decision record with one immutable ID across board, dossier, scorecard and article | The record behind every recommendation |
-| Three scorecards: baseball, agent contribution, journalism | How the system proves its value |
-| Production-change protocol (freeze incumbent and candidate, rolling rehearsal, prospective shadow run, rollback) | How the system proves its value |
-| Depth chart, acquisition board, season and playoff simulator | The standing baseball operation |
-| Organizational research (what changes after joining San Diego) | The standing baseball operation |
-| Daily research coordinator beside the briefing; operational metrics (last complete snapshot, pending and failed work, oldest unresolved decision, drift, reserved versus settled cost) | Daily work and memory; operational ownership |
-| Rollback and restore rehearsal before scheduled writes | Operational ownership |
-| Per-study release check: `pad coverage --checks` on pinned inputs; the person-level `xw_unmapped` and `xw_ambiguous` lookup wired before exceptions | What changes after reading the data model |
-| Editor memo template and the day-30 comparison | First month and editorial handoff |
+| Item | Charter section | Waits on |
+|---|---|---|
+| Dated archives of prospect lists, projections and depth charts | Where to get the data | Permitted use (decision 1) |
+| Depth chart, acquisition board, season and playoff simulator | The standing baseball operation | Those archives, and standings distributions validated on archived dates |
+| Organizational research (what changes after joining San Diego) | The standing baseball operation | The depth chart and acquisition board |
+| Daily research coordinator that calls a model | Daily work and memory | A superseding ADR (ADR-014, ADR-017) |
+| Day-30 comparison | First month and editorial handoff | A month of real assignments and a same-day baseline to compare them with |
+
+The editor memo has a template and a check: `pad lab memo-new PATH` and `pad lab memo-check PATH`. The check covers the seven charter fields, a lab ID, a reproduction step, a count with a date, causal wording without a stated design, and a 500-word limit. It does not verify numbers.
 
 ## 4. Out by decision
 

@@ -130,6 +130,19 @@ def test_report_flags(db):
     assert report(db, today=TODAY)["unrecorded"] == 1
 
 
+def test_report_groups_unrecorded_sources_by_feed(db):
+    for source in ("savant/x/2025/1", "savant/x/2026/2", "savant/x/2026/3"):
+        with record_run(db, source):
+            pass
+    with pytest.raises(RuntimeError), record_run(db, "savant/x/2026/4"):
+        raise RuntimeError("x")
+    out = report(db, today=TODAY)
+    lines = {s["source"]: s for s in out["sources"]}  # type: ignore[union-attr]
+    assert lines["savant/x/*/*"]["sources"] == 3
+    assert lines["savant/x/2026/4"]["flags"] == ["INCOMPLETE"]
+    assert out["unrecorded"] == 3 and out["fail"]
+
+
 def test_cli_provenance_exit_codes(tmp_path, monkeypatch):
     from typer.testing import CliRunner
 
