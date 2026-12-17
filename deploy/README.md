@@ -11,6 +11,10 @@ Nothing here is installed or loaded by the repo. These are the files and the ste
 | `com.savage.padres-lab-backup-pull.plist` | Laptop side. Runs `pull-backup.sh` at 13:30 local: copies the newest backup down, restores the copy into a scratch database, keeps the newest seven. |
 | `pull-backup.sh` | Laptop side. The copy and its restore check. Retries rsync three times, 60 seconds apart, and shows a macOS notification on any failure. |
 | `com.savage.padres-rights-import.plist` | Runs `pad lab import-trade-lab` Sundays at 06:00 against the Trade Lab checkout beside this one. Rows already stored add nothing; a missing or locked Trade Lab file exits 2 into `data/rights-import.log`. |
+| `com.savage.padres-league-transactions.plist` | Runs `pad lab load-transactions --days 7` at 05:30. Copy of the file installed on the machine. |
+| `com.savage.padres-milb-daily.plist` | Runs `pad lab load-milb --days 3` at 06:30 into `data/milb-daily.log`. Copy of the installed file. |
+| `com.savage.padres-roster-snapshot.plist`, `com.savage.padres-roster-snapshot-all.plist` | Run `pad roster snapshot` and `pad roster snapshot-all` twice a day (10:00 and 16:00; 10:20 and 16:20). Copies of the installed files. |
+| `com.savage.padres-availability-freeze.plist` | Runs `pad lab freeze-availability` at 11:00. Copy of the installed file. |
 | `run-job.sh` | Starts the job through the API, waits for it, and exits non-zero on failure. |
 | `studio-tunnel.sh` | Laptop side. Forwards the Studio port over SSH. |
 | `pull-snapshot.sh` | Laptop side. Copies the database down for development. |
