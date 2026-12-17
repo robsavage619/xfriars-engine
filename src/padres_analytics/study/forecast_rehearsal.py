@@ -11,6 +11,7 @@ import numpy as np
 
 from padres_analytics.detect.angles import REGRESSION_PA_PRIOR
 from padres_analytics.study import plate_appearances
+from padres_analytics.study.plate_appearances import NON_BIP
 
 if TYPE_CHECKING:
     import duckdb
@@ -22,8 +23,6 @@ MIN_PA_LEAGUE = 50
 MISSING_SHARE_LIMIT = 0.05
 BOOT_REPS = 2000
 SEED = 20261214
-NON_BIP = ("strikeout", "strikeout_double_play", "walk", "intent_walk", "hit_by_pitch",
-           "catcher_interf", "truncated_pa")  # fmt: skip
 
 
 class RehearsalError(ValueError):

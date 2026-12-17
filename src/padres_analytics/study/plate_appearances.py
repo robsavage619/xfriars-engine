@@ -7,8 +7,9 @@ from typing import Any
 
 import duckdb
 
-from padres_analytics.study.forecast_rehearsal import NON_BIP
-
+# outcomes with no batted ball: expected statistics count them as they happened
+NON_BIP = ("strikeout", "strikeout_double_play", "walk", "intent_walk", "hit_by_pitch",
+           "catcher_interf", "truncated_pa")  # fmt: skip
 PUBLISHED_ROUNDING = 0.0005  # Savant publishes wOBA and xwOBA to three places
 PA_TOLERANCE = 0.001  # first value; the first iMac run is recorded in docs/evaluation.md
 STATS = ("pa", "ab", "h", "doubles", "triples", "hr", "bb", "so")
