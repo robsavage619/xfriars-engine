@@ -131,7 +131,7 @@ def advisory_gates(payload: dict[str, Any]) -> list[dict[str, Any]]:
     from padres_analytics.caption import caption_audit, tell_audit
 
     text = str(payload.get("text", ""))
-    tells = tell_audit(text)
+    tells = tell_audit("\n".join((text, str(payload.get("first_reply") or ""))))
     shape = [w for w in caption_audit(text) if not w.startswith("AI-tell")]
     humanized = payload.get("humanized") is True
     return [

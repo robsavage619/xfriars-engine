@@ -108,18 +108,18 @@ def build_packet(
     if not draft_id and not candidate_id:
         raise ValueError("build_packet requires draft_id or candidate_id.")
 
-    caption = ""
+    caption = reply = ""
     target_kind: str = "candidate"
     target_id = candidate_id or ""
 
     if draft_id:
         row = conn.execute(
-            "SELECT candidate_id, text FROM tweet_drafts WHERE draft_id = ?",
+            "SELECT candidate_id, text, first_reply FROM tweet_drafts WHERE draft_id = ?",
             [draft_id],
         ).fetchone()
         if row is None:
             raise ValueError(f"Draft {draft_id!r} not found.")
-        candidate_id, caption = row[0], row[1] or ""
+        candidate_id, caption, reply = row[0], row[1] or "", row[2] or ""
         target_kind, target_id = "draft", draft_id
 
     crow = conn.execute(
@@ -160,6 +160,7 @@ def build_packet(
         as_of=as_of or (candidate_as_of if isinstance(candidate_as_of, date) else date.today()),
         claim=claim,
         caption=caption,
+        first_reply=reply,
         facts=inner_facts if isinstance(inner_facts, dict) else {},
         claim_scope=claim_scope,
         coverage_window=coverage_window,

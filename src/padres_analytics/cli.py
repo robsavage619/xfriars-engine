@@ -493,32 +493,15 @@ def draft_show(draft_id: str = typer.Argument(...)) -> None:
     from padres_analytics.storage.db import connect
 
     with connect(read_only=True) as conn:
-        row = conn.execute("SELECT * FROM tweet_drafts WHERE draft_id = ?", [draft_id]).fetchone()
+        cur = conn.execute("SELECT * FROM tweet_drafts WHERE draft_id = ?", [draft_id])
+        row = cur.fetchone()
+        cols = [d[0] for d in cur.description]
 
     if row is None:
         typer.echo(f"Draft {draft_id!r} not found.", err=True)
         raise typer.Exit(ERR)
 
-    cols = [
-        "draft_id",
-        "candidate_id",
-        "draft_kind",
-        "thread_id",
-        "thread_order",
-        "reply_to_url",
-        "text",
-        "media_path",
-        "is_projection",
-        "model",
-        "source",
-        "interesting_judgment",
-        "verification_json",
-        "status",
-        "created_at",
-        "posted_tweet_id",
-        "posted_at",
-    ]
-    for col, val in zip(cols, row, strict=False):
+    for col, val in zip(cols, row, strict=True):
         typer.echo(f"  {col:<24} {val}")
 
 

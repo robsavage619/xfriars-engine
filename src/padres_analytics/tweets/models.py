@@ -16,6 +16,7 @@ class TweetDraft(BaseModel):
     thread_order: int | None = None
     reply_to_url: str | None = None
     text: Annotated[str, Field(max_length=280)]
+    first_reply: Annotated[str, Field(max_length=280)] | None = None
     is_projection: bool = False
     interesting_judgment: str
     model: str

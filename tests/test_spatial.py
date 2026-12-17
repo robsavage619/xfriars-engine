@@ -579,3 +579,36 @@ def test_hot_cold_note_glosses_xwoba_and_drops_the_smoothing_claim(
     assert "expected value of a batted ball" in ds.note
     assert "smoothed" not in ds.note
     assert "in the zone only" in ds.note
+
+
+def test_a_first_reply_meets_the_digit_audit_and_reaches_the_referee(
+    padres_db: duckdb.DuckDBPyConnection, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The reply is published under the post, so it is audited, stored and judged."""
+    from padres_analytics.detect.base import emit
+    from padres_analytics.detect.spatial import emit_spatial_candidate
+    from padres_analytics.review.packet import build_packet
+    from padres_analytics.tweets import draft as drafts
+
+    for i in range(60):
+        _insert(padres_db, ab=i + 1, events="single")
+    candidate = emit_spatial_candidate(padres_db, "spray", 1, 2024)
+    assert candidate is not None
+    emit(padres_db, [candidate])
+    monkeypatch.setattr(drafts, "render", lambda *_: tmp_path / "card.png")
+    body = {
+        "candidate_id": candidate.candidate_id,
+        "text": "Manny Machado spray chart.",
+        "interesting_judgment": "x",
+        "model": "m",
+    }
+    path = tmp_path / "d.json"
+    path.write_text(json.dumps({**body, "first_reply": "He has 8675309 of them."}))
+    with pytest.raises(drafts.DraftIngestError, match="8675309"):
+        drafts.ingest_draft(padres_db, path, tmp_path)
+
+    path.write_text(json.dumps({**body, "first_reply": "Where each ball in play landed."}))
+    draft_id = drafts.ingest_draft(padres_db, path, tmp_path)
+    assert (
+        build_packet(padres_db, draft_id=draft_id).first_reply == "Where each ball in play landed."
+    )

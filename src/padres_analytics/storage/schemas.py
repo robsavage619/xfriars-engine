@@ -15,7 +15,7 @@ from padres_analytics.storage.history_tables import TABLES
 
 logger = logging.getLogger(__name__)
 
-SCHEMA_VERSION = 44
+SCHEMA_VERSION = 45
 
 DDL_STATEMENTS: tuple[str, ...] = (
     """
@@ -1433,6 +1433,7 @@ COLUMN_MIGRATIONS: tuple[tuple[str, str], ...] = (
     ("statcast_batter_exitvelo_barrels", "hard_hit_percent DOUBLE"),
     ("stat_candidates", "reject_reason VARCHAR"),
     ("tweet_drafts", "reject_reason VARCHAR"),
+    ("tweet_drafts", "first_reply VARCHAR"),
     ("board_cards", "facts_hash VARCHAR"),
 )
 

@@ -99,8 +99,9 @@ def ingest_draft(
     if reason := outdated_by(conn, draft.candidate_id):
         raise DraftIngestError(reason)
 
-    # 3 — Digit audit
-    offenders = digit_audit(draft.text, facts_json)
+    # 3 — Digit audit. The first reply is published too, so it meets the same two gates.
+    said = "\n".join(filter(None, (draft.text, draft.first_reply)))
+    offenders = digit_audit(said, facts_json)
     if offenders:
         raise DraftIngestError(
             f"Digit audit failed — these tokens in caption are not in facts_json: "
@@ -111,7 +112,7 @@ def ingest_draft(
     if facts_json.get("kind") == "dataset":
         framing = facts_json.get("framing", "")
         if framing:
-            scope_violations = check_scope_upgrade(framing, draft.text)
+            scope_violations = check_scope_upgrade(framing, said)
             if scope_violations:
                 raise DraftIngestError(
                     f"Scope upgrade detected — caption claims a broader scope than the "
@@ -153,10 +154,10 @@ def ingest_draft(
         """
         INSERT INTO tweet_drafts (
             draft_id, candidate_id, draft_kind, thread_id, thread_order,
-            reply_to_url, text, media_path, is_projection,
+            reply_to_url, text, first_reply, media_path, is_projection,
             model, source, interesting_judgment,
             verification_json, status
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'verified')
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'verified')
         """,
         [
             draft_id,
@@ -166,6 +167,7 @@ def ingest_draft(
             draft.thread_order,
             draft.reply_to_url,
             draft.text,
+            draft.first_reply,
             str(card_path),
             draft.is_projection,
             draft.model,

@@ -118,9 +118,9 @@ what survives is the entire product. Do not manufacture a story to fill the slot
 
 
 _HUMANIZE_NOTE = """\
-- "humanized": set true only after the humanizer pass has run over "text". Humanize
-  first: the digit audit runs on the text you return, so a figure the humanizer
-  changes is caught."""
+- "humanized": set true only after the humanizer pass has run over "text" and
+  "first_reply". Humanize first: the digit audit runs on the text you return, so a
+  figure the humanizer changes is caught."""
 
 
 _RETURN_PATH = """\
@@ -295,6 +295,7 @@ def draft_prompt(conn: duckdb.DuckDBPyConnection, candidate_id: str) -> PromptSp
         "candidate_id": cand["candidate_id"],
         "draft_kind": "feed",
         "text": "<the post, 270 characters max, every number from the dossier>",
+        "first_reply": "<your own first reply: the plain-language gloss of the lead stat>",
         "is_projection": False,
         "interesting_judgment": "<one sentence: why this is worth a reader's attention>",
         "humanized": False,
@@ -331,6 +332,10 @@ Return exactly this JSON shape:
 
 Field notes:
 - "text": the post itself. 270 characters maximum, counted including spaces.
+- "first_reply": posted by the account under its own post. Say in plain words what the
+  lead stat measures, so the post does not have to. 280 characters maximum. It passes
+  the same digit audit and scope guard as "text", so use no number outside facts_json.
+  Set it to null when the post has no term a casual fan would need explained.
 - "is_projection": true only if the claim is about what WILL happen, not what has.
 - "interesting_judgment": your honest read on why this clears the bar. If you find
   yourself straining to write it, that is the finding telling you to take the exit.
@@ -396,6 +401,7 @@ facts_json:
         "candidate_id": "<the candidate_id above>",
         "draft_kind": "feed",
         "text": "<the post, 270 characters max>",
+        "first_reply": "<plain-language gloss of the lead stat, or null; same number rule>",
         "is_projection": False,
         "interesting_judgment": "<what the dive established that the lead alone did not>",
         "humanized": False,
