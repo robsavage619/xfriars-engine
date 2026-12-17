@@ -3465,6 +3465,26 @@ def lab_absence_check(
         raise typer.Exit(1)
 
 
+@lab_app.command("rights-holder")
+def lab_rights_holder(
+    as_of: str | None = typer.Option(None, "--as-of", help="YYYY-MM-DD, default today."),
+    player: int | None = typer.Option(None, "--player", help="One MLB player id."),
+) -> None:
+    """Who holds each player's rights on a date. Writes nothing."""
+    from padres_analytics.storage.db import connect
+    from padres_analytics.study import rights_holder
+
+    day = date.fromisoformat(as_of) if as_of else date.today()
+    with connect(read_only=True) as conn:
+        if player is None:
+            out = rights_holder.check(conn, day)
+        else:
+            out = rights_holder.resolve(conn, day, "dated").get(
+                player, {"state": "unknown", "team_id": None, "evidence": "none"}
+            )
+    typer.echo(json.dumps(out, sort_keys=True, indent=2, default=str))
+
+
 @lab_app.command("pa-check")
 def lab_pa_check(
     season: int = typer.Option(..., "--season"),
