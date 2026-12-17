@@ -199,3 +199,29 @@ def test_views_exist_after_init_and_version(db):
     }
     assert {"league_plate_appearances", "league_hitter_days"} <= names
     assert db.execute("SELECT MAX(version) FROM schema_version").fetchone()[0] == SCHEMA_VERSION
+
+
+def test_woba_and_xwoba_reconcile_and_a_missing_estimate_blocks(db):
+    def ball(batter, ab, value, estimate):
+        pitch(db, 1, ab, 1, batter, event="single", w=(value, 1))
+        db.execute(
+            "UPDATE statcast_all_pitches SET estimated_woba_using_speedangle = ? "
+            "WHERE at_bat_number = ?",
+            [estimate, ab],
+        )
+
+    ball(10, 1, 0.9, 0.5)
+    pitch(db, 1, 2, 1, 10, event="walk", w=(0.7, 1))
+    ball(11, 3, 0.9, None)  # no estimate: xwOBA is blocked for this batter, never filled
+    ball(12, 4, 0.9, 0.9)  # published PA differs, so not compared
+    for pid, n, woba, xwoba in [(10, 2, 0.800, 0.600), (11, 1, 0.900, 0.400), (12, 7, 0.1, 0.1)]:
+        db.execute(
+            "INSERT INTO statcast_batting_expected (player_id, player_name, year, pa, woba, "
+            "est_woba, ingested_at) VALUES (?, 'x', ?, ?, ?, ?, '2025-10-01')",
+            [pid, SEASON, n, woba, xwoba],
+        )
+    out = pa.reconcile_expected(db, SEASON)
+    assert (out["published_batters"], out["same_pa"]) == (3, 2)
+    assert (out["woba"]["compared"], out["woba"]["within_rounding"]) == (2, 2)
+    assert (out["xwoba"]["compared"], out["xwoba"]["blocked"]) == (1, 1)
+    assert out["xwoba"]["within_rounding"] == 1

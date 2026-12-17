@@ -7,6 +7,9 @@ from typing import Any
 
 import duckdb
 
+from padres_analytics.study.forecast_rehearsal import NON_BIP
+
+PUBLISHED_ROUNDING = 0.0005  # Savant publishes wOBA and xwOBA to three places
 PA_TOLERANCE = 0.001  # first value; the first iMac run is recorded in docs/evaluation.md
 STATS = ("pa", "ab", "h", "doubles", "triples", "hr", "bb", "so")
 OFFICIAL = {"h": "hits", "doubles": "doubles", "triples": "triples", "hr": "hr", "bb": "bb",
@@ -187,6 +190,84 @@ def reconcile_league(conn: duckdb.DuckDBPyConnection, season: int) -> dict[str, 
     }
 
 
+def reconcile_expected(
+    conn: duckdb.DuckDBPyConnection, season: int, through: date | None = None
+) -> dict[str, Any]:
+    """Derived wOBA and xwOBA per batter against Savant's published season values.
+
+    Only batters whose plate-appearance count matches are compared, so a coverage gap is not
+    read as a formula gap. A batter with any ball in play lacking an estimate has no derived
+    xwOBA; they are counted as blocked and never filled. Informational: it gates nothing.
+
+    Args:
+        conn: Padres database connection.
+        season: Season to compare.
+        through: Cut the derived side here; never later than the day before the leaderboard
+            was loaded.
+
+    Returns:
+        Match counts, the PA-weighted mean gap and the largest gaps for each of the two rates,
+        or a ``status`` when there is nothing to compare.
+    """
+    try:
+        rows = conn.execute(
+            "SELECT player_id, pa, woba, est_woba, CAST(ingested_at AS DATE) "
+            "FROM statcast_batting_expected WHERE year = ?",
+            [season],
+        ).fetchall()
+    except duckdb.CatalogException:
+        return {"status": "statcast_batting_expected does not exist"}
+    if not rows or any(r[4] is None for r in rows):
+        return {"status": f"no dated expected-statistics rows for {season}"}
+    cut = min(r[4] for r in rows) - timedelta(days=1)
+    if through and through < cut:
+        cut = through
+    events = ", ".join(f"'{e}'" for e in NON_BIP)
+    derived = {
+        r[0]: r[1:]
+        for r in conn.execute(
+            f"""
+            SELECT batter, count(*) FILTER (WHERE is_pa),
+                   sum(woba_value) / nullif(sum(woba_denom), 0),
+                   CASE WHEN count(*) FILTER (WHERE woba_denom = 1 AND events NOT IN ({events})
+                                    AND estimated_woba_using_speedangle IS NULL) = 0
+                        THEN sum(CASE WHEN events IN ({events}) THEN woba_value
+                                      ELSE estimated_woba_using_speedangle * woba_denom END)
+                             / nullif(sum(woba_denom), 0) END
+            FROM league_plate_appearances
+            WHERE season = ? AND game_type = 'R' AND game_date <= ?
+            GROUP BY batter
+            """,
+            [season, cut],
+        ).fetchall()
+    }
+    same = [
+        (pid, o, derived[pid]) for pid, *o in rows if pid in derived and derived[pid][0] == o[0]
+    ]
+    out: dict[str, Any] = {
+        "through": str(cut),
+        "published_batters": len(rows),
+        "same_pa": len(same),
+    }
+    for name, i in (("woba", 1), ("xwoba", 2)):
+        pairs = [(abs(d[i] - o[i]), d[0], pid, d[i], o[i]) for pid, o, d in same
+                 if d[i] is not None and o[i] is not None]  # fmt: skip
+        weight = sum(p[1] for p in pairs)
+        out[name] = {
+            "compared": len(pairs),
+            "blocked": sum(1 for _, _, d in same if d[i] is None),
+            "within_rounding": sum(1 for p in pairs if p[0] <= PUBLISHED_ROUNDING + 1e-9),
+            "pa_weighted_mean_gap": round(sum(p[0] * p[1] for p in pairs) / weight, 6)
+            if weight
+            else None,
+            "largest": [
+                {"player_id": pid, "pa": n, "derived": round(d, 4), "published": o}
+                for _, n, pid, d, o in sorted(pairs, reverse=True)[:5]
+            ],
+        }
+    return out
+
+
 def check(
     conn: duckdb.DuckDBPyConnection, season: int, through: date | None = None
 ) -> dict[str, Any]:
@@ -208,6 +289,7 @@ def check(
         "pitches": integrity,
         "league": league,
         "players": players,
+        "expected": reconcile_expected(conn, season, through),
         "gate": "lahman_batting" if gate is league else "player_season_batting",
         "fail": fail,
     }
