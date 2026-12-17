@@ -151,3 +151,13 @@ def test_bare_activation_closes_duplicates_ignored_and_next_move_recorded(db):
     ep = next(e for e in one(db)["episodes"] if e["player_id"] == 9)
     assert ep["status"] == "open" and ep["next_move_kind"] == "released"
     assert str(ep["next_move_date"]) == "2026-08-01"
+
+
+def test_a_same_day_repeat_of_an_activation_is_a_duplicate_not_an_orphan(db):
+    put(db, 1, "2025-05-01", "X placed C A on the 10-day injured list.", "2025-05-01")
+    for tid in (2, 3):
+        put(db, tid, "2025-05-12", "X activated C A from the 10-day injured list.", "2025-05-12")
+    put(db, 4, "2025-05-20", "X activated C A from the 10-day injured list.", "2025-05-20")
+    out = one(db)
+    assert out["duplicate_activations"] == 1
+    assert out["orphans"]["activated"] == 1  # a later day has no spell to close

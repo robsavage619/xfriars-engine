@@ -108,7 +108,8 @@ def episodes(conn: duckdb.DuckDBPyConnection, as_of: date, basis: Basis) -> dict
     open_by: dict[tuple[int, str], dict[str, Any]] = {}
     done: list[dict[str, Any]] = []
     orphans = {"activated": 0, "transferred": 0, "rehab": 0}
-    superseded = duplicates = 0
+    superseded = duplicates = repeated = 0
+    closed_on: set[tuple[int, str, date | None]] = set()  # player, reason, day
     for _, leg, c in events:
         if c["kind"] == "activated_bare":
             for k in [k for k in open_by if k[0] == leg["player_id"]]:
@@ -135,7 +136,11 @@ def episodes(conn: duckdb.DuckDBPyConnection, as_of: date, basis: Basis) -> dict
                 "injury_text": c["injury_text"], "status": "open",
             }  # fmt: skip
         elif cur is None:
-            orphans[c["kind"]] += 1
+            # the feed repeats one activation under several transaction ids
+            if c["kind"] == "activated" and (*k, _day(c["event_date"])) in closed_on:
+                repeated += 1
+            else:
+                orphans[c["kind"]] += 1
         elif c["kind"] == "transferred":
             cur["list_history"].append(c["list"])
         elif c["kind"] == "rehab":
@@ -144,6 +149,7 @@ def episodes(conn: duckdb.DuckDBPyConnection, as_of: date, basis: Basis) -> dict
             cur.update(status="closed", end_date=_day(c["event_date"]),
                        end_observed_at=leg["first_observed_at"])  # fmt: skip
             done.append(open_by.pop(k))
+            closed_on.add((*k, _day(c["event_date"])))
     all_eps = done + list(open_by.values())
     for e in all_eps:
         if e["status"] == "closed":
@@ -155,6 +161,7 @@ def episodes(conn: duckdb.DuckDBPyConnection, as_of: date, basis: Basis) -> dict
         )
     return {
         "duplicate_placements": duplicates,
+        "duplicate_activations": repeated,
         "episodes": all_eps,
         "unclassified": unclassified,
         "no_player": no_player,
@@ -200,6 +207,7 @@ def check(conn: duckdb.DuckDBPyConnection, as_of: date) -> dict[str, Any]:
         "superseded": out["superseded"],
         "superseded_after_a_move": explained,
         "duplicate_placements": out["duplicate_placements"],
+        "duplicate_activations": out["duplicate_activations"],
         "open_by_next_move": dict(sorted(open_kinds.items(), key=lambda kv: -kv[1])),
         "mlb_open_over_365_days": len(long_open),
         "mlb_open_over_365_days_no_later_move": len(dangling),
