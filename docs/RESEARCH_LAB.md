@@ -12,7 +12,7 @@ Build a private baseball operations group inside padres-analytics. Its standing 
 
 ## Implementation status
 
-The [private measurement guide](evaluation.md#private-learning-examinations-schema-27) covers the working benchmark, dated ledger, belief revisions, agent and memory controls, weekly challenge, monthly report, promotion review and rollback. The paired series evaluator accepts supplied outcomes. The simulator, agent execution and external forecast feeds remain separate work. An empty prospective record is a valid starting point.
+The [private measurement guide](evaluation.md#private-learning-examinations-schema-27) covers the working benchmark, dated ledger, belief revisions, agent and memory controls, weekly challenge, monthly report, promotion review and rollback. The paired series evaluator accepts supplied outcomes. A paired series simulator was built later as handoff 4 and stays exploratory; agent execution and external forecast feeds remain separate work. An empty prospective record is a valid starting point.
 
 ## Build instructions and decision authority
 

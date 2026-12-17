@@ -41,7 +41,7 @@ Already ruled 2026-12-09 and left out below: a closing question is allowed and n
 
 ## Where to look first
 
-Items 5, 8 and 9 still need Rob's ruling: advisory tells, the dropped confidence tag, and the ban on addressing the reader. 5.2 is merged. Next is 5.3 (repoint `prompts.py` and `caption.py`). Items 4, 8 and 10 are the code changes 5.3 must carry.
+Items 5, 8 and 9 still need Rob's ruling: advisory tells, the dropped confidence tag, and the ban on addressing the reader. 5.2 is merged. Next is 5.3 (repoint `prompts.py` and `caption.py`). Items 4, 8 and 10 are the code changes 5.3 must carry. Item 10 is done (2026-12-16): the draft contract asks for `first_reply`, which passes the digit audit and scope guard and reaches the referee.
 
 ## Not conflicts
 

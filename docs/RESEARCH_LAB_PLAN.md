@@ -24,6 +24,8 @@ Rechecked against the code and schema on December 16, 2026. Section 6 rows marke
 |---|---|---|
 | Roster evidence | 30-club 40-man and active snapshots; transaction legs keep the effective date apart from the first-observed time | Injured-list and option codes are unchecked until they appear in season |
 | Contracts, payroll, prospects, draft | Imported on the iMac by `pad lab import-trade-lab`, counts reconciled on 2026-12-15; consent entry and derivation (`lab_consent_*`, `pad lab consent-record`) | Consent defaults to unknown; only the derived ten-and-five and Padres page entries exist |
+| Rights holder | `study/rights_holder.py`, `pad lab rights-holder` (built 2026-12-16) | Not yet run on the iMac; consent is separate and stays unknown |
+| Plate appearances | Views, game and duplicate checks, count reconciliation; wOBA and xwOBA reconciliation added 2026-12-16 | The wOBA comparison has no iMac result or tolerance yet |
 | Bullpen decision | Packet, simulator, four models and the pregame availability freeze | The first in-season freeze is the real test; the simulator stays exploratory |
 
 ## 3. Not built
@@ -44,9 +46,18 @@ The editor memo has a template and a check: `pad lab memo-new PATH` and `pad lab
 - **D8, projection, depth-chart and prospect archives (decided 2026-12-16):** no archive for now. Buy no membership and collect nothing new, by script or by hand. The terms pages read that day restrict FanGraphs access to its own interface and ban automated scripts on MLB.com, so the Trade Lab's FanGraphs and MLB Pipeline fetchers are not to be run; what they already stored stays private and unpublished. Since 2026-12-16 the Trade Lab's code refuses those fetches (savage-trade-evaluator 30fad6c); collecting by hand is barred only by this decision. Given up: dated 30-club prospect lists and projection snapshots, which cannot be recovered later, and the depth chart and acquisition board stay blocked. Revisit when a real question needs outside projections, and confirm each page has a member export before paying.
 - **Handoff 7, roster strategy:** waits on budget, control and alternative-use data, plus a consent source that does not exist.
 
-## 5. Open verification
+## 5. What the iMac holds
 
-Two read-only inventories ran on the iMac on December 14. Findings: league Statcast is loaded (`statcast_all_pitches` 8,723,645 rows; `statcast_pitch_events` and `statcast_thrown_pitches` views over it), `mlb_transactions_league` has 30 clubs and 206,017 rows, Retrosheet events 16,540,502 and transactions 74,298, the league schedule runs 2010 to 2026, and only 3 roster snapshots exist, all Padres. `milb_batting` has 115 rows, all 2026. `research_jobs`, `lab_events` and `evidence_manifest` are empty: the lab machinery has not yet been used on a live decision. `statcast_league_windows` is empty. The first audit wrongly listed league transactions as not wired. Verified on 2026-12-16: `mlb_transactions_league` runs 2010-01-01 to 2025-12-31 with all 30 clubs every season (see `docs/evaluation.md`). The rights import counts were reconciled on 2026-12-15. The charter says to treat each proof as unknown until it passes on the exact data used.
+Each line carries the date it was checked. The charter says to treat each proof as unknown until it passes on the exact data used.
+
+- **League Statcast** (December 14): `statcast_all_pitches` 8,723,645 rows, 2015 to 2026; `statcast_pitch_events` and `statcast_thrown_pitches` are views over it. The plate-appearance check passed all 12 seasons.
+- **Retrosheet** (December 14): 16,540,502 events and 74,298 transactions. League schedule 2010 to 2026.
+- **Transactions** (December 16): `mlb_transactions_league` 2010 to 2025, 206,017 rows, all 30 clubs every season; `transaction_legs` 812,240 rows imported December 14 and loaded daily since.
+- **Rosters** (December 14): the first all-club capture stored 60 snapshots (30 clubs, two types); twice daily since.
+- **Contracts, payroll, prospects, draft** (December 15): imported and reconciled; a weekly import is installed with its first run due December 20.
+- **Lab records** (December 14 to 15): one question (`811dde64488d4688`) recorded; no live decision has been run through the machinery.
+- **Waiting on a run:** the wOBA comparison, `pad lab rights-holder`, `pad lab provenance-backfill` and the revised absence counts, all built December 16.
+- **Empty:** `statcast_league_windows` (December 14).
 
 ## 6. Plan, in order
 

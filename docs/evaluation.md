@@ -421,7 +421,7 @@ The import takes the Trade Lab's Stats API legs from 2010-01-01 and leaves its R
 
 `snapshot-all` captures the 40-man and active rosters of all 30 clubs through the same rules as the Padres snapshot: database clock, no date override, empty answers refused. A failing club does not stop the others and the command exits 2 listing it. In season the 40-man status carries the injured list and minors codes (checked for the Padres on 2026-07-15); in the offseason it reads Active for everyone.
 
-First iMac run (2026-12-14): backfill 812,240 legs, 0 rejected; forward load from 2026-11-01 added 23 rows; no coverage gaps through 2026-12-14; 0 base misses against `mlb_transactions_league` and `mlb_transactions`; 53 one-sided trades reported; every club-season present; live vintage depth 38 days (first 2026-05-15). `snapshot-all` captured 60 snapshots (30 clubs, two types), none failed. Scheduled on the iMac: `com.savage.padres-league-transactions` daily 05:30 (`--days 7`) and `com.savage.padres-roster-snapshot-all` at 10:20 and 16:20. The weekly rights import is not scheduled yet.
+First iMac run (2026-12-14): backfill 812,240 legs, 0 rejected; forward load from 2026-11-01 added 23 rows; no coverage gaps through 2026-12-14; 0 base misses against `mlb_transactions_league` and `mlb_transactions`; 53 one-sided trades reported; every club-season present; live vintage depth 38 days (first 2026-05-15). `snapshot-all` captured 60 snapshots (30 clubs, two types), none failed. Scheduled on the iMac: `com.savage.padres-league-transactions` daily 05:30 (`--days 7`) and `com.savage.padres-roster-snapshot-all` at 10:20 and 16:20. The weekly rights import was not scheduled that day. `com.savage.padres-rights-import` was installed the same day (Sundays 06:00); as of 2026-12-16 it has not fired, and its first run is due 2026-12-20.
 
 ## Evidence provenance (schema v34)
 
@@ -434,9 +434,22 @@ uv run pad lab provenance --max-age-days 3
 
 Flags: `UNRECORDED`, `INCOMPLETE`, `CHECK_FAILED`, `NO_CHECKS`, and `STALE` only with `--max-age-days`. Exit 1 on `INCOMPLETE` or `CHECK_FAILED`.
 
-First iMac run (2026-12-14): `pad init` took the database to v34. The transaction load (`--days 7`), `snapshot-all` and the rights import each wrote a recorded run, all with passing checks and coverage through 2026-12-14. `pad lab provenance` lists 1,305 sources with no recorded coverage, because ingest names its sources per player or season (for example `baseball-savant/.../{season}/{player_id}`), so one feed appears as many sources. Since 2026-12-16 the report prints those as one line per feed with a source count; anything recorded, incomplete or failing keeps its own line. The Statcast append was not due and has not yet recorded a run.
+First iMac run (2026-12-14): `pad init` took the database to v34. The transaction load (`--days 7`), `snapshot-all` and the rights import each wrote a recorded run, all with passing checks and coverage through 2026-12-14. `pad lab provenance` lists 1,305 sources with no recorded coverage, because ingest names its sources per player or season (for example `baseball-savant/.../{season}/{player_id}`), so one feed appears as many sources. Since 2026-12-16 the report prints those as one line per feed with a source count; anything recorded, incomplete or failing keeps its own line. The Statcast append was not due and has not yet recorded a run; its rows came from the history load, which wrote no run for it, so none is made up now.
+
+`pad lab provenance-backfill` (dry run unless `--apply`) records coverage for an old run only when the run names a season, wrote rows and started after that season's last scheduled game. It takes the schedule's first and last dates and marks `source_version` as `derived: season closed before the run`. Runs made during a season stay unrecorded: what they retrieved cannot be dated afterwards. Not yet run on the iMac.
 
 League base table coverage, checked read-only on the iMac on 2026-12-16: `mlb_transactions_league` holds 206,017 rows dated 2010-01-01 to 2025-12-31, all 30 clubs in all 16 seasons, at least 225 rows in every club-season, no duplicate (transaction, club) pair and no null date or club. `pad coverage` reports it OK for 2010 to 2025. Some club-months are empty: April and May 2020 for most clubs, and ten others (February 2010, 2011 and 2022, January 2017, December 2021, October 2025). The independently loaded `transaction_legs` feed also has nothing for those ten, so they are not load gaps. The table stops at 2025; later moves are in `transaction_legs`.
+
+## Rights holder
+
+`study/rights_holder.py` gives each player one state on a date: `held` by a club, `unsigned`, `disputed` or `unknown`. It reads trades, claims, signings, selections, purchases, the draft and Rule 5 as naming a holder; releases, declared free agency and death as unsigned; retirement as unknown. Options, assignments, outrights, designations and loans change nothing. A 40-man listing newer than the last such move confirms it or makes it disputed. An affiliate resolves to its parent through `milb_clubs`, so a minor-league signing is unknown for seasons with no club mapping. It says nothing about consent.
+
+```bash
+uv run pad lab rights-holder --as-of 2026-12-14
+uv run pad lab rights-holder --player 665487
+```
+
+Laptop trial on 2026-12-16, on legs rebuilt from the Trade Lab with no affiliate mapping and no snapshots: 40,319 players with evidence, 11,494 held, 25,942 unsigned, 2,877 unknown, 6 disputed. Those counts predate the added transaction types. Not yet run on the iMac.
 
 ## Absence history
 
@@ -446,19 +459,23 @@ League base table coverage, checked read-only on the iMac on 2026-12-16: `mlb_tr
 uv run pad lab absence-check --as-of 2026-12-14
 ```
 
-First iMac run (2026-12-14), after one revision driven by sampling the anomalies: 51,113 episodes, 2010 to 2026, minor and MLB levels. 0 legs with list wording went unclassified. 2,281 duplicate placement legs were ignored. 5,560 placements were superseded by a later one, 4,113 of them after a roster move. Open MLB spells older than a year fell from 671 to 281, and only 6 of those have no later move at all. Most open spells end in a release (1,208), an assignment (911), a status change (688), a retirement (201) or free agency (185). Known gaps: 5,463 activations with nothing open (placements the feed never carried or that pair across clubs), and 5,985 legs with no player ID, mostly bare activations, which cannot be paired.
+First iMac run (2026-12-14), after one revision driven by sampling the anomalies: 51,113 episodes, 2010 to 2026, minor and MLB levels. 0 legs with list wording went unclassified. 2,281 duplicate placement legs were ignored. 5,560 placements were superseded by a later one, 4,113 of them after a roster move. Open MLB spells older than a year fell from 671 to 281, and only 6 of those have no later move at all. Most open spells end in a release (1,208), an assignment (911), a status change (688), a retirement (201) or free agency (185). Known gaps: 5,463 activations with nothing open, and 5,985 legs with no player ID, mostly bare activations, which cannot be paired.
+
+Unmatched activations, broken down on 2026-12-16 from the same legs rebuilt on the laptop (5,460 there): 2,416 were the feed repeating an activation the same day for the same club under another transaction ID, and 16 more the same day for another club. These are now counted as `duplicate_activations`, leaving 3,066 unmatched. Of the 5,460, about 1,400 activations have no placement anywhere earlier, about 540 have only other list wording such as a transfer, 834 are a later activation after the spell had closed (mostly with rehab legs and no second placement), 111 fall in the first archive year and about 60 are open under a different list. No placement is invented for them. The iMac has not rerun the check since the change.
 
 ## League plate appearances (schema v35)
 
 Two views over `statcast_all_pitches`: `league_plate_appearances` (one row per completed appearance, taken from the last pitch of each game and at-bat) and `league_hitter_days` (daily hitter totals). `pad lab pa-check --season N [--through DATE]` checks game coverage by game ID against `game_schedule`, duplicate pitch keys, incomplete at-bats and reconciliation to official totals. The nightly append records `games_complete` and `no_duplicates` on its provenance run.
 
 ```bash
-uv run pad lab pa-check --season 2025
+uv run pad lab pa-check --season 2025   # also compares wOBA and xwOBA
 ```
 
 First iMac run (2026-12-14), all 12 seasons 2015 to 2026 pass. Every season has every scheduled final and nothing extra (2,428 to 2,431 regular-season games a year, 898 in 2020), with no duplicate pitch keys and no event off a last pitch. 76 to 129 at-bats a season have no ending event and are left out of the view. Derived league plate appearances sit 7 to 100 above Lahman's AB + BB + HBP + SF + SH, 0.004 to 0.055 percent, and the gap tracks catcher interference, which Lahman leaves out. The tolerance stays at 0.1 percent. 2026, which Lahman does not cover, matches `player_season_batting` exactly (183,849 on both sides).
 
 The per-player comparison against `player_season_batting` is information only. That table comes from per-team roster pulls on 2026-07-18, so players who changed clubs are missing stints: Carlos Santana's 2025 row holds 8 games and 19 plate appearances. Its first-run gap (3.9 percent in 2025, 2.2 percent in 2024) came from that, not from the derivation. The table should not be used as official totals for a past season.
+
+Since 2026-12-16 the check also derives each batter's wOBA and xwOBA from the plate appearances and compares them with Savant's `statcast_batting_expected`, only for batters whose plate appearances match. Outcomes with no batted ball count as they happened, and a ball in play with no estimate leaves that batter's xwOBA blocked. It reports the share within published rounding and the PA-weighted gap, and gates nothing until a first run sets a tolerance. Not yet run on the iMac.
 
 ## 30-day forecast rehearsal (exploratory)
 
