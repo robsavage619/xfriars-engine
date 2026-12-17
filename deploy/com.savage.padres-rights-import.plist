@@ -8,9 +8,9 @@
     <string>pad</string><string>lab</string><string>import-trade-lab</string>
     <string>--db</string><string>__HOME__/Projects/savage-trade-evaluator/data/duckdb/trades.db</string>
   </array>
-  <!-- Sundays 14:00 local, clear of the 13:00 backup and the 16:00 and 16:20 jobs. Opens the Trade Lab file read-only; unchanged rows add nothing. -->
+  <!-- Sundays 06:00 local, between the 05:30 transaction load and the 06:30 minor-league load. Opens the Trade Lab file read-only; unchanged rows add nothing. -->
   <key>StartCalendarInterval</key>
-  <dict><key>Weekday</key><integer>0</integer><key>Hour</key><integer>14</integer><key>Minute</key><integer>0</integer></dict>
+  <dict><key>Weekday</key><integer>0</integer><key>Hour</key><integer>6</integer><key>Minute</key><integer>0</integer></dict>
   <key>StandardOutPath</key><string>__HOME__/Projects/padres-analytics/data/rights-import.log</string>
   <key>StandardErrorPath</key><string>__HOME__/Projects/padres-analytics/data/rights-import.log</string>
 </dict></plist>
