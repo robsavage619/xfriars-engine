@@ -3619,7 +3619,12 @@ def lab_load_milb(
 
 
 @lab_app.command("milb-check")
-def lab_milb_check(season: int = typer.Option(..., "--season")) -> None:
+def lab_milb_check(
+    season: int = typer.Option(..., "--season"),
+    gamelog: bool = typer.Option(
+        False, "--gamelog", help="If the season totals fail, judge disputed players by game log."
+    ),
+) -> None:
     """Coverage, reconciliation, outs and membership gates for one minor-league season."""
     from padres_analytics.ingest import milb_daily
     from padres_analytics.ingest.mlb_api import MlbStatsClient
@@ -3627,7 +3632,7 @@ def lab_milb_check(season: int = typer.Option(..., "--season")) -> None:
 
     configure_logging()
     with connect(read_only=True) as conn, MlbStatsClient(politeness_delay=0.5) as client:
-        out = milb_daily.check(conn, client, season)
+        out = milb_daily.check(conn, client, season, gamelog)
     typer.echo(json.dumps(out, sort_keys=True, indent=2, default=str))
     if out["fail"]:
         raise typer.Exit(1)

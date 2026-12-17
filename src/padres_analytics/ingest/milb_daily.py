@@ -58,6 +58,10 @@ class MilbClient(Protocol):
         end: date | None = None,
     ) -> list[dict[str, Any]]: ...  # fmt: skip
 
+    def milb_game_log(  # noqa: D102
+        self, player_id: int, group: str, sport_id: int, season: int
+    ) -> list[dict[str, Any]]: ...
+
 
 def _now() -> datetime:
     return datetime.now()
@@ -267,6 +271,58 @@ def reconcile(conn: duckdb.DuckDBPyConnection, client: MilbClient, season: int) 
     return {"sports": out, "worst_gap": round(worst, 6), "ok": worst <= TOLERANCE}
 
 
+def gamelog_reconcile(
+    conn: duckdb.DuckDBPyConnection, client: MilbClient, season: int
+) -> dict[str, Any]:
+    """Daily rows against each player's own game log, for players the season split disputes.
+
+    The official league-wide split credits a traded player's whole season to one club, so
+    correct daily rows can miss its totals. A player's game log is attributed by game.
+    """
+    aff = affiliated(conn, season)
+    out: dict[str, Any] = {}
+    worst = 0.0
+    for group, fields in RECONCILE.items():
+        for sport in sorted(set(aff.values())):
+            zero = dict.fromkeys(fields, 0)
+            official: dict[tuple[int, int], dict[str, int]] = {}
+            totals = dict(zero)
+            for s in client.stat_splits(group, sport, season):
+                row = parse(group, s)
+                if row and aff.get(row["team_id"]) == sport:
+                    cell = official.setdefault((row["player_id"], row["team_id"]), dict(zero))
+                    for f in fields:
+                        cell[f] += row[f]
+                        totals[f] += row[f]
+            ours: dict[tuple[int, int], dict[str, int]] = {}
+            for pid, team, *vals in conn.execute(
+                f"SELECT player_id, team_id, {', '.join(f'coalesce(sum({f}), 0)' for f in fields)} "
+                f"FROM {_newest(TABLE[group], season)} WHERE sport_id = ? GROUP BY 1, 2",
+                [sport],
+            ).fetchall():
+                ours[(pid, team)] = dict(zip(fields, vals, strict=True))
+            disputed = sorted(
+                {p for p, t in official.keys() | ours.keys()
+                 if official.get((p, t), zero) != ours.get((p, t), zero)}
+            )  # fmt: skip
+            off_by_game = dict(zero)
+            for pid in disputed:
+                log = dict(zero)
+                for s in client.milb_game_log(pid, group, sport, season):
+                    row = parse(group, {**s, "player": {"id": pid}})
+                    if row and aff.get(row["team_id"]) == sport:
+                        for f in fields:
+                            log[f] += row[f]
+                for f in fields:
+                    mine = sum(v[f] for (p, _), v in ours.items() if p == pid)
+                    off_by_game[f] += abs(mine - log[f])
+            gap = {f: off_by_game[f] / max(totals[f], 1) for f in fields}
+            worst = max(worst, *gap.values())
+            out[f"{group}/{sport}"] = {"players_compared": len(disputed), "unmatched": off_by_game,
+                                       "worst_gap": round(max(gap.values()), 6)}  # fmt: skip
+    return {"sports": out, "worst_gap": round(worst, 6), "ok": worst <= TOLERANCE}
+
+
 def moves(conn: duckdb.DuckDBPyConnection, season: int) -> dict[str, Any]:
     """Team changes in the lines and the share with a transaction leg between the two teams."""
     rows = conn.execute(
@@ -305,8 +361,14 @@ def moves(conn: duckdb.DuckDBPyConnection, season: int) -> dict[str, Any]:
             for k, v in sorted(tally.items())}  # fmt: skip
 
 
-def check(conn: duckdb.DuckDBPyConnection, client: MilbClient, season: int) -> dict[str, Any]:
-    """Coverage, reconciliation, outs and membership gates, plus the moves report."""
+def check(
+    conn: duckdb.DuckDBPyConnection, client: MilbClient, season: int, gamelog: bool = False
+) -> dict[str, Any]:
+    """Coverage, reconciliation, outs and membership gates, plus the moves report.
+
+    With ``gamelog``, a season whose totals fail the official split is judged again against
+    each disputed player's game log, and passes when those agree.
+    """
     failed = conn.execute(
         "SELECT count(*) FROM milb_loads WHERE season = ? AND status = 'failed'", [season]
     ).fetchone()
@@ -332,6 +394,8 @@ def check(conn: duckdb.DuckDBPyConnection, client: MilbClient, season: int) -> d
     }
     foreign = sorted(t for t in teams if t not in aff)
     rec = reconcile(conn, client, season) if aff else {"ok": False, "sports": {}}
+    log = gamelog_reconcile(conn, client, season) if gamelog and aff and not rec["ok"] else None
+    reconciled = rec["ok"] or bool(log and log["ok"])
     return {
         "season": season,
         "failed_fetches": failed[0] if failed else 0,
@@ -339,13 +403,15 @@ def check(conn: duckdb.DuckDBPyConnection, client: MilbClient, season: int) -> d
         "outs_mismatches": bad_outs,
         "teams_not_affiliated": foreign,
         "reconcile": rec,
+        "gamelog": log,
+        "validated_by": "season totals" if rec["ok"] else "game logs" if reconciled else None,
         "moves": moves(conn, season),
         "fail": bool(
             (failed and failed[0])
             or missing_days
             or bad_outs
             or foreign
-            or not rec["ok"]
+            or not reconciled
             or not aff
         ),
     }

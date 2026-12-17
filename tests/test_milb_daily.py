@@ -31,6 +31,7 @@ class Fake:
         self.season = season or {}
         self.fail = fail
         self.clubs = CLUBS if clubs is None else clubs
+        self.logs: dict[int, list[dict[str, Any]]] = {}
 
     def milb_clubs(self, season: int) -> list[dict[str, Any]]:
         return self.clubs
@@ -41,6 +42,9 @@ class Fake:
         if start:
             return self.days.get((group, start), [])
         return self.season.get(group, [])
+
+    def milb_game_log(self, player_id, group, sport_id, season):
+        return self.logs.get(player_id, [])
 
 
 @pytest.fixture
@@ -117,6 +121,18 @@ def test_reconcile_passes_and_names_a_gap(db):
     bad = md.check(db, f, 2026)
     assert bad["reconcile"]["sports"]["hitting/11"]["worst_gap"] == pytest.approx(0.9)
     assert bad["fail"] is True
+
+
+def test_game_log_clears_a_traded_player_the_season_split_misattributes(db):
+    f = Fake(days={("hitting", DAY): [hit(1, 100)], ("pitching", DAY): []})
+    md.load_range(db, DAY, DAY, f, now=NOW, today=date(2026, 6, 2))
+    f.season = {"hitting": [hit(1, 100, plateAppearances=40)], "pitching": []}
+    f.logs = {1: [{"team": {"id": 100}, "stat": hit(1, 100)["stat"]}]}
+    assert md.check(db, f, 2026)["fail"] is True
+    out = md.check(db, f, 2026, gamelog=True)
+    assert out["validated_by"] == "game logs" and out["fail"] is False
+    f.logs = {1: [{"team": {"id": 100}, "stat": hit(1, 100, plateAppearances=44)["stat"]}]}
+    assert md.check(db, f, 2026, gamelog=True)["fail"] is True
 
 
 def test_moves_match_transactions(db):

@@ -1020,6 +1020,16 @@ class MlbStatsClient:
             raise MlbApiError(f"PAGING: got {len(out)} of {total} splits")
         return out
 
+    def milb_game_log(
+        self, player_id: int, group: str, sport_id: int, season: int
+    ) -> list[dict[str, Any]]:
+        """One player's regular-season game-log splits at one level, attributed by game."""
+        data = self._get(
+            f"people/{player_id}/stats", stats="gameLog", group=group, season=season,
+            sportId=sport_id, gameType="R",
+        )  # fmt: skip
+        return (data.get("stats") or [{}])[0].get("splits", [])
+
     def org_affiliates(self, parent_id: int, season: int) -> list[dict[str, Any]]:
         """Return a club's minor-league affiliate teams (AAA→Rookie).
 
