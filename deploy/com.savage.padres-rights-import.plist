@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>Label</key><string>com.savage.padres-rights-import</string>
+  <key>WorkingDirectory</key><string>__HOME__/Projects/padres-analytics</string>
+  <key>ProgramArguments</key><array>
+    <string>__HOME__/.local/bin/uv</string><string>run</string><string>--frozen</string>
+    <string>pad</string><string>lab</string><string>import-trade-lab</string>
+    <string>--db</string><string>__HOME__/Projects/savage-trade-evaluator/data/duckdb/trades.db</string>
+  </array>
+  <!-- Sundays 14:00 local, clear of the 13:00 backup and the 16:00 and 16:20 jobs. Opens the Trade Lab file read-only; unchanged rows add nothing. -->
+  <key>StartCalendarInterval</key>
+  <dict><key>Weekday</key><integer>0</integer><key>Hour</key><integer>14</integer><key>Minute</key><integer>0</integer></dict>
+  <key>StandardOutPath</key><string>__HOME__/Projects/padres-analytics/data/rights-import.log</string>
+  <key>StandardErrorPath</key><string>__HOME__/Projects/padres-analytics/data/rights-import.log</string>
+</dict></plist>

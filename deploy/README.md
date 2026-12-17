@@ -10,6 +10,7 @@ Nothing here is installed or loaded by the repo. These are the files and the ste
 | `com.savage.padres-lab-backup.plist` | Runs `pad lab backup-run` at 13:00 local: back up, rehearse the restore, store the result, keep the newest seven. Install it by hand as shown under Install. |
 | `com.savage.padres-lab-backup-pull.plist` | Laptop side. Runs `pull-backup.sh` at 13:30 local: copies the newest backup down, restores the copy into a scratch database, keeps the newest seven. |
 | `pull-backup.sh` | Laptop side. The copy and its restore check. Retries rsync three times, 60 seconds apart, and shows a macOS notification on any failure. |
+| `com.savage.padres-rights-import.plist` | Runs `pad lab import-trade-lab` Sundays at 14:00 against the Trade Lab checkout beside this one. Rows already stored add nothing; a missing or locked Trade Lab file exits 2 into `data/rights-import.log`. |
 | `run-job.sh` | Starts the job through the API, waits for it, and exits non-zero on failure. |
 | `studio-tunnel.sh` | Laptop side. Forwards the Studio port over SSH. |
 | `pull-snapshot.sh` | Laptop side. Copies the database down for development. |
@@ -46,6 +47,8 @@ The lab backup is installed the same way, with its own label:
 sed "s|__HOME__|$HOME|g" deploy/com.savage.padres-lab-backup.plist > ~/Library/LaunchAgents/com.savage.padres-lab-backup.plist
 launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.savage.padres-lab-backup.plist
 ```
+
+The weekly rights import installs the same way with the label `com.savage.padres-rights-import`; check first that the Trade Lab file in the plist exists on the machine.
 
 It writes to `~/lab-backups` and `data/lab-backup.log`. `pad lab ops` lists `backup_missing` or `backup_stale` when no restore rehearsal has passed in 48 hours.
 
