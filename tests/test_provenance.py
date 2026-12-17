@@ -10,6 +10,7 @@ import pytest
 
 from padres_analytics.ingest import league_transactions as lt
 from padres_analytics.ingest import roster_snapshots as rs
+from padres_analytics.ingest import runs
 from padres_analytics.ingest.mlb_api import MlbApiError
 from padres_analytics.ingest.runs import known_run, record_run, report
 from padres_analytics.storage.schemas import SCHEMA_VERSION, initialize
@@ -163,3 +164,34 @@ def test_cli_provenance_exit_codes(tmp_path, monkeypatch):
         run["checks"] = {"c": {"ok": False, "detail": ""}}
     conn.close()
     assert CliRunner().invoke(app, ["lab", "provenance"]).exit_code == 1
+
+
+def test_coverage_is_derived_only_for_a_season_closed_before_the_run(tmp_path: Path) -> None:
+    conn = duckdb.connect(str(tmp_path / "b.db"))
+    initialize(conn)
+    for day in ("2025-03-18", "2025-11-01", "2026-03-25", "2026-11-01"):
+        conn.execute(
+            "INSERT INTO game_schedule (game_pk, season, game_date, game_type, ingested_at) "
+            "VALUES (?, ?, ?, 'R', ?)",
+            [int(day.replace("-", "")), int(day[:4]), day, day],
+        )
+    for run_id, source, started, rows in [
+        ("closed", "feed/2025/660001", "2026-07-01", 5),
+        ("midseason", "feed/2026/660001", "2026-07-01", 5),
+        ("empty", "feed/2025/660002", "2026-07-01", 0),
+        ("no-season", "feed/135", "2026-07-01", 5),
+    ]:
+        conn.execute(
+            "INSERT INTO ingest_runs (run_id, source, started_at, complete, rows_written) "
+            "VALUES (?, ?, ?, TRUE, ?)",
+            [run_id, source, started, rows],
+        )
+    dry = runs.backfill_coverage(conn)
+    assert (dry["derived"], dry["unrecorded"]) == (1, 3)
+    assert conn.execute("SELECT count(coverage_through) FROM ingest_runs").fetchone() == (0,)
+    runs.backfill_coverage(conn, apply=True)
+    got = conn.execute(
+        "SELECT run_id, CAST(coverage_through AS VARCHAR), source_version FROM ingest_runs "
+        "WHERE coverage_through IS NOT NULL"
+    ).fetchall()
+    assert got == [("closed", "2025-11-01", runs.DERIVED)]

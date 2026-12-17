@@ -148,6 +148,62 @@ def known_run(
     return dict(zip([d[0] for d in cur.description], row, strict=True))
 
 
+DERIVED = "derived: season closed before the run"
+_SEASON = re.compile(r"/((?:19|20)\d\d)(?=/|$)")
+
+
+def backfill_coverage(conn: duckdb.DuckDBPyConnection, apply: bool = False) -> dict[str, object]:
+    """Record coverage for old runs where it follows from the run itself.
+
+    A run that names a season, wrote rows and started after that season's last scheduled game
+    covered the whole season as published. It gets the schedule's first and last dates and a
+    ``source_version`` saying the value was derived. Every other run stays unrecorded: a run
+    made during a season cannot be dated from what was kept.
+
+    Args:
+        conn: Padres database connection; writable when ``apply`` is true.
+        apply: Write the values. Otherwise only count.
+
+    Returns:
+        Runs derived and left unrecorded, by feed.
+    """
+    spans = {
+        s: (first, last)
+        for s, first, last in conn.execute(
+            "SELECT season, min(game_date), max(game_date) FROM game_schedule GROUP BY season"
+        ).fetchall()
+    }
+    rows = conn.execute(
+        "SELECT run_id, source, CAST(started_at AS DATE), coalesce(rows_written, 0) "
+        "FROM ingest_runs WHERE complete AND coverage_through IS NULL AND checks_json IS NULL"
+    ).fetchall()
+    derived: dict[str, int] = {}
+    left: dict[str, int] = {}
+    updates = []
+    for run_id, source, started, written in rows:
+        feed = re.sub(r"/\d+(?=/|$)", "/*", source)
+        match = _SEASON.search(source)
+        span = spans.get(int(match[1])) if match else None
+        if span and written > 0 and started > span[1]:
+            derived[feed] = derived.get(feed, 0) + 1
+            updates.append([span[0], span[1], DERIVED, run_id])
+        else:
+            left[feed] = left.get(feed, 0) + 1
+    if apply and updates:
+        conn.executemany(
+            "UPDATE ingest_runs SET coverage_start = ?, coverage_through = ?, "
+            "source_version = coalesce(source_version, ?) WHERE run_id = ?",
+            updates,
+        )
+    return {
+        "applied": apply,
+        "derived": sum(derived.values()),
+        "unrecorded": sum(left.values()),
+        "derived_by_feed": dict(sorted(derived.items())),
+        "unrecorded_by_feed": dict(sorted(left.items())),
+    }
+
+
 def _by_feed(sources: list[dict[str, object]]) -> list[dict[str, object]]:
     """Collapse unrecorded per-player and per-season sources into one line per feed.
 

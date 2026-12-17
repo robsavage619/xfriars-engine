@@ -3485,6 +3485,18 @@ def lab_rights_holder(
     typer.echo(json.dumps(out, sort_keys=True, indent=2, default=str))
 
 
+@lab_app.command("provenance-backfill")
+def lab_provenance_backfill(
+    apply: bool = typer.Option(False, "--apply", help="Write the values; default only counts."),
+) -> None:
+    """Record coverage for old runs of seasons that had closed before the run."""
+    from padres_analytics.ingest.runs import backfill_coverage
+    from padres_analytics.storage.db import connect
+
+    with connect(read_only=not apply) as conn:
+        typer.echo(json.dumps(backfill_coverage(conn, apply), sort_keys=True, indent=2))
+
+
 @lab_app.command("pa-check")
 def lab_pa_check(
     season: int = typer.Option(..., "--season"),
