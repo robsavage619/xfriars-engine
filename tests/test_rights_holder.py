@@ -80,3 +80,14 @@ def test_a_newer_40_man_confirms_or_disputes(db, monkeypatch):
     assert state(db, "2026-06-02", pid=10) == ("disputed", None)  # two clubs list him
     put(db, 2, "2026-06-01", "TR", SD, LAD)
     assert state(db, "2026-06-02") == ("held", LAD)  # a same-day move beats the listing
+
+
+def test_rule_5_purchases_count_retirement_is_unknown_and_loans_are_ignored(db):
+    put(db, 1, "2026-01-10", "SFA", None, SD)
+    put(db, 2, "2026-02-01", "R5", SD, LAD)
+    put(db, 3, "2026-03-01", "LON", LAD, 9999)  # a loan moves no rights
+    assert state(db, "2026-03-02") == ("held", LAD)
+    put(db, 4, "2026-04-01", "RET", None, LAD)  # a club may keep a retired player's rights
+    assert state(db, "2026-04-02") == ("unknown", None)
+    put(db, 5, "2026-05-01", "SFA", None, SD, pid=0)  # the feed's placeholder id
+    assert 0 not in rh.resolve(db, date(2026, 5, 2), "dated")

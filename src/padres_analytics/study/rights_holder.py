@@ -12,10 +12,14 @@ if TYPE_CHECKING:
 
 Basis = Literal["dated", "known"]
 
-# Transaction types that say who holds the player. Options, assignments, outrights and
-# designations move a player inside one organization, so they never name a second holder.
-HELD = frozenset({"TR", "CLW", "SFA", "SGN", "SE", "CU"})
-RELEASED = frozenset({"REL", "DFA"})  # DFA is "declared free agency", not designation
+# Transaction types that say who holds the player: trades, claims, signings, selections,
+# purchases, the draft and Rule 5. Options, assignments, outrights, designations and loans
+# move no rights, so they never name a second holder.
+HELD = frozenset(
+    ["TR", "CLW", "SFA", "SGN", "SE", "CU", "R5", "R5M", "PUR", "CP", "ACQ", "OBT", "RTN", "DR"]
+)
+RELEASED = frozenset({"REL", "DFA", "DEC"})  # DFA is "declared free agency", not designation
+RETIRED = "RET"  # a club may keep a retired player's rights; the feed does not say
 
 
 def _organizations(conn: duckdb.DuckDBPyConnection) -> dict[tuple[int, int], int]:
@@ -45,7 +49,9 @@ def _from_legs(legs: list[dict[str, Any]], orgs: dict[tuple[int, int], int]) -> 
     today = [x for x in legs if _day(x) == last]
     ends = []
     for x in today:
-        if x["type_code"] in RELEASED:
+        if x["type_code"] == RETIRED:
+            ends.append(("unknown", None))
+        elif x["type_code"] in RELEASED:
             ends.append(("unsigned", None))
         else:
             holder = org(x["to_team_id"], last.year)
@@ -109,7 +115,7 @@ def resolve(
     legs = dated_by(conn, as_of) if basis == "dated" else known_by(conn, as_of)
     moves: dict[int, list[dict[str, Any]]] = {}
     for leg in legs:
-        if leg["player_id"] is not None and leg["type_code"] in HELD | RELEASED:
+        if leg["player_id"] and leg["type_code"] in HELD | RELEASED | {RETIRED}:
             moves.setdefault(leg["player_id"], []).append(leg)
     orgs = _organizations(conn)
     out = {pid: _from_legs(x, orgs) for pid, x in moves.items()}
