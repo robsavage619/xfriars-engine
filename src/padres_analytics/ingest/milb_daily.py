@@ -271,6 +271,94 @@ def reconcile(conn: duckdb.DuckDBPyConnection, client: MilbClient, season: int) 
     return {"sports": out, "worst_gap": round(worst, 6), "ok": worst <= TOLERANCE}
 
 
+def _disputed(
+    conn: duckdb.DuckDBPyConnection,
+    client: MilbClient,
+    aff: dict[int, int],
+    season: int,
+    group: str,
+    sport: int,
+) -> tuple[list[int], dict[tuple[int, int], dict[str, int]], dict[tuple[int, int], dict[str, int]]]:
+    """Players whose official season line differs from ours, with both sides per club."""
+    fields = RECONCILE[group]
+    zero = dict.fromkeys(fields, 0)
+    official: dict[tuple[int, int], dict[str, int]] = {}
+    for s in client.stat_splits(group, sport, season):
+        row = parse(group, s)
+        if row and aff.get(row["team_id"]) == sport:
+            cell = official.setdefault((row["player_id"], row["team_id"]), dict(zero))
+            for f in fields:
+                cell[f] += row[f]
+    ours: dict[tuple[int, int], dict[str, int]] = {}
+    for pid, team, *vals in conn.execute(
+        f"SELECT player_id, team_id, {', '.join(f'coalesce(sum({f}), 0)' for f in fields)} "
+        f"FROM {_newest(TABLE[group], season)} WHERE sport_id = ? GROUP BY 1, 2",
+        [sport],
+    ).fetchall():
+        ours[(pid, team)] = dict(zip(fields, vals, strict=True))
+    disputed = sorted(
+        {p for p, t in official.keys() | ours.keys()
+         if official.get((p, t), zero) != ours.get((p, t), zero)}
+    )  # fmt: skip
+    return disputed, official, ours
+
+
+def fill_from_game_logs(
+    conn: duckdb.DuckDBPyConnection,
+    client: MilbClient,
+    season: int,
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    """Store game-log lines for (day, player, club) cells the daily feed never returned.
+
+    Only absent cells are written; a day the feed returned differently is left for review.
+    """
+    aff = affiliated(conn, season)
+    at = now or _now()
+    added: dict[str, int] = {}
+    with record_run(conn, "lab/milb-fill", note=f"season {season}") as run:
+        for group in FIELDS:
+            for sport in sorted(set(aff.values())):
+                disputed = _disputed(conn, client, aff, season, group, sport)[0]
+                have = {
+                    (d, p, t)
+                    for d, p, t in conn.execute(
+                        f"SELECT game_date, player_id, team_id FROM {TABLE[group]} "
+                        "WHERE season = ? AND sport_id = ?",
+                        [season, sport],
+                    ).fetchall()
+                }
+                by_day: dict[date, dict[tuple[int, int], dict[str, Any]]] = {}
+                for pid in disputed:
+                    for s in client.milb_game_log(pid, group, sport, season):
+                        row = parse(group, {**s, "player": {"id": pid}})
+                        if not row or aff.get(row["team_id"]) != sport or "date" not in s:
+                            continue
+                        day = date.fromisoformat(s["date"])
+                        if (day, pid, row["team_id"]) in have:
+                            continue
+                        cell = by_day.setdefault(day, {}).get((pid, row["team_id"]))
+                        if cell is None:
+                            by_day[day][(pid, row["team_id"])] = row
+                        else:
+                            for k in cell.keys() - {"player_id", "team_id"}:
+                                cell[k] += row[k]
+                n = 0
+                conn.execute("BEGIN")
+                try:
+                    for day, cells in sorted(by_day.items()):
+                        n += _store_day(conn, group, day, sport, list(cells.values()), at)[0]
+                    conn.execute("COMMIT")
+                except BaseException:
+                    conn.execute("ROLLBACK")
+                    raise
+                added[f"{group}/{sport}"] = n
+        run["rows_written"] = sum(added.values())
+        run["source_version"] = "statsapi.mlb.com/api/v1/people/{id}/stats gameLog"
+        run["counts"] = dict(added)
+    return {"season": season, "added": added}
+
+
 def gamelog_reconcile(
     conn: duckdb.DuckDBPyConnection, client: MilbClient, season: int
 ) -> dict[str, Any]:
@@ -285,26 +373,8 @@ def gamelog_reconcile(
     for group, fields in RECONCILE.items():
         for sport in sorted(set(aff.values())):
             zero = dict.fromkeys(fields, 0)
-            official: dict[tuple[int, int], dict[str, int]] = {}
-            totals = dict(zero)
-            for s in client.stat_splits(group, sport, season):
-                row = parse(group, s)
-                if row and aff.get(row["team_id"]) == sport:
-                    cell = official.setdefault((row["player_id"], row["team_id"]), dict(zero))
-                    for f in fields:
-                        cell[f] += row[f]
-                        totals[f] += row[f]
-            ours: dict[tuple[int, int], dict[str, int]] = {}
-            for pid, team, *vals in conn.execute(
-                f"SELECT player_id, team_id, {', '.join(f'coalesce(sum({f}), 0)' for f in fields)} "
-                f"FROM {_newest(TABLE[group], season)} WHERE sport_id = ? GROUP BY 1, 2",
-                [sport],
-            ).fetchall():
-                ours[(pid, team)] = dict(zip(fields, vals, strict=True))
-            disputed = sorted(
-                {p for p, t in official.keys() | ours.keys()
-                 if official.get((p, t), zero) != ours.get((p, t), zero)}
-            )  # fmt: skip
+            disputed, official, ours = _disputed(conn, client, aff, season, group, sport)
+            totals = {f: sum(v[f] for v in official.values()) for f in fields}
             off_by_game = dict(zero)
             for pid in disputed:
                 log = dict(zero)

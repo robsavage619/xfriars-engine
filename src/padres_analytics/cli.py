@@ -3638,6 +3638,19 @@ def lab_milb_check(
         raise typer.Exit(1)
 
 
+@lab_app.command("milb-fill")
+def lab_milb_fill(season: int = typer.Option(..., "--season")) -> None:
+    """Store game-log lines for player days the daily feed never returned."""
+    from padres_analytics.ingest import milb_daily
+    from padres_analytics.ingest.mlb_api import MlbStatsClient
+    from padres_analytics.storage.db import connect
+
+    configure_logging()
+    with connect() as conn, MlbStatsClient(politeness_delay=0.5) as client:
+        out = milb_daily.fill_from_game_logs(conn, client, season)
+    typer.echo(json.dumps(out, sort_keys=True, indent=2))
+
+
 @lab_app.command("memo-new")
 def lab_memo_new(path: Path = typer.Argument(...)) -> None:
     """Write a blank editor memo. Refuses to overwrite a file."""

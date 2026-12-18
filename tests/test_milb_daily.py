@@ -135,6 +135,21 @@ def test_game_log_clears_a_traded_player_the_season_split_misattributes(db):
     assert md.check(db, f, 2026, gamelog=True)["fail"] is True
 
 
+def test_fill_writes_only_the_day_the_feed_dropped_and_sums_a_doubleheader(db):
+    f = Fake(days={("hitting", DAY): [hit(1, 100)], ("pitching", DAY): []})
+    md.load_range(db, DAY, DAY, f, now=NOW, today=date(2026, 6, 2))
+    game = {"date": DAY.isoformat(), "team": {"id": 100}, "stat": hit(2, 100)["stat"]}
+    f.season = {
+        "hitting": [hit(1, 100), hit(2, 100, plateAppearances=8, atBats=8, hits=4, homeRuns=2)],
+        "pitching": [],
+    }
+    f.logs = {2: [game, game], 1: [{**game, "stat": hit(1, 100)["stat"]}]}
+    assert md.check(db, f, 2026)["fail"] is True
+    assert md.fill_from_game_logs(db, f, 2026, NOW)["added"] == {"hitting/11": 1, "pitching/11": 0}
+    assert md.fill_from_game_logs(db, f, 2026, NOW)["added"] == {"hitting/11": 0, "pitching/11": 0}
+    assert md.check(db, f, 2026)["fail"] is False
+
+
 def test_moves_match_transactions(db):
     a, b = date(2026, 6, 1), date(2026, 6, 8)
     aa = {**CLUBS[0], "team_id": 101, "sport_id": 12}
