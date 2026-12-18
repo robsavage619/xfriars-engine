@@ -303,56 +303,83 @@ def _disputed(
     return disputed, official, ours
 
 
+Plan = dict[tuple[str, int], dict[date, dict[tuple[int, int], dict[str, Any]]]]
+
+
+def plan_fill(conn: duckdb.DuckDBPyConnection, client: MilbClient, season: int) -> Plan:
+    """Game-log lines for (day, player, club) cells the daily feed never returned. Reads only."""
+    aff = affiliated(conn, season)
+    plan: Plan = {}
+    for group in FIELDS:
+        for sport in sorted(set(aff.values())):
+            disputed = _disputed(conn, client, aff, season, group, sport)[0]
+            have = {
+                (d, p, t)
+                for d, p, t in conn.execute(
+                    f"SELECT game_date, player_id, team_id FROM {TABLE[group]} "
+                    "WHERE season = ? AND sport_id = ?",
+                    [season, sport],
+                ).fetchall()
+            }
+            by_day: dict[date, dict[tuple[int, int], dict[str, Any]]] = {}
+            for pid in disputed:
+                for s in client.milb_game_log(pid, group, sport, season):
+                    row = parse(group, {**s, "player": {"id": pid}})
+                    if not row or aff.get(row["team_id"]) != sport or "date" not in s:
+                        continue
+                    day = date.fromisoformat(s["date"])
+                    if (day, pid, row["team_id"]) in have:
+                        continue
+                    cell = by_day.setdefault(day, {}).get((pid, row["team_id"]))
+                    if cell is None:
+                        by_day[day][(pid, row["team_id"])] = row
+                    else:
+                        for k in cell.keys() - {"player_id", "team_id"}:
+                            cell[k] += row[k]
+            plan[(group, sport)] = by_day
+    return plan
+
+
+def summarize_plan(plan: Plan) -> dict[str, dict[str, int]]:
+    """Cells and the plate appearances (hitting) or outs (pitching) each combination would add."""
+    out: dict[str, dict[str, int]] = {}
+    for (group, sport), by_day in plan.items():
+        cells = [r for cells in by_day.values() for r in cells.values()]
+        unit = "pa" if group == "hitting" else "outs"
+        out[f"{group}/{sport}"] = {"cells": len(cells), unit: sum(r[unit] for r in cells)}
+    return out
+
+
 def fill_from_game_logs(
     conn: duckdb.DuckDBPyConnection,
-    client: MilbClient,
+    client: MilbClient | None,
     season: int,
     now: datetime | None = None,
+    plan: Plan | None = None,
 ) -> dict[str, Any]:
-    """Store game-log lines for (day, player, club) cells the daily feed never returned.
+    """Store a fill plan (made here when not given); only absent cells are ever written.
 
-    Only absent cells are written; a day the feed returned differently is left for review.
+    A day the feed returned differently is left for review. Pass a plan made on a read-only
+    connection so the write lock is held for the inserts alone.
     """
-    aff = affiliated(conn, season)
+    if plan is None:
+        if client is None:
+            raise MilbError("a client or a plan is required")
+        plan = plan_fill(conn, client, season)
     at = now or _now()
     added: dict[str, int] = {}
     with record_run(conn, "lab/milb-fill", note=f"season {season}") as run:
-        for group in FIELDS:
-            for sport in sorted(set(aff.values())):
-                disputed = _disputed(conn, client, aff, season, group, sport)[0]
-                have = {
-                    (d, p, t)
-                    for d, p, t in conn.execute(
-                        f"SELECT game_date, player_id, team_id FROM {TABLE[group]} "
-                        "WHERE season = ? AND sport_id = ?",
-                        [season, sport],
-                    ).fetchall()
-                }
-                by_day: dict[date, dict[tuple[int, int], dict[str, Any]]] = {}
-                for pid in disputed:
-                    for s in client.milb_game_log(pid, group, sport, season):
-                        row = parse(group, {**s, "player": {"id": pid}})
-                        if not row or aff.get(row["team_id"]) != sport or "date" not in s:
-                            continue
-                        day = date.fromisoformat(s["date"])
-                        if (day, pid, row["team_id"]) in have:
-                            continue
-                        cell = by_day.setdefault(day, {}).get((pid, row["team_id"]))
-                        if cell is None:
-                            by_day[day][(pid, row["team_id"])] = row
-                        else:
-                            for k in cell.keys() - {"player_id", "team_id"}:
-                                cell[k] += row[k]
-                n = 0
-                conn.execute("BEGIN")
-                try:
-                    for day, cells in sorted(by_day.items()):
-                        n += _store_day(conn, group, day, sport, list(cells.values()), at)[0]
-                    conn.execute("COMMIT")
-                except BaseException:
-                    conn.execute("ROLLBACK")
-                    raise
-                added[f"{group}/{sport}"] = n
+        for (group, sport), by_day in plan.items():
+            n = 0
+            conn.execute("BEGIN")
+            try:
+                for day, cells in sorted(by_day.items()):
+                    n += _store_day(conn, group, day, sport, list(cells.values()), at)[0]
+                conn.execute("COMMIT")
+            except BaseException:
+                conn.execute("ROLLBACK")
+                raise
+            added[f"{group}/{sport}"] = n
         run["rows_written"] = sum(added.values())
         run["source_version"] = "statsapi.mlb.com/api/v1/people/{id}/stats gameLog"
         run["counts"] = dict(added)

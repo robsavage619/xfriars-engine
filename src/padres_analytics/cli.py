@@ -3639,15 +3639,22 @@ def lab_milb_check(
 
 
 @lab_app.command("milb-fill")
-def lab_milb_fill(season: int = typer.Option(..., "--season")) -> None:
-    """Store game-log lines for player days the daily feed never returned."""
+def lab_milb_fill(
+    season: int = typer.Option(..., "--season"),
+    write: bool = typer.Option(False, "--write", help="Store the lines; default is a dry run."),
+) -> None:
+    """Find, and with --write store, game-log lines for player days the daily feed dropped."""
     from padres_analytics.ingest import milb_daily
     from padres_analytics.ingest.mlb_api import MlbStatsClient
     from padres_analytics.storage.db import connect
 
     configure_logging()
-    with connect() as conn, MlbStatsClient(politeness_delay=0.5) as client:
-        out = milb_daily.fill_from_game_logs(conn, client, season)
+    with connect(read_only=True) as conn, MlbStatsClient(politeness_delay=0.5) as client:
+        plan = milb_daily.plan_fill(conn, client, season)
+    out: dict[str, object] = {"season": season, "would_add": milb_daily.summarize_plan(plan)}
+    if write:
+        with connect() as conn:
+            out["written"] = milb_daily.fill_from_game_logs(conn, None, season, plan=plan)["added"]
     typer.echo(json.dumps(out, sort_keys=True, indent=2))
 
 

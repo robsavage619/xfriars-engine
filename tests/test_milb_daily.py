@@ -145,7 +145,13 @@ def test_fill_writes_only_the_day_the_feed_dropped_and_sums_a_doubleheader(db):
     }
     f.logs = {2: [game, game], 1: [{**game, "stat": hit(1, 100)["stat"]}]}
     assert md.check(db, f, 2026)["fail"] is True
-    assert md.fill_from_game_logs(db, f, 2026, NOW)["added"] == {"hitting/11": 1, "pitching/11": 0}
+    plan = md.plan_fill(db, f, 2026)
+    assert md.summarize_plan(plan)["hitting/11"] == {"cells": 1, "pa": 8}
+    assert db.execute("SELECT count(*) FROM milb_hitting_days").fetchone() == (1,)
+    assert md.fill_from_game_logs(db, None, 2026, NOW, plan)["added"] == {
+        "hitting/11": 1,
+        "pitching/11": 0,
+    }
     assert md.fill_from_game_logs(db, f, 2026, NOW)["added"] == {"hitting/11": 0, "pitching/11": 0}
     assert md.check(db, f, 2026)["fail"] is False
 
