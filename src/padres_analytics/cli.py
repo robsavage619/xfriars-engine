@@ -4116,7 +4116,7 @@ def lab_release_show(study_id: str = typer.Argument(...)) -> None:
 
 @lab_app.command("ops")
 def lab_ops() -> None:
-    """Snapshot freshness, failed runs, research status, oldest decision, drift, halt reasons."""
+    """Snapshot and feed freshness, failed runs, research, oldest decision, drift, halt reasons."""
     from padres_analytics.storage.db import connect
     from padres_analytics.study import ops
 

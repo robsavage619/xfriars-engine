@@ -23,6 +23,11 @@ logger = logging.getLogger(__name__)
 
 SNAPSHOT_STALE = timedelta(hours=36)
 BACKUP_STALE = timedelta(hours=48)
+FEED_STALE = timedelta(hours=48)
+FEEDS = {
+    "milb_daily": "SELECT max(fetched_at) FROM milb_loads WHERE status = 'ok'",
+    "league_transactions": "SELECT max(fetched_at) FROM transaction_loads WHERE status = 'ok'",
+}
 RUN_NAME = re.compile(r"^\d{8}-\d{6}$")
 DRIFT_WINDOW = 30
 DRIFT_MIN_ROWS = 30
@@ -96,7 +101,7 @@ def _drift(conn: duckdb.DuckDBPyConnection) -> list[dict[str, Any]]:
 
 
 def metrics(conn: duckdb.DuckDBPyConnection, now: datetime | None = None) -> dict[str, Any]:
-    """Snapshot freshness, failed runs, research status, oldest decision, drift and halt reasons."""
+    """Snapshot and feed freshness, failed runs, research, oldest decision, drift, halt reasons."""
     from padres_analytics.research import ledger
 
     now = now or datetime.now(UTC).replace(tzinfo=None)
@@ -127,6 +132,13 @@ def metrics(conn: duckdb.DuckDBPyConnection, now: datetime | None = None) -> dic
     ).fetchone()
     research = ledger.status(conn)
     halt = []
+    feeds: dict[str, Any] = {}
+    for name, sql in FEEDS.items():
+        row = conn.execute(sql).fetchone()
+        last = row[0] if row else None
+        feeds[name] = {"last_ok_load": last, "age_hours": _age_hours(last, now) if last else None}
+        if last and now - last > FEED_STALE:
+            halt.append(f"feed_stale/{name}")
     if snapshot is None:
         halt.append("snapshot_missing")
     elif now - snap[1] > SNAPSHOT_STALE:  # type: ignore[index]
@@ -145,6 +157,7 @@ def metrics(conn: duckdb.DuckDBPyConnection, now: datetime | None = None) -> dic
         "as_of": now,
         "snapshot": snapshot,
         "failed_runs": failed,
+        "feeds": feeds,
         "research": research,
         "oldest_unresolved_decision": (
             {

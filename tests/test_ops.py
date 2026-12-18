@@ -69,6 +69,34 @@ def test_metrics_flags_stale_or_missing_snapshot_and_writes_nothing(db):
     assert before == (1,)
 
 
+def test_a_feed_with_no_good_load_for_two_days_halts_and_a_failed_load_does_not_count(db):
+    _rehearsal(db, 1)
+    _snapshot(db, 3)
+    assert ops.metrics(db, NOW)["halt"] == []
+
+    def load(hours_old: float, status: str) -> None:
+        at = NOW - timedelta(hours=hours_old)
+        db.execute(
+            "INSERT INTO milb_loads VALUES "
+            "(?, 2027, '2027-05-30', 11, 'hitting', ?, 1, 1, 0, 1, 0, ?)",
+            [f"m{hours_old}{status}", at, status],
+        )
+
+    load(60, "ok")
+    load(2, "failed")
+    out = ops.metrics(db, NOW)
+    assert out["halt"] == ["feed_stale/milb_daily"]
+    assert out["feeds"]["milb_daily"]["age_hours"] == 60.0
+    load(5, "ok")
+    assert ops.metrics(db, NOW)["halt"] == []
+    db.execute(
+        "INSERT INTO transaction_loads VALUES ('t', 'k', '2027-05-01', '2027-05-02', ?, 1, 1, 0, "
+        "'ok', 's')",
+        [NOW - timedelta(hours=72)],
+    )
+    assert ops.metrics(db, NOW)["halt"] == ["feed_stale/league_transactions"]
+
+
 def test_failed_lab_run_halts_but_other_sources_only_list(db):
     _snapshot(db, 1)
     _rehearsal(db, 1)
