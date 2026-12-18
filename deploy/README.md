@@ -13,6 +13,7 @@ Nothing here is installed or loaded by the repo. These are the files and the ste
 | `com.savage.padres-rights-import.plist` | Runs `pad lab import-trade-lab` Sundays at 06:00 against the Trade Lab checkout beside this one. Rows already stored add nothing; a missing or locked Trade Lab file exits 2 into `data/rights-import.log`. |
 | `com.savage.padres-league-transactions.plist` | Runs `pad lab load-transactions --days 7` at 05:30. Copy of the file installed on the machine. |
 | `com.savage.padres-milb-daily.plist` | Runs `pad lab load-milb --days 3` at 06:30 into `data/milb-daily.log`. Copy of the installed file. |
+| `com.savage.padres-lab-ops.plist` | Runs `deploy/lab-ops-alert.sh` at 08:00: `pad lab ops`, then a macOS notification and a non-zero exit when any feed, snapshot or backup is stale. Log in `data/lab-ops.log`. |
 | `com.savage.padres-roster-snapshot.plist`, `com.savage.padres-roster-snapshot-all.plist` | Run `pad roster snapshot` and `pad roster snapshot-all` twice a day (10:00 and 16:00; 10:20 and 16:20). Copies of the installed files. |
 | `com.savage.padres-availability-freeze.plist` | Runs `pad lab freeze-availability` at 11:00. Copy of the installed file. |
 | `run-job.sh` | Starts the job through the API, waits for it, and exits non-zero on failure. |

@@ -4886,6 +4886,32 @@ def ingest_league_events_cmd(
             )
 
 
+@ingest_app.command("league-pitcher-seasons")
+def ingest_league_pitcher_seasons_cmd(
+    start: int = typer.Option(2015, "--start", help="First season."),
+    end: int = typer.Option(0, "--end", help="Last season. Defaults to current."),
+    delay: float = typer.Option(1.0, "--delay", help="Seconds between teams."),
+) -> None:
+    """Ingest player-season pitching for all 30 teams, the pitching twin of league-seasons."""
+    configure_logging()
+    from padres_analytics.ingest.mlb_api import ingest_league_pitcher_seasons
+    from padres_analytics.storage.db import connect
+    from padres_analytics.storage.schemas import initialize
+
+    ref_end = end or _default_season()
+    rows = failed = 0
+    with connect() as conn:
+        initialize(conn)
+        for season in range(start, ref_end + 1):
+            tally = ingest_league_pitcher_seasons(conn, season, delay_seconds=delay)
+            rows += tally["rows"]
+            failed += tally["failed"]
+            typer.echo(f"{season}: {tally['teams']} team(s), {tally['rows']:,} rows")
+    typer.echo(f"Done. {rows:,} rows written, {failed} team failure(s).")
+    if failed:
+        raise typer.Exit(1)
+
+
 @ingest_app.command("league-seasons")
 def ingest_league_seasons_cmd(
     start: int = typer.Option(2015, "--start", help="First season."),
