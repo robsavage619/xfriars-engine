@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import logging
 import os
+import sys
+import time
 from contextlib import contextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -16,6 +18,17 @@ if TYPE_CHECKING:
     from collections.abc import Iterator
 
 logger = logging.getLogger(__name__)
+
+
+LOCK_RETRY_SECONDS = 15
+
+
+def _lock_wait() -> float:
+    """Seconds to wait for another process to release the file: none at a terminal."""
+    env = os.environ.get("PADRES_DB_LOCK_WAIT")
+    if env is not None:
+        return float(env)
+    return 0.0 if sys.stdin.isatty() else 900.0
 
 
 class TradesDbNotFoundError(FileNotFoundError):
@@ -33,13 +46,25 @@ def connect(
         path: Database path. Defaults to config.DUCKDB_PATH.
         read_only: Open in read-only mode.
 
+    Without a terminal (a scheduled job) a lock held by another process is retried for up to
+    ``PADRES_DB_LOCK_WAIT`` seconds (default 900) instead of failing at once.
+
     Yields:
         An open DuckDB connection, closed on context exit.
     """
     target = path or DUCKDB_PATH
     if not read_only:
         target.parent.mkdir(parents=True, exist_ok=True)
-    conn = duckdb.connect(str(target), read_only=read_only)
+    deadline = time.monotonic() + _lock_wait()
+    while True:
+        try:
+            conn = duckdb.connect(str(target), read_only=read_only)
+            break
+        except duckdb.IOException as exc:
+            if "lock" not in str(exc).lower() or time.monotonic() >= deadline:
+                raise
+            logger.warning("database locked, retrying in %ds: %s", LOCK_RETRY_SECONDS, exc)
+            time.sleep(LOCK_RETRY_SECONDS)
     try:
         yield conn
     finally:
