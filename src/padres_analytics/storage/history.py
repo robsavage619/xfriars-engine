@@ -646,9 +646,22 @@ CHECKS: tuple[Check, ...] = (
     ),
     Check(
         "C5",
-        ("xw_ambiguous",),
-        "no ID maps to two people, no person has two IDs in one source, bWAR agrees with register",
-        "SELECT * FROM xw_ambiguous ORDER BY kind, source, source_id",
+        ("xw_ambiguous", "xw_allowlist"),
+        "no ID maps to two people, no person has two IDs in one source, bWAR agrees with register,"
+        " apart from rows reviewed and allowlisted under source 'ambiguous'",
+        """
+        SELECT x.kind, x.source, x.source_id, x.detail
+        FROM xw_ambiguous x
+        LEFT JOIN xw_allowlist a ON a.source = 'ambiguous'
+             AND a.source_id = x.kind || '|' || x.source || '|' || x.source_id
+        WHERE a.source_id IS NULL
+        UNION ALL
+        SELECT 'stale allowlist entry', 'ambiguous', a.source_id, NULL
+        FROM xw_allowlist a
+        WHERE a.source = 'ambiguous' AND a.source_id NOT IN (
+            SELECT kind || '|' || source || '|' || source_id FROM xw_ambiguous)
+        ORDER BY 1, 2, 3
+        """,
     ),
     Check(
         "C6",

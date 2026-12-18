@@ -4210,6 +4210,34 @@ def lab_identity_allow(
     typer.echo(json.dumps(report, indent=2, sort_keys=True))
 
 
+@lab_app.command("identity-allow-ambiguous")
+def lab_identity_allow_ambiguous(
+    file: Path = typer.Argument(..., help="JSON list of kind, source, source_id, reason."),
+    reviewer: str = typer.Option(..., "--reviewer", help="Name recorded in every reason."),
+    write: bool = typer.Option(False, "--write", help="Store the entries; default is a dry run."),
+    expect_c5: int | None = typer.Option(
+        None, "--expect-c5", help="With --write, refuse unless C5 ends with this many rows."
+    ),
+) -> None:
+    """Allowlist reviewed C5 ambiguities so the check stops listing them."""
+    from padres_analytics.study import identity_allow
+
+    configure_logging()
+    try:
+        entries = json.loads(file.read_text())
+        with _release_connection() as conn:
+            dry = identity_allow.allow_ambiguous(conn, entries, reviewer, write=False)
+            if write and expect_c5 is not None and dry["c5_problems_after"] != expect_c5:
+                raise identity_allow.IdentityError(
+                    f"C5 would have {dry['c5_problems_after']} rows, expected {expect_c5}"
+                )
+            out = identity_allow.allow_ambiguous(conn, entries, reviewer, write=write)
+    except identity_allow.IdentityError as exc:
+        typer.echo(f"refused: {exc}", err=True)
+        raise typer.Exit(2) from exc
+    typer.echo(json.dumps(out, indent=2, sort_keys=True))
+
+
 @lab_app.command("identity-reject")
 def lab_identity_reject(
     file: Path = typer.Argument(..., help="JSON list of player_id, claim, evidence."),

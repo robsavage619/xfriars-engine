@@ -98,3 +98,27 @@ def test_load_reads_a_json_list(tmp_path: Path) -> None:
     f.write_text("{}")
     with pytest.raises(ir.RejectError):
         ir.load(f)
+
+
+def test_allowlisting_a_reviewed_ambiguity_clears_it_from_c5_and_a_stale_entry_fails(
+    db: duckdb.DuckDBPyConnection,
+) -> None:
+    from padres_analytics.study import identity_allow as ia
+
+    entry = {
+        "kind": "lahman_bbref_retro_disagree", "source": "lahman_people",
+        "source_id": "mixed01", "reason": "register error, Lahman's retro ID is right",
+    }  # fmt: skip
+    dry = ia.allow_ambiguous(db, [entry], "Rob", write=False)
+    assert dry["c5_problems_after"] == 1 and dry["written"] is False
+    assert db.execute("SELECT count(*) FROM xw_allowlist").fetchone() == (0,)
+    ia.allow_ambiguous(db, [entry], "Rob", write=True)
+    assert db.execute("SELECT count(*) FROM xw_allowlist").fetchone() == (1,)
+    with pytest.raises(ia.IdentityError, match="no current ambiguity"):
+        ia.allow_ambiguous(db, [{**entry, "source_id": "nobody01"}], "Rob", write=True)
+    db.execute("DELETE FROM lahman_people WHERE playerID = 'mixed01'")
+    from padres_analytics.storage.history import create_views, run_checks
+
+    create_views(db, temporary=True)
+    c5 = run_checks(db, ("C5",))[0]
+    assert any(r[0] == "stale allowlist entry" for r in c5.sample)

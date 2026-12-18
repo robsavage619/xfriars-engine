@@ -234,3 +234,59 @@ def write(
         raise
     conn.execute("COMMIT")
     return {"written": len(todo), "skipped": skipped}
+
+
+def allow_ambiguous(
+    conn: duckdb.DuckDBPyConnection,
+    entries: list[dict[str, str]],
+    reviewer: str,
+    *,
+    write: bool,
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    """Allowlist reviewed C5 rows so check C5 stops listing them; a dry run rolls back.
+
+    Each entry is ``{kind, source, source_id, reason}`` and must match a current ambiguity.
+    """
+    from padres_analytics.storage.history import create_views, run_checks
+
+    if not reviewer.strip():
+        raise IdentityError("a reviewer name is required")
+    create_views(conn, temporary=True)
+    live = {
+        f"{k}|{s}|{i}" for k, s, i in _q(conn, "SELECT kind, source, source_id FROM xw_ambiguous")
+    }
+    keys = [f"{e['kind']}|{e['source']}|{e['source_id']}" for e in entries]
+    gone = [k for k in keys if k not in live]
+    if gone or not all(str(e.get("reason", "")).strip() for e in entries):
+        raise IdentityError(f"no current ambiguity, or no reason, for: {gone or 'an entry'}")
+    now = now or datetime.now(UTC).replace(tzinfo=None)
+    have = dict(_q(conn, "SELECT source_id, reason FROM xw_allowlist WHERE source = 'ambiguous'"))
+    todo = []
+    for k, e in zip(keys, entries, strict=True):
+        text = f"[known] {e['reason'].strip()} Reviewed by {reviewer.strip()} on {now.date()}."
+        if k in have:
+            if _words(have[k]) != _words(text):
+                raise IdentityError(f"{k} already has a different reason")
+        else:
+            todo.append(["ambiguous", k, text, now])
+    before = len(live)
+    conn.execute("BEGIN")
+    try:
+        if todo:
+            conn.executemany(
+                "INSERT INTO xw_allowlist (source, source_id, reason, reviewed_at) "
+                "VALUES (?, ?, ?, ?)",
+                todo,
+            )
+        c5 = run_checks(conn, ("C5",))[0]
+    except duckdb.Error:
+        conn.execute("ROLLBACK")
+        raise
+    conn.execute("COMMIT" if write else "ROLLBACK")
+    return {
+        "new": len(todo),
+        "ambiguous_rows": before,
+        "c5_problems_after": c5.failing,
+        "written": write,
+    }
