@@ -225,3 +225,16 @@ def test_woba_and_xwoba_reconcile_and_a_missing_estimate_blocks(db):
     assert (out["woba"]["compared"], out["woba"]["within_rounding"]) == (2, 2)
     assert (out["xwoba"]["compared"], out["xwoba"]["blocked"]) == (1, 1)
     assert out["xwoba"]["within_rounding"] == 1
+
+
+def test_derived_woba_does_not_credit_an_error_or_a_bunt(db):
+    pitch(db, 1, 1, 1, 10, event="field_error", w=(0.9, 1))
+    pitch(db, 1, 2, 1, 10, event="sac_bunt", w=(0.2, 0))
+    pitch(db, 1, 3, 1, 10, event="single", w=(0.9, 1))
+    db.execute(
+        "INSERT INTO statcast_batting_expected (player_id, player_name, year, pa, woba, "
+        "est_woba, ingested_at) VALUES (10, 'x', ?, 3, 0.45, 0.45, '2025-10-01')",
+        [SEASON],
+    )
+    out = pa.reconcile_expected(db, SEASON)["woba"]
+    assert (out["compared"], out["within_rounding"]) == (1, 1)

@@ -10,6 +10,8 @@ import duckdb
 # outcomes with no batted ball: expected statistics count them as they happened
 NON_BIP = ("strikeout", "strikeout_double_play", "walk", "intent_walk", "hit_by_pitch",
            "catcher_interf", "truncated_pa")  # fmt: skip
+# Statcast's event values also credit errors, fielder's choices and bunts; a season wOBA does not.
+WOBA_EVENTS = ("single", "double", "triple", "home_run", "walk", "hit_by_pitch")
 PUBLISHED_ROUNDING = 0.0005  # Savant publishes wOBA and xwOBA to three places
 PA_TOLERANCE = 0.001  # first value; the first iMac run is recorded in docs/evaluation.md
 STATS = ("pa", "ab", "h", "doubles", "triples", "hr", "bb", "so")
@@ -224,12 +226,14 @@ def reconcile_expected(
     if through and through < cut:
         cut = through
     events = ", ".join(f"'{e}'" for e in NON_BIP)
+    credited = ", ".join(f"'{e}'" for e in WOBA_EVENTS)
     derived = {
         r[0]: r[1:]
         for r in conn.execute(
             f"""
             SELECT batter, count(*) FILTER (WHERE is_pa),
-                   sum(woba_value) / nullif(sum(woba_denom), 0),
+                   sum(CASE WHEN events IN ({credited}) THEN woba_value ELSE 0 END)
+                       FILTER (WHERE woba_denom = 1) / nullif(sum(woba_denom), 0),
                    CASE WHEN count(*) FILTER (WHERE woba_denom = 1 AND events NOT IN ({events})
                                     AND estimated_woba_using_speedangle IS NULL) = 0
                         THEN sum(CASE WHEN events IN ({events}) THEN woba_value
