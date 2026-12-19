@@ -9,7 +9,7 @@ import re
 import shutil
 import time
 from contextlib import ExitStack
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -28,6 +28,8 @@ FEEDS = {
     "milb_daily": "SELECT max(fetched_at) FROM milb_loads WHERE status = 'ok'",
     "league_transactions": "SELECT max(fetched_at) FROM transaction_loads WHERE status = 'ok'",
 }
+# the minor-league loader stamps machine-local wall time; the others stamp UTC
+LOCAL_CLOCK_FEEDS = frozenset({"milb_daily"})
 RUN_NAME = re.compile(r"^\d{8}-\d{6}$")
 DRIFT_WINDOW = 30
 DRIFT_MIN_ROWS = 30
@@ -73,6 +75,31 @@ class OpsError(ValueError):
 
 def _age_hours(then: datetime, now: datetime) -> float:
     return round((now - then).total_seconds() / 3600, 2)
+
+
+def _as_utc(local_naive: datetime) -> datetime:
+    """Machine-local naive wall time as naive UTC, honoring the offset in force then."""
+    return local_naive.astimezone(UTC).replace(tzinfo=None)
+
+
+def _due(conn: duckdb.DuckDBPyConnection, today: date) -> dict[str, Any]:
+    """Unresolved decisions past their verdict's due date, and open predictions due by today."""
+    decisions = []
+    for did, qid, verdict in conn.execute(
+        """SELECT decision_id, question_id, verdict FROM (
+               SELECT *, row_number() OVER (PARTITION BY decision_id ORDER BY revision DESC) rn
+               FROM lab_decisions)
+           WHERE rn = 1 AND status <> 'resolved' AND verdict IS NOT NULL ORDER BY decision_id"""
+    ).fetchall():
+        due = str(json.loads(verdict).get("due_date") or "")[:10]
+        if due and date.fromisoformat(due) <= today:
+            decisions.append({"decision_id": did, "due_date": due, "question_id": qid})
+    n, oldest = conn.execute(
+        "SELECT count(*), min(resolves_by) FROM predictions "
+        "WHERE outcome = 'open' AND resolves_by <= ?",
+        [today],
+    ).fetchone() or (0, None)
+    return {"decisions": decisions, "predictions": {"open_and_due": n, "oldest_due": oldest}}
 
 
 def _drift(conn: duckdb.DuckDBPyConnection) -> list[dict[str, Any]]:
@@ -132,12 +159,18 @@ def metrics(conn: duckdb.DuckDBPyConnection, now: datetime | None = None) -> dic
     ).fetchone()
     research = ledger.status(conn)
     halt = []
+    flags = []
     feeds: dict[str, Any] = {}
     for name, sql in FEEDS.items():
         row = conn.execute(sql).fetchone()
         last = row[0] if row else None
-        feeds[name] = {"last_ok_load": last, "age_hours": _age_hours(last, now) if last else None}
-        if last and now - last > FEED_STALE:
+        if last is None:
+            feeds[name] = {"last_ok_load": None, "age_hours": None}
+            flags.append(f"feed_never_loaded/{name}")
+            continue
+        utc = _as_utc(last) if name in LOCAL_CLOCK_FEEDS else last
+        feeds[name] = {"last_ok_load": last, "age_hours": _age_hours(utc, now)}
+        if now - utc > FEED_STALE:
             halt.append(f"feed_stale/{name}")
     if snapshot is None:
         halt.append("snapshot_missing")
@@ -170,6 +203,8 @@ def metrics(conn: duckdb.DuckDBPyConnection, now: datetime | None = None) -> dic
             else None
         ),
         "drift": _drift(conn),
+        "due": _due(conn, now.date()),
+        "flags": sorted(flags),
         "halt": sorted(halt),
     }
 

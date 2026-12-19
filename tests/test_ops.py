@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 import shutil
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 import duckdb
@@ -33,6 +33,11 @@ def _rehearsal(conn, hours_old: float, verdict: str = "pass") -> None:
         "INSERT INTO lab_restore_rehearsals VALUES (?, ?, 'd', 1, 1, 1.0, ?, '[]', 'x')",
         [f"r{hours_old}{verdict}", NOW - timedelta(hours=hours_old), verdict],
     )
+
+
+def _local(utc_naive: datetime) -> datetime:
+    """The machine-local wall time the minor-league loader would store for a UTC instant."""
+    return utc_naive.replace(tzinfo=UTC).astimezone().replace(tzinfo=None)
 
 
 def _run(conn, source: str, rid: str, complete: bool, started: datetime) -> None:
@@ -75,7 +80,7 @@ def test_a_feed_with_no_good_load_for_two_days_halts_and_a_failed_load_does_not_
     assert ops.metrics(db, NOW)["halt"] == []
 
     def load(hours_old: float, status: str) -> None:
-        at = NOW - timedelta(hours=hours_old)
+        at = _local(NOW - timedelta(hours=hours_old))
         db.execute(
             "INSERT INTO milb_loads VALUES "
             "(?, 2027, '2027-05-30', 11, 'hitting', ?, 1, 1, 0, 1, 0, ?)",
@@ -397,3 +402,60 @@ def test_restore_over_a_populated_database_respects_foreign_keys(db, tmp_path):
     assert ops.restore(db, tmp_path / "bk") > 0
     assert db.execute("SELECT count(*) FROM stat_candidates").fetchone() == (1,)
     assert db.execute("SELECT count(*) FROM tweet_drafts").fetchone() == (1,)
+
+
+def test_a_feed_that_never_loaded_is_flagged_without_halting(db):
+    _snapshot(db, 1)
+    _rehearsal(db, 1)
+    out = ops.metrics(db, NOW)
+    assert out["halt"] == []
+    assert out["flags"] == ["feed_never_loaded/league_transactions", "feed_never_loaded/milb_daily"]
+    db.execute(
+        "INSERT INTO transaction_loads VALUES ('t', 'k', '2027-05-01', '2027-05-02', ?, 1, 1, 0, "
+        "'failed', 's')",
+        [NOW - timedelta(hours=1)],
+    )
+    assert "feed_never_loaded/league_transactions" in ops.metrics(db, NOW)["flags"]
+
+
+def test_minor_league_load_times_are_local_and_compared_in_utc(db):
+    _snapshot(db, 1)
+    _rehearsal(db, 1)
+    db.execute(
+        "INSERT INTO milb_loads VALUES ('m', 2027, '2027-05-30', 11, 'hitting', ?, 1, 1, 0, 1, 0, "
+        "'ok')",
+        [_local(NOW - timedelta(hours=44))],
+    )
+    out = ops.metrics(db, NOW)
+    assert out["feeds"]["milb_daily"]["age_hours"] == 44.0
+    assert out["halt"] == []
+
+
+def test_due_scores_list_matured_decisions_and_predictions(db):
+    _snapshot(db, 1)
+    _rehearsal(db, 1)
+    cols = (
+        "(decision_id, revision, previous_digest, digest, status, question_id, verdict, "
+        "recorded_at)"
+    )
+    due = json.dumps({"due_date": "2027-05-31", "expires_at": "2027-07-01T00:00:00"})
+    later = json.dumps({"due_date": "2027-06-02", "expires_at": "2027-07-01T00:00:00"})
+    rows = [
+        ("due", 1, "", "a", "verdict", "q1", due, NOW - timedelta(days=9)),
+        ("later", 1, "", "b", "verdict", "q2", later, NOW - timedelta(days=9)),
+        ("done", 1, "", "c", "verdict", "q3", due, NOW - timedelta(days=9)),
+        ("done", 2, "c", "d", "resolved", "q3", due, NOW - timedelta(days=2)),
+        ("open", 1, "", "e", "open", "q4", None, NOW - timedelta(days=2)),
+    ]
+    db.executemany(f"INSERT INTO lab_decisions {cols} VALUES (?, ?, ?, ?, ?, ?, ?, ?)", rows)
+    db.executemany(
+        "INSERT INTO predictions (prediction_id, claim, resolves_by, outcome) "
+        "VALUES (?, 'c', ?, ?)",
+        [("p1", date(2027, 5, 1), "open"), ("p2", date(2027, 6, 1), "open"),
+         ("p3", date(2027, 6, 2), "open"), ("p4", date(2027, 5, 1), "correct")],
+    )  # fmt: skip
+    out = ops.metrics(db, NOW)["due"]
+    want = {"decision_id": "due", "due_date": "2027-05-31", "question_id": "q1"}
+    assert out["decisions"] == [want]
+    assert out["predictions"] == {"open_and_due": 2, "oldest_due": date(2027, 5, 1)}
+    assert ops.metrics(db, NOW)["halt"] == []
