@@ -115,3 +115,58 @@ def test_rehearse_refuses_a_season_whose_pa_check_fails(db):
     out = fr.rehearse(db, (2016,))
     assert "2016" in out["seasons_refused"] and out["seasons_run"] == []
     assert out["status"].startswith("exploratory")
+
+
+def _sums(db, batter):
+    return db.execute(
+        "SELECT round(sum(w), 6), round(sum(x), 6), sum(d) FROM _pa WHERE batter = ?", [batter]
+    ).fetchone()
+
+
+def _mixed(db, batter):
+    day = date(2016, 4, 10)
+    pas(db, batter, 1, day, w=0.9, event="single", est=0.9)
+    pas(db, batter, 1, day, w=0.9, event="field_error", est=0.2)
+    pas(db, batter, 1, day, w=0.2, event="sac_bunt", est=0.1)
+    pas(db, batter, 1, day, w=0.4, event="intent_walk", est=None)
+    db.execute("UPDATE statcast_all_pitches SET woba_denom = 0 "
+               "WHERE batter = ? AND events IN ('sac_bunt', 'intent_walk')", [batter])  # fmt: skip
+
+
+def test_raw_crediting_stays_the_default(db):
+    _mixed(db, 5)
+    fr._load(db, 2016)
+    assert _sums(db, 5) == (2.4, 1.6, 2)
+
+
+def test_six_event_crediting_counts_only_the_woba_events(db):
+    _mixed(db, 5)
+    fr._load(db, 2016, credit="six")
+    assert _sums(db, 5) == (0.9, 1.1, 2)
+    with pytest.raises(fr.RehearsalError):
+        fr._load(db, 2016, credit="published")
+
+
+def test_rehearse_reports_its_crediting_and_season_choice(db):
+    seed_season(db)
+    out = fr.rehearse(db, (2016,), credit="six")
+    assert out["credit"] == "six" and out["seasons_requested"] == [2016]
+    assert fr.rehearse(db, (2016,))["credit"] == "raw"
+
+
+def test_weighted_interval_matches_the_weighted_point_and_leaves_the_rest_alone():
+    rows = [
+        {"batter": 1, "pa_out": 10.0, "e_actual": 0.05, "e_expected": 0.03, "e_league": 0.04},
+        {"batter": 2, "pa_out": 30.0, "e_actual": 0.05, "e_expected": 0.04, "e_league": 0.04},
+        {"batter": 3, "pa_out": 60.0, "e_actual": 0.05, "e_expected": 0.05, "e_league": 0.04},
+    ]
+    out = fr.summarize(rows)["vs_actual"]
+    point = (10 * 20 + 30 * 10 + 0) / 100
+    assert out["pa_weighted_diff_points"] == pytest.approx(point)
+    lo, hi = out["pa_weighted_ci95_points"]
+    assert 0 <= lo <= point <= hi <= 20
+    assert out["pa_weighted_detectable_effect_points"] > 0
+    same = [{**r, "pa_out": 25.0} for r in rows]
+    eq = fr.summarize(same)["vs_actual"]
+    assert eq["pa_weighted_ci95_points"] == eq["ci95_points"]
+    assert fr.summarize(rows) == fr.summarize(rows)

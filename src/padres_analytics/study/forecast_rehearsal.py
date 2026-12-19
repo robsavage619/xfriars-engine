@@ -11,7 +11,7 @@ import numpy as np
 
 from padres_analytics.detect.angles import REGRESSION_PA_PRIOR
 from padres_analytics.study import plate_appearances
-from padres_analytics.study.plate_appearances import NON_BIP
+from padres_analytics.study.plate_appearances import NON_BIP, WOBA_EVENTS
 
 if TYPE_CHECKING:
     import duckdb
@@ -23,6 +23,9 @@ MIN_PA_LEAGUE = 50
 MISSING_SHARE_LIMIT = 0.05
 BOOT_REPS = 2000
 SEED = 20261214
+# raw sums Statcast's woba_value (the registered 2016-2025 rehearsal); six credits only the
+# six wOBA events and drops zero-denominator rows, as plate_appearances.reconcile_expected does
+CREDITS = ("raw", "six")
 
 
 class RehearsalError(ValueError):
@@ -54,15 +57,25 @@ def plan_hash(plans: dict[int, list[date]]) -> str:
     return hashlib.sha256(json.dumps(body, sort_keys=True).encode()).hexdigest()
 
 
-def _load(conn: duckdb.DuckDBPyConnection, season: int) -> None:
+def _load(conn: duckdb.DuckDBPyConnection, season: int, credit: str = "raw") -> None:
+    if credit not in CREDITS:
+        raise RehearsalError(f"credit must be one of {CREDITS}, not {credit!r}")
     ev = ", ".join(f"'{e}'" for e in NON_BIP)
+    if credit == "raw":
+        w = "coalesce(woba_value, 0)"
+        x = f"""CASE WHEN events IN ({ev}) THEN coalesce(woba_value, 0)
+                    ELSE estimated_woba_using_speedangle END"""
+    else:
+        six = ", ".join(f"'{e}'" for e in WOBA_EVENTS)
+        w = f"CASE WHEN woba_denom = 1 AND events IN ({six}) THEN woba_value ELSE 0 END"
+        x = f"""CASE WHEN coalesce(woba_denom, 0) <> 1 THEN 0
+                    WHEN events IN ({ev}) THEN {w}
+                    ELSE estimated_woba_using_speedangle END"""
     conn.execute(
         f"""
         CREATE OR REPLACE TEMP TABLE _pa AS
         SELECT batter, game_date, is_pa,
-               coalesce(woba_denom, 0) AS d, coalesce(woba_value, 0) AS w,
-               CASE WHEN events IN ({ev}) THEN coalesce(woba_value, 0)
-                    ELSE estimated_woba_using_speedangle END AS x,
+               coalesce(woba_denom, 0) AS d, {w} AS w, {x} AS x,
                coalesce(woba_denom, 0) = 1 AND events NOT IN ({ev})
                    AND estimated_woba_using_speedangle IS NULL AS missing
         FROM league_plate_appearances WHERE season = {int(season)} AND game_type = 'R'
@@ -167,19 +180,42 @@ def summarize(rows: list[dict[str, Any]]) -> dict[str, Any]:
         boots = sums[idx].sum(axis=1) / cnts[idx].sum(axis=1)
         lo, hi = np.quantile(boots, [0.025, 0.975])
         se = float(boots.std())
+        # the same hitter resamples, so the unweighted figures do not move
+        wsums = np.bincount(inv, weights=diff * arr["pa_out"], minlength=len(uniq))
+        wtot = np.bincount(inv, weights=arr["pa_out"], minlength=len(uniq))
+        wboots = wsums[idx].sum(axis=1) / wtot[idx].sum(axis=1)
+        wlo, whi = np.quantile(wboots, [0.025, 0.975])
         out[name] = {
             "mean_diff_points": round(float(diff.mean()) * 1000, 3),
             "ci95_points": [round(float(lo) * 1000, 3), round(float(hi) * 1000, 3)],
             "pa_weighted_diff_points": round(
                 float((diff * arr["pa_out"]).sum() / arr["pa_out"].sum()) * 1000, 3
             ),
+            "pa_weighted_ci95_points": [round(float(wlo) * 1000, 3), round(float(whi) * 1000, 3)],
             "detectable_effect_points": round(2.8 * se * 1000, 3),
+            "pa_weighted_detectable_effect_points": round(2.8 * float(wboots.std()) * 1000, 3),
         }
     return out
 
 
-def rehearse(conn: duckdb.DuckDBPyConnection, seasons: tuple[int, ...] = SEASONS) -> dict[str, Any]:
-    """Run every planned window for the seasons. Exploratory: no winner is declared."""
+def rehearse(
+    conn: duckdb.DuckDBPyConnection, seasons: tuple[int, ...] = SEASONS, credit: str = "raw"
+) -> dict[str, Any]:
+    """Run every planned window for the seasons. Exploratory: no winner is declared.
+
+    Args:
+        conn: Connection with ``league_plate_appearances``; only temp tables are written.
+        seasons: Seasons to replay. The default is the registered 2016-2025 set.
+        credit: ``raw`` (registered default) or ``six``; see ``CREDITS``.
+
+    Returns:
+        The report, naming the seasons requested and the crediting used.
+
+    Raises:
+        RehearsalError: ``credit`` is not one of ``CREDITS``.
+    """
+    if credit not in CREDITS:
+        raise RehearsalError(f"credit must be one of {CREDITS}, not {credit!r}")
     plans: dict[int, list[date]] = {}
     refused: dict[int, str] = {}
     for s in seasons:
@@ -195,7 +231,7 @@ def rehearse(conn: duckdb.DuckDBPyConnection, seasons: tuple[int, ...] = SEASONS
     by_window: list[dict[str, Any]] = []
     attrition = {"eligible": 0, "blocked": 0, "zero_opportunity": 0, "scored": 0}
     for s, cutoffs in plans.items():
-        _load(conn, s)
+        _load(conn, s, credit)
         season_rows: list[dict[str, Any]] = []
         for c in cutoffs:
             w = window(conn, c)
@@ -229,6 +265,8 @@ def rehearse(conn: duckdb.DuckDBPyConnection, seasons: tuple[int, ...] = SEASONS
     wins = sum(1 for v in by_season.values() if v["mean_diff_vs_actual_points"] > 0)
     return {
         "status": "exploratory: every window examined here is a rehearsal; no winner declared",
+        "credit": credit,
+        "seasons_requested": sorted(seasons),
         "plan_sha256": plan_hash(plans),
         "seasons_run": sorted(plans),
         "seasons_refused": {str(k): v for k, v in refused.items()},

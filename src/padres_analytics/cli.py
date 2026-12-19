@@ -3518,6 +3518,12 @@ def lab_pa_check(
 @lab_app.command("rehearse-forecast")
 def lab_rehearse_forecast(
     out: Path | None = typer.Option(None, "--out", help="Also write the JSON report here."),
+    season: list[int] = typer.Option(
+        [], "--season", help="Repeat to pick seasons; default is the registered 2016-2025 set."
+    ),
+    credit: str = typer.Option(
+        "raw", "--credit", help="raw (registered default) or six (only the six wOBA events)."
+    ),
 ) -> None:
     """Exploratory 30-day forecast rehearsal on completed seasons. Registers nothing."""
     from padres_analytics.ingest.runs import record_run
@@ -3525,10 +3531,14 @@ def lab_rehearse_forecast(
     from padres_analytics.study import forecast_rehearsal
 
     configure_logging()
+    if credit not in forecast_rehearsal.CREDITS:
+        typer.echo(f"refused: --credit must be one of {forecast_rehearsal.CREDITS}", err=True)
+        raise typer.Exit(2)
+    seasons = tuple(sorted(set(season))) or forecast_rehearsal.SEASONS
     with connect() as conn, record_run(conn, "lab/forecast-rehearsal") as run:
-        report = forecast_rehearsal.rehearse(conn)
+        report = forecast_rehearsal.rehearse(conn, seasons, credit)
         run["rows_written"] = 0
-        run["source_version"] = "league_plate_appearances"
+        run["source_version"] = f"league_plate_appearances credit={credit}"
         run["counts"] = report["attrition"]
         run["checks"] = {
             "seasons_all_run": {
