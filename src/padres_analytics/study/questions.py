@@ -123,8 +123,9 @@ def revise(
     """Append revision n+1 with ``changes`` applied and return n+1.
 
     Raises:
-        QuestionError: Unknown ID or field, identity change, illegal state move, or a
-            missing lesson, registered design, blocked reason or evidence.
+        QuestionError: Unknown ID or field, identity change, no change from the current
+            revision, illegal state move, or a missing lesson, registered design, blocked
+            reason or evidence.
     """
     cur = latest(conn, qid)
     if cur is None:
@@ -134,6 +135,11 @@ def revise(
     unknown = set(changes) - set(OPTIONAL) - {"state", *REQUIRED}
     if unknown:
         raise QuestionError(f"unknown fields: {sorted(unknown)}")
+    # str() so a JSON date string matches the stored DATE
+    if all(str(cur.get(k)) == str(v) for k, v in changes.items()):
+        raise QuestionError(
+            f"{qid} revision {cur['revision']} already has these values; nothing written"
+        )
     row = {**cur, **changes}
     new = row["state"]
     if new != cur["state"]:

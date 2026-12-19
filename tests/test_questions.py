@@ -62,6 +62,20 @@ def test_revisions_append_and_moves_are_checked(db):
         qs.revise(db, qid, {"horizon": "5 years"}, NOW)
 
 
+def test_applying_the_same_revision_twice_writes_one(db):
+    qid = qs.propose(db, fields(), NOW)
+    qs.revise(db, qid, {"state": "exploratory"}, NOW)
+    change = {
+        "state": "registered", "registered_design": "six-event wOBA", "as_of": "2026-12-18",
+        "est_cost": 0.0, "is_long": False, "evidence_ids": ["e1"],
+    }  # fmt: skip
+    assert qs.revise(db, qid, change, NOW) == 3
+    with pytest.raises(qs.QuestionError, match=f"{qid} revision 3 already has these values"):
+        qs.revise(db, qid, dict(change), NOW)
+    assert db.execute("SELECT max(revision), count(*) FROM lab_questions").fetchone() == (3, 3)
+    assert qs.revise(db, qid, {**change, "owner": "rob"}, NOW) == 4
+
+
 def test_closing_needs_a_lesson_and_blocked_needs_a_reason_and_no_verdict(db):
     qid = qs.propose(db, fields(), NOW)
     qs.revise(db, qid, {"state": "exploratory"}, NOW)
