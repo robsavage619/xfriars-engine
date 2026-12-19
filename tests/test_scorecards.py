@@ -263,3 +263,29 @@ def test_a_point_forecast_change_can_declare_no_intervals(db):
     out = sc.evaluate(db, cid)
     assert out["calibration"] == "not_declared"
     assert out["verdict"] == "promote_eligible", out["failed"]
+
+
+def test_load_csv_writes_nothing_when_a_key_is_already_stored_or_repeated(db, tmp_path):
+    head = "set_id,method,subject,as_of,predicted,observed\n"
+    first = tmp_path / "a.csv"
+    first.write_text(head + "s,m,1,2026-05-01,0.3,0.31\n")
+    assert sc.load_csv(db, "scored", first, NOW) == 1
+    again = tmp_path / "b.csv"
+    again.write_text(head + "s,m,2,2026-05-01,0.3,0.31\ns,m,1,2026-05-01,0.3,0.31\n")
+    stored = r"line 3: key \(s, m, 1, 2026-05-01\) is already stored"
+    with pytest.raises(sc.ScorecardError, match=stored):
+        sc.load_csv(db, "scored", again, NOW)
+    twice = tmp_path / "c.csv"
+    twice.write_text(head + "s,m,3,2026-05-01,0.3,0.31\ns,m,3,2026-05-01,0.2,0.31\n")
+    with pytest.raises(sc.ScorecardError, match=r"line 3.*repeats line 2"):
+        sc.load_csv(db, "scored", twice, NOW)
+    assert db.execute("SELECT count(*) FROM lab_scored").fetchone() == (1,)
+    runs = tmp_path / "r.csv"
+    runs.write_text(
+        "run_id,arm,packet_id,accepted,novel_findings,errors_introduced,errors_caught,"
+        "decisions_changed,elapsed_s,cost_usd,blind\n"
+        "r1,engine,p,true,0,0,0,0,1,0,true\n"
+    )
+    assert sc.load_csv(db, "agent_runs", runs, NOW) == 1
+    with pytest.raises(sc.ScorecardError, match="already stored"):
+        sc.load_csv(db, "agent_runs", runs, NOW)

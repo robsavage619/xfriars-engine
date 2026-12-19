@@ -9,12 +9,11 @@ import logging
 from datetime import date, datetime
 from typing import TYPE_CHECKING, Any
 
+import duckdb
 import numpy as np
 
 if TYPE_CHECKING:
     from pathlib import Path
-
-    import duckdb
 
 logger = logging.getLogger(__name__)
 
@@ -56,6 +55,13 @@ TABLES: dict[str, tuple[str, dict[str, Any], tuple[str, ...]]] = {
 }  # fmt: skip
 
 
+KEYS = {
+    "scored": ("set_id", "method", "subject", "as_of"),
+    "agent_runs": ("run_id",),
+    "journalism": ("item_id",),
+}
+
+
 class ScorecardError(ValueError):
     """An import or freeze broke a rule; nothing was written."""
 
@@ -73,7 +79,7 @@ def load_csv(
         extra = set(reader.fieldnames or []) - set(convert)
         if extra or not set(required) <= set(reader.fieldnames or []):
             raise ScorecardError(f"columns must include {list(required)} and only {list(convert)}")
-        rows, bad = [], []
+        rows, lines, bad = [], [], []
         for n, rec in enumerate(reader, 2):
             try:
                 row = {k: (convert[k](v) if v.strip() else None) for k, v in rec.items()}
@@ -86,16 +92,35 @@ def load_csv(
                 if table == "scored" and (row.get("lo") is None) != (row.get("hi") is None):
                     raise ValueError("lo and hi go together")
                 rows.append(row)
+                lines.append(n)
             except (ValueError, KeyError) as exc:
                 bad.append(f"line {n}: {exc}")
+    key_cols = KEYS[table]
+    where = " AND ".join(f"{k} = ?" for k in key_cols)
+    first: dict[tuple, int] = {}
+    for n, r in zip(lines, rows, strict=True):
+        key = tuple(r[k] for k in key_cols)
+        shown = ", ".join(str(v) for v in key)
+        if key in first:
+            bad.append(f"line {n}: key ({shown}) repeats line {first[key]}")
+            continue
+        first[key] = n
+        if conn.execute(f"SELECT 1 FROM {name} WHERE {where}", list(key)).fetchone():
+            bad.append(f"line {n}: key ({shown}) is already stored")
     if bad:
         raise ScorecardError("; ".join(bad))
-    for r in rows:
-        cols = [*r, "recorded_at"]
-        conn.execute(
-            f"INSERT INTO {name} ({', '.join(cols)}) VALUES ({', '.join('?' * len(cols))})",
-            [*r.values(), now],
-        )
+    conn.execute("BEGIN")
+    try:
+        for r in rows:
+            cols = [*r, "recorded_at"]
+            conn.execute(
+                f"INSERT INTO {name} ({', '.join(cols)}) VALUES ({', '.join('?' * len(cols))})",
+                [*r.values(), now],
+            )
+    except duckdb.Error as exc:
+        conn.execute("ROLLBACK")
+        raise ScorecardError(f"nothing loaded: {exc}") from exc
+    conn.execute("COMMIT")
     return len(rows)
 
 
