@@ -7,7 +7,7 @@ from pathlib import Path
 import duckdb
 import pytest
 
-from padres_analytics.study.slump_selection import freeze, select
+from padres_analytics.study.slump_selection import _season_rows, freeze, score, select
 
 STAR = 999
 
@@ -158,3 +158,112 @@ def test_rank_sum_tie_prefers_history_over_lower_id(conn: duckdb.DuckDBPyConnect
         "woba = 0.275 + player_id / 1000.0 WHERE player_id < 25"
     )
     assert select(conn, 2025)["lists"]["5"]["combined"] == [24, 23, 22, 21, 20]
+
+
+@pytest.fixture
+def frozen(conn: duckdb.DuckDBPyConnection, tmp_path: Path) -> tuple[Path, str]:
+    """Lists frozen on 2025, then a 2026 season where exactly hitters 1 to 4 rebound."""
+    out = tmp_path / "f.json"
+    digest = freeze(conn, 2025, out)
+    conn.execute(
+        "CREATE TABLE league_plate_appearances "
+        "(season INTEGER, game_type VARCHAR, batter INTEGER, is_pa BOOLEAN)"
+    )
+    conn.execute(
+        "INSERT INTO league_plate_appearances VALUES "
+        "(2026, 'R', 1, true), (2026, 'S', 24, true), (2026, 'R', 24, false)"
+    )
+    rows = [(2026, i, 300, 0.331) for i in range(1, 5)]
+    rows += [(2026, 5, 299, 0.400), (2026, 6, 300, 0.329)]
+    rows += [(2026, i, 400, 0.300) for i in range(7, 24)]
+    rows += [(2026, STAR, 10**9, 0.330)]
+    conn.executemany("INSERT INTO statcast_batting_expected VALUES (?, ?, ?, ?)", rows)
+    return out, digest
+
+
+def test_score_reads_every_hitter_and_splits_the_outcome(
+    conn: duckdb.DuckDBPyConnection, frozen: tuple[Path, str]
+) -> None:
+    got = score(conn, *frozen, _season_rows(conn, 2026)[1])
+    assert got["season"] == 2026
+    # combined order runs 1 to 24 and the PA sort 24 to 1, so the AUCs are 1 and 0
+    primary = got["primary_rebound"]
+    assert (primary["hitters"], primary["hits"]) == (24, 4)
+    assert primary["auc"] == {"combined": 1.0, "pa_sort": 0.0, "history": 1.0}
+    assert primary["combined_minus_pa"] == 1.0
+    assert primary["ci95"] == [1.0, 1.0]
+    assert primary["reading"] == "above zero"
+    # 5 fell one PA short and 24 has no row; 6 played but fell short of the league mean
+    assert got["reached_300"]["hits"] == 22
+    assert got["rebound_if_played"]["hitters"] == 22
+    assert got["rebound_if_played"]["hits"] == 4
+    assert got["slots"]["5"]["combined"] == {"picks": 5, "reached_300": 4, "rebounds": 4}
+
+
+def test_auc_by_hand(conn: duckdb.DuckDBPyConnection, frozen: tuple[Path, str]) -> None:
+    conn.execute(
+        "UPDATE statcast_batting_expected SET woba = 0.1 WHERE year = 2026 AND player_id < 4"
+    )
+    conn.execute(
+        "UPDATE statcast_batting_expected SET woba = 0.4 WHERE year = 2026 AND player_id = 6"
+    )
+    # rebounds are 4 and 6: 19 + 18 misses sit below them, over 2 * 22 pairs
+    got = score(conn, *frozen, _season_rows(conn, 2026)[1])["primary_rebound"]
+    assert got["auc"]["combined"] == pytest.approx(37 / 44, abs=1e-4)
+    assert got["auc"]["pa_sort"] == pytest.approx(7 / 44, abs=1e-4)
+    assert got["ci95"][0] < got["combined_minus_pa"] < got["ci95"][1]
+
+
+@pytest.mark.parametrize(
+    ("sql", "match"),
+    [
+        ("INSERT INTO league_plate_appearances VALUES (2026, 'R', 24, true)", "24"),
+        ("DELETE FROM league_plate_appearances", "no plate-appearance feed"),
+        (
+            "UPDATE statcast_batting_expected SET woba = NULL WHERE year = 2026 AND player_id = 7",
+            "null",
+        ),
+    ],
+)
+def test_data_gaps_block_scoring(
+    conn: duckdb.DuckDBPyConnection, frozen: tuple[Path, str], sql: str, match: str
+) -> None:
+    conn.execute(sql)
+    with pytest.raises(ValueError, match=match):
+        score(conn, *frozen, _season_rows(conn, 2026)[1])
+
+
+def test_a_changed_frozen_file_is_refused(
+    conn: duckdb.DuckDBPyConnection, frozen: tuple[Path, str]
+) -> None:
+    path, digest = frozen
+    path.write_text(path.read_text() + " ")
+    with pytest.raises(ValueError, match="sha256"):
+        score(conn, path, digest, _season_rows(conn, 2026)[1])
+
+
+def test_reloaded_outcome_rows_are_refused(
+    conn: duckdb.DuckDBPyConnection, frozen: tuple[Path, str]
+) -> None:
+    recorded = _season_rows(conn, 2026)[1]
+    conn.execute("UPDATE statcast_batting_expected SET pa = 301 WHERE year = 2026 AND pa = 300")
+    with pytest.raises(ValueError, match="rows do not match"):
+        score(conn, *frozen, recorded)
+
+
+def test_every_reading_is_named(conn: duckdb.DuckDBPyConnection, frozen: tuple[Path, str]) -> None:
+    def reading(rebounders: list[int]) -> str:
+        conn.execute(
+            "UPDATE statcast_batting_expected SET woba = 0.1 WHERE year = 2026 AND pa < 900"
+        )
+        conn.execute(
+            "UPDATE statcast_batting_expected SET woba = 0.5 "
+            "WHERE year = 2026 AND list_contains(?, player_id)",
+            [rebounders],
+        )
+        report = score(conn, *frozen, _season_rows(conn, 2026)[1])
+        return report["primary_rebound"]["reading"]
+
+    assert reading([20, 21, 22, 23]) == "below zero"
+    assert reading([2, 12, 13, 23]) == "includes zero"
+    assert reading([]) == "blocked: one class only"
