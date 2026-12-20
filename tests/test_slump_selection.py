@@ -281,6 +281,7 @@ def test_every_reading_is_named(conn: duckdb.DuckDBPyConnection, frozen: tuple[P
     [
         "UPDATE standings SET wins = 80",
         "INSERT INTO game_schedule VALUES (2026, 'R', 'S')",
+        "INSERT INTO game_schedule VALUES (2026, 'R', NULL)",
         "INSERT INTO game_schedule VALUES (2026, 'R', 'F')",
         "INSERT INTO league_plate_appearances VALUES (2026, 'R', 103, 1, true)",
         "DELETE FROM standings",

@@ -119,7 +119,8 @@ def _season_rows(
 def _season_complete(conn: duckdb.DuckDBPyConnection, season: int) -> None:
     """Stop unless the outcome season was played in full (a lockout or strike fails this)."""
     stray, finals = conn.execute(
-        "SELECT count(*) FILTER (status NOT IN ('F', 'C')), count(*) FILTER (status = 'F') "
+        "SELECT count(*) FILTER (coalesce(status, '?') NOT IN ('F', 'C')), "
+        "count(*) FILTER (status = 'F') "
         "FROM game_schedule WHERE season = ? AND game_type = 'R'",
         [season],
     ).fetchone() or (0, 0)
