@@ -306,36 +306,48 @@ def _disputed(
 Plan = dict[tuple[str, int], dict[date, dict[tuple[int, int], dict[str, Any]]]]
 
 
-def plan_fill(conn: duckdb.DuckDBPyConnection, client: MilbClient, season: int) -> Plan:
-    """Game-log lines for (day, player, club) cells the daily feed never returned. Reads only."""
+def plan_fill(
+    conn: duckdb.DuckDBPyConnection, client: MilbClient, season: int, repair: bool = False
+) -> Plan:
+    """Game-log lines for (day, player, club) cells the daily feed never returned. Reads only.
+
+    With repair, a cell the feed did return is planned too when the game log, which is
+    attributed by game, gives different numbers: the feed credits a player's whole day to one
+    club when he played for two. The corrected line is stored as a newer version.
+    """
     aff = affiliated(conn, season)
     plan: Plan = {}
     for group in FIELDS:
         for sport in sorted(set(aff.values())):
             disputed = _disputed(conn, client, aff, season, group, sport)[0]
+            cols = (*FIELDS[group], *(("ip_outs",) if group == "pitching" else ()))
             have = {
-                (d, p, t)
-                for d, p, t in conn.execute(
-                    f"SELECT game_date, player_id, team_id FROM {TABLE[group]} "
-                    "WHERE season = ? AND sport_id = ?",
-                    [season, sport],
+                (d, p, t): tuple(vals)
+                for d, p, t, *vals in conn.execute(
+                    f"SELECT game_date, player_id, team_id, {', '.join(cols)} "
+                    f"FROM {_newest(TABLE[group], season)} WHERE sport_id = ?",
+                    [sport],
                 ).fetchall()
             }
             by_day: dict[date, dict[tuple[int, int], dict[str, Any]]] = {}
             for pid in disputed:
+                logged: dict[tuple[date, int], dict[str, Any]] = {}
                 for s in client.milb_game_log(pid, group, sport, season):
                     row = parse(group, {**s, "player": {"id": pid}})
                     if not row or aff.get(row["team_id"]) != sport or "date" not in s:
                         continue
-                    day = date.fromisoformat(s["date"])
-                    if (day, pid, row["team_id"]) in have:
-                        continue
-                    cell = by_day.setdefault(day, {}).get((pid, row["team_id"]))
+                    key = (date.fromisoformat(s["date"]), row["team_id"])
+                    cell = logged.get(key)
                     if cell is None:
-                        by_day[day][(pid, row["team_id"])] = row
+                        logged[key] = row
                     else:
                         for k in cell.keys() - {"player_id", "team_id"}:
                             cell[k] += row[k]
+                for (day, team), row in logged.items():
+                    stored = have.get((day, pid, team))
+                    if stored is not None and (not repair or stored == tuple(row[c] for c in cols)):
+                        continue
+                    by_day.setdefault(day, {})[(pid, team)] = row
             plan[(group, sport)] = by_day
     return plan
 
@@ -356,16 +368,18 @@ def fill_from_game_logs(
     season: int,
     now: datetime | None = None,
     plan: Plan | None = None,
+    repair: bool = False,
 ) -> dict[str, Any]:
-    """Store a fill plan (made here when not given); only absent cells are ever written.
+    """Store a fill plan (made here when not given).
 
-    A day the feed returned differently is left for review. Pass a plan made on a read-only
-    connection so the write lock is held for the inserts alone.
+    Without repair only absent cells are written and a day the feed returned differently is
+    left for review. Pass a plan made on a read-only connection so the write lock is held for
+    the inserts alone.
     """
     if plan is None:
         if client is None:
             raise MilbError("a client or a plan is required")
-        plan = plan_fill(conn, client, season)
+        plan = plan_fill(conn, client, season, repair)
     at = now or _now()
     added: dict[str, int] = {}
     with record_run(conn, "lab/milb-fill", note=f"season {season}") as run:

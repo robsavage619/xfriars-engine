@@ -180,3 +180,24 @@ def test_a_club_with_no_parent_org_is_stored_and_excluded(db):
     assert out["excluded"] == 2 and md.affiliated(db, 2019) == {100: 11}
     stored = db.execute("SELECT parent_org_id, reason FROM milb_clubs WHERE team_id = 300")
     assert stored.fetchone() == (0, "parent_not_mlb")
+
+
+def test_repair_corrects_a_two_club_day_the_feed_credited_to_one_club(db):
+    two = {
+        ("hitting", DAY): [hit(1, 100, plateAppearances=7, atBats=7, hits=3)],
+        ("pitching", DAY): [],
+    }
+    f = Fake(days=two)
+    md.load_range(db, DAY, DAY, f, now=NOW, today=date(2026, 6, 2))
+    game = {"date": DAY.isoformat(), "team": {"id": 100}}
+    f.season = {"hitting": [hit(1, 100, plateAppearances=5, atBats=5, hits=2)], "pitching": []}
+    f.logs = {1: [{**game, "stat": hit(1, 100, plateAppearances=5, atBats=5, hits=2)["stat"]}]}
+    assert md.summarize_plan(md.plan_fill(db, f, 2026))["hitting/11"]["cells"] == 0
+    plan = md.plan_fill(db, f, 2026, repair=True)
+    assert md.summarize_plan(plan)["hitting/11"] == {"cells": 1, "pa": 5}
+    later = datetime(2026, 6, 3, 6, 0)
+    assert md.fill_from_game_logs(db, None, 2026, later, plan)["added"]["hitting/11"] == 1
+    assert md.plan_fill(db, f, 2026, repair=True)[("hitting", 11)] == {}
+    assert db.execute(
+        f"SELECT pa FROM {md._newest('milb_hitting_days', 2026)} WHERE player_id = 1"
+    ).fetchall() == [(5,)]

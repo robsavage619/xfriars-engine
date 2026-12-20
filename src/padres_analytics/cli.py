@@ -3652,6 +3652,9 @@ def lab_milb_check(
 def lab_milb_fill(
     season: int = typer.Option(..., "--season"),
     write: bool = typer.Option(False, "--write", help="Store the lines; default is a dry run."),
+    repair: bool = typer.Option(
+        False, "--repair", help="Also correct days the feed credited to one club of two."
+    ),
 ) -> None:
     """Find, and with --write store, game-log lines for player days the daily feed dropped."""
     from padres_analytics.ingest import milb_daily
@@ -3660,7 +3663,7 @@ def lab_milb_fill(
 
     configure_logging()
     with connect(read_only=True) as conn, MlbStatsClient(politeness_delay=0.5) as client:
-        plan = milb_daily.plan_fill(conn, client, season)
+        plan = milb_daily.plan_fill(conn, client, season, repair)
     out: dict[str, object] = {"season": season, "would_add": milb_daily.summarize_plan(plan)}
     if write:
         with connect() as conn:
