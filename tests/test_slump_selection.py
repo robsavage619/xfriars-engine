@@ -167,12 +167,19 @@ def frozen(conn: duckdb.DuckDBPyConnection, tmp_path: Path) -> tuple[Path, str]:
     digest = freeze(conn, 2025, out)
     conn.execute(
         "CREATE TABLE league_plate_appearances "
-        "(season INTEGER, game_type VARCHAR, batter INTEGER, is_pa BOOLEAN)"
+        "(season INTEGER, game_type VARCHAR, game_pk INTEGER, batter INTEGER, is_pa BOOLEAN)"
     )
     conn.execute(
         "INSERT INTO league_plate_appearances VALUES "
-        "(2026, 'R', 1, true), (2026, 'S', 24, true), (2026, 'R', 24, false)"
+        "(2026, 'R', 100, 1, true), (2026, 'R', 101, 24, false), (2026, 'S', 102, 24, true)"
     )
+    conn.execute("CREATE TABLE game_schedule (season INTEGER, game_type VARCHAR, status VARCHAR)")
+    conn.execute(
+        "INSERT INTO game_schedule VALUES (2026, 'R', 'F'), (2026, 'R', 'F'), (2026, 'R', 'C'), "
+        "(2026, 'P', 'S')"
+    )
+    conn.execute("CREATE TABLE standings (season INTEGER, team_id INTEGER, wins INT, losses INT)")
+    conn.execute("INSERT INTO standings VALUES (2026, 135, 90, 72)")
     rows = [(2026, i, 300, 0.331) for i in range(1, 5)]
     rows += [(2026, 5, 299, 0.400), (2026, 6, 300, 0.329)]
     rows += [(2026, i, 400, 0.300) for i in range(7, 24)]
@@ -217,8 +224,8 @@ def test_auc_by_hand(conn: duckdb.DuckDBPyConnection, frozen: tuple[Path, str]) 
 @pytest.mark.parametrize(
     ("sql", "match"),
     [
-        ("INSERT INTO league_plate_appearances VALUES (2026, 'R', 24, true)", "24"),
-        ("DELETE FROM league_plate_appearances", "no plate-appearance feed"),
+        ("INSERT INTO league_plate_appearances VALUES (2026, 'R', 101, 24, true)", "24"),
+        ("DELETE FROM league_plate_appearances", "not a complete season"),
         (
             "UPDATE statcast_batting_expected SET woba = NULL WHERE year = 2026 AND player_id = 7",
             "null",
@@ -267,3 +274,33 @@ def test_every_reading_is_named(conn: duckdb.DuckDBPyConnection, frozen: tuple[P
     assert reading([20, 21, 22, 23]) == "below zero"
     assert reading([2, 12, 13, 23]) == "includes zero"
     assert reading([]) == "blocked: one class only"
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "UPDATE standings SET wins = 80",
+        "INSERT INTO game_schedule VALUES (2026, 'R', 'S')",
+        "INSERT INTO game_schedule VALUES (2026, 'R', 'F')",
+        "INSERT INTO league_plate_appearances VALUES (2026, 'R', 103, 1, true)",
+        "DELETE FROM standings",
+        "DELETE FROM game_schedule",
+    ],
+)
+def test_an_incomplete_season_is_blocked(
+    conn: duckdb.DuckDBPyConnection, frozen: tuple[Path, str], sql: str
+) -> None:
+    conn.execute(sql)
+    with pytest.raises(ValueError, match="not a complete season"):
+        score(conn, *frozen, _season_rows(conn, 2026)[1])
+
+
+def test_exactly_160_games_passes_and_an_empty_season_does_not(
+    conn: duckdb.DuckDBPyConnection, frozen: tuple[Path, str]
+) -> None:
+    conn.execute("UPDATE standings SET wins = 88, losses = 72")
+    assert score(conn, *frozen, _season_rows(conn, 2026)[1])["season"] == 2026
+    conn.execute("DELETE FROM game_schedule")
+    conn.execute("DELETE FROM league_plate_appearances")
+    with pytest.raises(ValueError, match="not a complete season"):
+        score(conn, *frozen, _season_rows(conn, 2026)[1])

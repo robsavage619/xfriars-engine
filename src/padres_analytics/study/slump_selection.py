@@ -20,6 +20,8 @@ SLOTS = (5, 10, 20)
 MIN_PA_ELIGIBLE = 300
 MIN_PA_LEAGUE = 50
 PRIOR = 660  # 220 PA at the selection year's weight of 3
+MIN_PADRES_GAMES = 160
+PADRES = 135
 BOOT_REPS = 10_000
 SEED = 20261219
 
@@ -114,6 +116,29 @@ def _season_rows(
     return rows, hashlib.sha256(json.dumps(rows).encode()).hexdigest()
 
 
+def _season_complete(conn: duckdb.DuckDBPyConnection, season: int) -> None:
+    """Stop unless the outcome season was played in full (a lockout or strike fails this)."""
+    stray, finals = conn.execute(
+        "SELECT count(*) FILTER (status NOT IN ('F', 'C')), count(*) FILTER (status = 'F') "
+        "FROM game_schedule WHERE season = ? AND game_type = 'R'",
+        [season],
+    ).fetchone() or (0, 0)
+    fed = conn.execute(
+        "SELECT count(DISTINCT game_pk) FROM league_plate_appearances "
+        "WHERE season = ? AND game_type = 'R'",
+        [season],
+    ).fetchone() or (0,)
+    row = conn.execute(
+        "SELECT wins + losses FROM standings WHERE season = ? AND team_id = ?", [season, PADRES]
+    ).fetchone()
+    games = row[0] if row else 0
+    if stray or not finals or finals != fed[0] or games < MIN_PADRES_GAMES:
+        raise ValueError(
+            f"blocked: {season} is not a complete season (unfinished {stray}, scheduled "
+            f"finals {finals}, in the feed {fed[0]}, Padres games {games})"
+        )
+
+
 def _outcomes(
     conn: duckdb.DuckDBPyConnection, season: int, ids: set[int], sha256: str
 ) -> tuple[dict[int, tuple[int, float]], float]:
@@ -189,7 +214,8 @@ def score(
     """Score a frozen file on the season after its selection season.
 
     Args:
-        conn: Connection holding ``statcast_batting_expected`` and ``league_plate_appearances``.
+        conn: Connection holding ``statcast_batting_expected``, ``league_plate_appearances``,
+            ``game_schedule`` and ``standings``.
         frozen: File written by ``freeze``.
         sha256: Hash recorded in the lab when the file was frozen.
         outcome_sha256: Hash of the outcome season's rows, recorded at the same time.
@@ -209,6 +235,7 @@ def score(
     season = plan["season"] + 1
     orders = plan["orders"]
     ids = orders["combined"]
+    _season_complete(conn, season)
     found, mean = _outcomes(conn, season, set(ids), outcome_sha256)
     played = {p: p in found and found[p][0] >= MIN_PA_ELIGIBLE for p in ids}
     rebound = {p: played[p] and found[p][1] > mean for p in ids}
