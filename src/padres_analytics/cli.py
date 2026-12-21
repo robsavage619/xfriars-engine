@@ -3524,6 +3524,9 @@ def lab_rehearse_forecast(
     credit: str = typer.Option(
         "raw", "--credit", help="raw (registered default) or six (only the six wOBA events)."
     ),
+    question: str | None = typer.Option(
+        None, "--question", help="Store the power figures against this lab question ID."
+    ),
 ) -> None:
     """Exploratory 30-day forecast rehearsal on completed seasons. Registers nothing."""
     from padres_analytics.ingest.runs import record_run
@@ -3547,6 +3550,13 @@ def lab_rehearse_forecast(
             }
         }
         run["content_sha256"] = report["plan_sha256"]
+        if question and not report["seasons_refused"]:
+            from padres_analytics.study import questions
+
+            if questions.latest(conn, question) is None:
+                typer.echo(f"refused: no question {question}", err=True)
+                raise typer.Exit(2)
+            report["rehearsal_id"] = forecast_rehearsal.record(conn, question, report)
     text = json.dumps(report, sort_keys=True, indent=2)
     if out:
         out.write_text(text + "\n", encoding="utf-8")

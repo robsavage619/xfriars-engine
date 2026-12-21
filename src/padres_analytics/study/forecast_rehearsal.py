@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
@@ -276,3 +276,36 @@ def rehearse(
         "by_season": by_season,
         "by_window": by_window,
     }
+
+
+def record(
+    conn: duckdb.DuckDBPyConnection,
+    question_id: str,
+    report: dict[str, Any],
+    now: datetime | None = None,
+) -> str:
+    """Store a complete rehearsal's power figures against a question and return its ID.
+
+    Args:
+        conn: Write-mode connection.
+        question_id: The lab question whose design this rehearsal covers.
+        report: The dict ``rehearse`` returned; the ``vs_actual`` arm is the primary.
+        now: Record time; defaults to the current time.
+
+    Raises:
+        RehearsalError: Some seasons were refused or no window was scored.
+    """
+    arm = report["summary"].get("vs_actual")
+    if report["seasons_refused"] or arm is None:
+        raise RehearsalError("an incomplete rehearsal cannot back a registration")
+    params = json.dumps(
+        {"credit": report["credit"], "seasons": report["seasons_requested"]}, sort_keys=True
+    )
+    now = now or datetime.now()
+    rid = hashlib.sha256(f"{question_id}|{report['plan_sha256']}|{now.isoformat()}".encode())
+    conn.execute(
+        "INSERT INTO lab_power_rehearsals VALUES (?, ?, ?, ?, ?, ?, ?)",
+        [rid.hexdigest()[:16], question_id, now, report["plan_sha256"], params,
+         arm["detectable_effect_points"], arm["pa_weighted_detectable_effect_points"]],
+    )  # fmt: skip
+    return rid.hexdigest()[:16]

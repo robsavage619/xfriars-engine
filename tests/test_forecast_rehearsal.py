@@ -170,3 +170,11 @@ def test_weighted_interval_matches_the_weighted_point_and_leaves_the_rest_alone(
     eq = fr.summarize(same)["vs_actual"]
     assert eq["pa_weighted_ci95_points"] == eq["ci95_points"]
     assert fr.summarize(rows) == fr.summarize(rows)
+
+
+def test_an_incomplete_rehearsal_is_not_recorded(db):
+    report = {"summary": {"n": 0}, "seasons_refused": {"2016": "x"}, "credit": "raw",
+              "seasons_requested": [2016], "plan_sha256": "abc"}  # fmt: skip
+    with pytest.raises(fr.RehearsalError, match="incomplete"):
+        fr.record(db, "q", report)
+    assert db.execute("SELECT COUNT(*) FROM lab_power_rehearsals").fetchone()[0] == 0

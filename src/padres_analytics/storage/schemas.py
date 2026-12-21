@@ -15,7 +15,7 @@ from padres_analytics.storage.history_tables import TABLES
 
 logger = logging.getLogger(__name__)
 
-SCHEMA_VERSION = 46
+SCHEMA_VERSION = 47
 
 DDL_STATEMENTS: tuple[str, ...] = (
     """
@@ -814,8 +814,16 @@ DDL_STATEMENTS: tuple[str, ...] = (
         est_cost DOUBLE, est_days INTEGER, reversal_plausible BOOLEAN, is_long BOOLEAN,
         prohibited_source BOOLEAN, player_ids INTEGER[], club_ids INTEGER[],
         mechanisms VARCHAR[], recorded_at TIMESTAMP NOT NULL,
-        detectable_effect DOUBLE, effect_bar DOUBLE,
+        effect_bar DOUBLE,
         PRIMARY KEY (question_id, revision)
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS lab_power_rehearsals (
+        rehearsal_id VARCHAR PRIMARY KEY, question_id VARCHAR NOT NULL,
+        recorded_at TIMESTAMP NOT NULL, plan_sha256 VARCHAR NOT NULL,
+        parameters VARCHAR NOT NULL, detectable_effect_points DOUBLE NOT NULL,
+        pa_weighted_detectable_effect_points DOUBLE NOT NULL
     )
     """,
     """
@@ -1436,7 +1444,6 @@ COLUMN_MIGRATIONS: tuple[tuple[str, str], ...] = (
     ("tweet_drafts", "reject_reason VARCHAR"),
     ("tweet_drafts", "first_reply VARCHAR"),
     ("board_cards", "facts_hash VARCHAR"),
-    ("lab_questions", "detectable_effect DOUBLE"),
     ("lab_questions", "effect_bar DOUBLE"),
 )
 
