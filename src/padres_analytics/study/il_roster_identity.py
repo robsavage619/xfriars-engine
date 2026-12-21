@@ -251,6 +251,18 @@ def _activated(by_player: dict[int, list[il.Leg]], day: date) -> set[int]:
     }
 
 
+def _shares(o: Outcome, done: list[Outcome]) -> bool:
+    """Another placement within the same few days took the same replacement."""
+    reach = BEFORE_DAYS + AFTER_DAYS
+    day = o.pairing.placement.day
+    return any(
+        x is not o
+        and x.replacement_id == o.replacement_id
+        and abs((x.pairing.placement.day - day).days) <= reach
+        for x in done
+    )
+
+
 def combine(
     recounted: il.Recount,
     by_player: dict[int, list[il.Leg]],
@@ -295,7 +307,6 @@ def combine(
         )
         out.append(Outcome(p, method, rid, name, roster_result, elig))
     done = [o for o in out if o.replacement_id is not None]
-    uses = Counter(o.replacement_id for o in done)
     return Combined(
         outcomes=out,
         frozen_alone=sum(1 for o in out if o.method == "transaction"),
@@ -309,7 +320,7 @@ def combine(
         returned_from_injured_list=sum(
             1 for o in done if o.roster and o.roster.returned_from_injured_list
         ),
-        shared_replacement=sum(1 for o in done if uses[o.replacement_id] > 1),
+        shared_replacement=sum(1 for o in done if _shares(o, done)),
     )
 
 
@@ -372,8 +383,8 @@ def render(recounted: il.Recount, c: Combined) -> str:
         + ", ".join(f"{k} {v}" for k, v in sorted(c.roster_statuses.items())),
         f"  of the roster identifications, {c.returned_from_injured_list} had the added pitcher "
         "activated from the injured list in the window (kept, flagged)",
-        f"  {c.shared_replacement} identified placements share one replacement with another "
-        "placement (kept, flagged: one pitcher cannot replace several)",
+        f"  {c.shared_replacement} identified placements within three days share one "
+        "replacement (kept, flagged: one pitcher cannot replace several)",
         f"eligibility pool, before-state: replacement in pool {c.eligible_before} of "
         f"{c.combined} = {c.pool_rate_before:.0%} (bar {pool_bar:.0%}) -> "
         f"{'MEETS' if c.pool_rate_before >= pool_bar else 'FAILS'}",
@@ -417,7 +428,8 @@ def proposed_revision(recounted: il.Recount, c: Combined) -> dict[str, Any]:
         f"outside the 40-man. Flags kept in the count: {c.returned_from_injured_list} "
         f"roster identifications had the added pitcher activated from the injured list in the "
         f"window, and {c.shared_replacement} identified placements share a replacement with "
-        f"another placement. Computed on the after-snapshots instead: {c.eligible_after} of "
+        f"another placement within three days. Computed on the after-snapshots instead: "
+        f"{c.eligible_after} of "
         f"{c.combined}. The 40-man replay from transactions matched the stored snapshot on "
         f"{recounted.replay_days_equal} of {recounted.replay_days} days and the dated API "
         f"40-man on {c.replay_days_equal} of {c.replay_days}. Options remaining and rights "
