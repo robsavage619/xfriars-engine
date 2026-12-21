@@ -217,3 +217,18 @@ def test_every_needed_roster_is_listed_once(
 
     assert len(wanted) == len(set(wanted)) == 8
     assert (ri.ACTIVE, date(2022, 5, 9)) in wanted and (ri.FORTY, date(2022, 7, 12)) in wanted
+
+
+def test_one_pitcher_cannot_stand_for_two_placements_without_being_flagged(
+    conn: duckdb.DuckDBPyConnection, tmp_path: Path
+) -> None:
+    conn.execute(
+        "INSERT INTO transaction_legs VALUES (4, 0, '2022-07-10', NULL, 'SC', "
+        "'San Diego Padres placed RHP P7 on the 15-day injured list.', NULL, ?, 7, 'P7')",
+        [PADRES],
+    )
+    _, combined = ri.run(conn, _cache(tmp_path))
+
+    assert combined.combined == 3  # both July placements take the same added pitcher
+    assert combined.shared_replacement == 2
+    assert "share one replacement" in ri.render(il.recount(conn), combined)
