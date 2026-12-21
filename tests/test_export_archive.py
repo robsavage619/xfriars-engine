@@ -73,8 +73,8 @@ def test_archive_combines_roles_before_ranking(
     assert [(p.war, p.rank) for p in card.roster] == [(1.5, 1), (1.5, 1), (-0.2, 3)]
     assert card.team_total_war == 2.8
     assert [(p.war_bat, p.war_pitch) for p in card.roster] == [
-        (1.5, None),
         (-0.5, 2.0),
+        (1.5, None),
         (None, -0.2),
     ]
     assert [(p.runs_off, p.runs_def, p.avg) for p in card.roster] == [
