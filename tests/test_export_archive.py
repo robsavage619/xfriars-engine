@@ -34,7 +34,23 @@ def test_archive_combines_roles_before_ranking(
         "CREATE TABLE main.player_season_batting AS SELECT 1 AS player_id, 1989 AS season, "
         "135 AS team_id, '.300' AS avg"
     )
+    padres_db.execute("DROP TABLE IF EXISTS main.lahman_teams")
+    padres_db.execute(
+        """
+        CREATE TABLE main.lahman_teams AS SELECT * FROM (VALUES
+            (1989, 'NL', 'W', 'SFG', 'San Francisco Giants', 1, 92, 70),
+            (1989, 'NL', 'W', 'SDP', 'San Diego Padres', 2, 89, 73),
+            (1989, 'NL', 'W', 'HOU', 'Houston Astros', 3, 86, 76),
+            (1989, 'NL', 'W', 'LAD', 'Los Angeles Dodgers', 4, 77, 83),
+            (1989, 'NL', 'W', 'CIN', 'Cincinnati Reds', 5, 75, 87),
+            (1989, 'NL', 'W', 'ATL', 'Atlanta Braves', 6, 63, 97),
+            (1989, 'NL', 'E', 'CHC', 'Chicago Cubs', 1, 93, 69)
+        ) AS t(yearID, lgID, divID, franchID, name, Rank, W, L)
+        """
+    )
     card = export_archive(padres_db, 1989, tmp_path)
+    assert (card.standing.wins, card.standing.losses, card.standing.games_behind) == (89, 73, 3.0)
+    assert card.standing.leader == "San Francisco Giants"
     assert [(p.war, p.rank) for p in card.roster] == [(1.5, 1), (1.5, 1), (-0.2, 3)]
     assert card.team_total_war == 2.8
     assert [(p.runs_off, p.runs_def, p.avg) for p in card.roster] == [

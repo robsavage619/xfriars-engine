@@ -27,6 +27,17 @@ class Stripe(_Strict):
     avg: FiniteFloat | None
 
 
+class Standing(_Strict):
+    """The club's division finish, from Lahman team rows."""
+
+    team: str
+    wins: int
+    losses: int
+    division_rank: int
+    leader: str
+    games_behind: FiniteFloat
+
+
 class SeasonCard(_Strict):
     """The public data behind one season's illustrated roster."""
 
@@ -35,7 +46,35 @@ class SeasonCard(_Strict):
     team_total_war: FiniteFloat
     source: str
     exported: str
+    standing: Standing
     roster: list[Stripe]
+
+
+def _standing(conn: duckdb.DuckDBPyConnection, season: int) -> Standing:
+    """Read the Padres' division race from lahman_teams; games behind is computed here."""
+    rows = conn.execute(
+        """
+        SELECT t.name, t.W, t.L, t.Rank, t.franchID
+        FROM lahman_teams t
+        JOIN lahman_teams p ON p.yearID = t.yearID AND p.lgID = t.lgID AND p.divID = t.divID
+        WHERE t.yearID = ? AND p.franchID = 'SDP'
+        ORDER BY t.Rank
+        """,
+        [season],
+    ).fetchall()
+    padres = [r for r in rows if r[4] == "SDP"]
+    if len(padres) != 1 or not rows or rows[0][3] != 1:
+        raise ExportError(f"Missing or ambiguous Lahman division rows for {season}")
+    name, wins, losses, rank, _ = padres[0]
+    leader, lead_w, lead_l, *_ = rows[0]
+    return Standing(
+        team=name,
+        wins=wins,
+        losses=losses,
+        division_rank=rank,
+        leader=leader,
+        games_behind=((lead_w - wins) + (losses - lead_l)) / 2,
+    )
 
 
 def export_archive(conn: duckdb.DuckDBPyConnection, season: int, out_dir: Path) -> SeasonCard:
@@ -67,8 +106,9 @@ def export_archive(conn: duckdb.DuckDBPyConnection, season: int, out_dir: Path) 
         season=season,
         players=len(rows),
         team_total_war=rows[0][3],
-        source="Baseball Reference WAR (hist.bwar_player_seasons); batting average, MLB Stats API",
+        source="Baseball Reference WAR; batting average, MLB Stats API; record, Lahman",
         exported=date.today().isoformat(),
+        standing=_standing(conn, season),
         roster=[
             Stripe(name=name, war=war, rank=rank, runs_off=off, runs_def=dfn, avg=avg)
             for name, war, rank, _, _, _, off, dfn, avg in rows
