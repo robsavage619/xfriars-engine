@@ -118,7 +118,7 @@ def export_archive(conn: duckdb.DuckDBPyConnection, season: int, out_dir: Path) 
         season=season,
         players=len(rows),
         team_total_war=rows[0][3],
-        source="Baseball Reference WAR; batting average, MLB Stats API; record, Lahman",
+        source="Baseball Reference WAR; batting average, MLB Stats API; record and awards, Lahman",
         exported=date.today().isoformat(),
         standing=_standing(conn, season),
         roster=[
