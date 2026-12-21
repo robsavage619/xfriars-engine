@@ -339,8 +339,13 @@ class RejectBody(BaseModel):
     reason: str | None = None
 
 
-def _checked_reason(body: RejectBody | None) -> str | None:
-    reason = body.reason if body else None
+def _checked_reason(body: RejectBody | None, *, required: bool = False) -> str | None:
+    reason = (body.reason if body else None) or None
+    if reason is None and required:
+        raise HTTPException(
+            status_code=422,
+            detail=f"A reason is required; use one of {sorted(REJECT_REASONS)}",
+        )
     if reason is not None and reason not in REJECT_REASONS:
         raise HTTPException(
             status_code=422,
@@ -465,8 +470,12 @@ def get_candidate_card(candidate_id: str) -> FileResponse:
 
 @app.post("/api/candidates/{candidate_id}/reject")
 def reject_candidate(candidate_id: str, body: RejectBody | None = None) -> dict[str, str]:
-    """Reject a new candidate — curation kill switch. Only 'new' can be rejected."""
-    reason = _checked_reason(body)
+    """Reject a new candidate — curation kill switch. Only 'new' can be rejected.
+
+    A reason is required: the learning loop reads it, and a rejection without one
+    teaches nothing and cannot be told apart from a misclick.
+    """
+    reason = _checked_reason(body, required=True)
     conn = _rw()
     try:
         row = conn.execute(

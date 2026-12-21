@@ -179,3 +179,14 @@ def test_a_draft_with_no_source_cannot_be_approved(client: TestClient) -> None:
 def test_queue_endpoint(client: TestClient) -> None:
     body = client.get("/api/queue").json()
     assert body["leads"] and "ship_rate" in body
+
+
+def test_a_candidate_cannot_be_rejected_without_a_reason(client: TestClient) -> None:
+    """Twenty-five rejected cards carry no reason; the writer is what lets that happen."""
+    assert client.post("/api/candidates/bare/reject").status_code == 422
+    assert client.post("/api/candidates/bare/reject", json={}).status_code == 422
+    assert client.post("/api/candidates/bare/reject", json={"reason": ""}).status_code == 422
+    conn = duckdb.connect(str(api.DUCKDB_PATH))
+    assert conn.execute(
+        "SELECT status, reject_reason FROM stat_candidates WHERE candidate_id='bare'"
+    ).fetchone() == ("new", None)
