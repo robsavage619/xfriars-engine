@@ -22,6 +22,7 @@ from padres_analytics.board import add_card
 from padres_analytics.caption import build_caption, caption_audit, first_reply
 from padres_analytics.detect.angles import StoryAngle, _stat_tokens, discover
 from padres_analytics.detect.reconcile import ReconcileError, check_coherence, verify_angle
+from padres_analytics.ingest.runs import record_run
 from padres_analytics.predict import (
     gradable_spec,
     grade_predictions,
@@ -225,6 +226,38 @@ def _roster_note(conn: duckdb.DuckDBPyConnection, now: datetime | None = None) -
 
 
 def run_briefing(
+    conn: duckdb.DuckDBPyConnection,
+    season: int,
+    *,
+    as_of: date | None = None,
+    out_dir: Path,
+    render_fn: RenderFn = render_angle,
+    site_dir: Path | None = None,
+) -> Briefing:
+    """Run the daily routine and return what's ready for approval.
+
+    Leaves one ``daily/briefing`` row in ``ingest_runs``: what was logged, graded
+    and queued, or an incomplete row if the routine raised. Without it the
+    heartbeat could stop and nothing recorded would show it.
+    """
+    today = as_of or date.today()
+    with record_run(conn, "daily/briefing", note=today.isoformat()) as run:
+        briefing = _briefing(
+            conn, season, as_of=today, out_dir=out_dir, render_fn=render_fn, site_dir=site_dir
+        )
+        run["rows_written"] = 1 if briefing.story is not None else 0
+        run["coverage_through"] = today
+        run["counts"] = {
+            "predictions_logged": briefing.logged,
+            "predictions_graded": sum(briefing.graded.values()),
+            "story_queued": briefing.story is not None,
+            "warnings": len(briefing.warnings),
+            "notes": len(briefing.notes),
+        }
+    return briefing
+
+
+def _briefing(
     conn: duckdb.DuckDBPyConnection,
     season: int,
     *,

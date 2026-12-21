@@ -239,7 +239,7 @@ def _emit(conn, cands, mode: Literal["off", "advisory", "strict"], **kw):
     reg.scan = ScanConfig(investing_mode=mode, **kw)
     original = base._open_budget
 
-    def patched(c):
+    def patched(c, status=None):
         from padres_analytics.detect.investing import load_account
 
         if mode == "off":

@@ -1017,6 +1017,9 @@ class GenericScanner:
     #: claims it charged for. Never a gate.
     last_battery_size: int | None = None
 
+    #: Survivors at each gate of the last run, for the run record. Reporting only.
+    last_gates: dict[str, int] | None = None
+
     def run(
         self,
         conn: duckdb.DuckDBPyConnection,
@@ -1109,6 +1112,7 @@ class GenericScanner:
             contrast_candidates = [*contrast_candidates, *shift_candidates]
 
         if not all_hits and not contrast_candidates:
+            self.last_gates = {"hits": 0, "contrasts": 0}
             return []
 
         # Contrast candidates are built directly rather than as _Hits, so they
@@ -1120,8 +1124,10 @@ class GenericScanner:
         # Gate: rarity floor, then dedup to ONE strongest hit per (player, metric).
         # Collapsing across lenses kills the "same player, same metric, 3 cards" spam.
         floored = [h for h in all_hits if h.lens_result.rarity >= scan_cfg.min_rarity]
+        above_floor = len(floored)
         largest_population = max((h.population_size for h in all_hits), default=0)
         floored = self._apply_fdr(floored, scan_cfg, battery_size, largest_population)
+        after_fdr = len(floored)
         best: dict[tuple[int, str], _Hit] = {}
         for h in floored:
             key = (h.player_id, h.metric.id)
@@ -1222,6 +1228,14 @@ class GenericScanner:
         # last_battery_size lets the caller tell emit() how many comparisons sat
         # behind these claims; it is reporting only, never a gate.
         self.last_battery_size = battery_size
+        self.last_gates = {
+            "hits": len(all_hits),
+            "contrasts": len(contrast_candidates),
+            "above_rarity_floor": above_floor,
+            "after_fdr": after_fdr,
+            "after_dedup": len(surviving_hits),
+            "candidates_built": len(candidates),
+        }
         return self._rank_with_priors(conn, candidates, scan_cfg)
 
     @staticmethod

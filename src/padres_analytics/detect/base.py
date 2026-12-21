@@ -7,10 +7,11 @@ import logging
 from collections import Counter
 from dataclasses import dataclass
 from datetime import date
-from typing import TYPE_CHECKING, Protocol, runtime_checkable
+from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 
 from padres_analytics.detect.candidates import StatCandidate
 from padres_analytics.detect.scoring import min_novelty_threshold
+from padres_analytics.ingest.runs import record_run
 
 if TYPE_CHECKING:
     import duckdb
@@ -151,19 +152,28 @@ class _Budget:
     season: int
 
 
-def _open_budget(conn: duckdb.DuckDBPyConnection) -> _Budget | None:
+def _open_budget(
+    conn: duckdb.DuckDBPyConnection, status: dict[str, str] | None = None
+) -> _Budget | None:
     """Load the season's alpha-wealth, or None when the budget is off/unavailable.
 
     A missing ledger or an unreadable registry must not take a detector run down
-    with it, but it is logged: a silently skipped budget is indistinguishable
-    from a solvent one.
+    with it. It is logged and, through ``status``, handed to the caller to put in
+    the run record: a budget that did not charge a run must show on that run.
+
+    Args:
+        conn: A write-mode connection to padres.db.
+        status: Filled with ``budget`` set to ``off``, ``ok`` or ``unavailable``
+            and, when unavailable, ``reason``.
     """
+    status = status if status is not None else {}
     try:
         from padres_analytics.detect.investing import load_account
         from padres_analytics.detect.registry import load_registry
 
         cfg = load_registry().scan
         if cfg.investing_mode == "off":
+            status["budget"] = "off"
             return None
         season = date.today().year
         account = load_account(
@@ -172,9 +182,12 @@ def _open_budget(conn: duckdb.DuckDBPyConnection) -> _Budget | None:
             alpha=cfg.investing_alpha,
             gamma=cfg.investing_gamma,
         )
+        status["budget"] = "ok"
         return _Budget(account, cfg.investing_mode, account.wealth, season)
     except Exception as exc:
         logger.warning("emit: alpha-investing budget unavailable, claims not charged: %s", exc)
+        status["budget"] = "unavailable"
+        status["reason"] = f"{type(exc).__name__}: {exc}"
         return None
 
 
@@ -357,6 +370,8 @@ def emit(
     candidates: list[StatCandidate],
     *,
     battery_size: int | None = None,
+    detector: str | None = None,
+    gates: dict[str, int] | None = None,
 ) -> int:
     """Write candidates to stat_candidates, skipping below-threshold and duplicates.
 
@@ -379,7 +394,12 @@ def emit(
 
     Only *new* claims are charged. A duplicate is the same claim restated, not a
     fresh hypothesis test, and charging it would bill the search twice for one
-    question.
+    question. A restatement includes the same figures under a new ``candidate_id``
+    because a presentation field changed (see :func:`_restated_by`).
+
+    Every call writes one ``ingest_runs`` row, ``detect/<detector>``, with the count
+    at each gate and whether the budget was available. A failure leaves the row
+    incomplete.
 
     Args:
         conn: A write-mode connection to padres.db.
@@ -388,17 +408,91 @@ def emit(
             only to record how much of the multiplicity the budget did not pay
             for; paths that cannot count their own battery record 0 rather than
             guessing.
+        detector: Name for the run record when ``candidates`` is empty or mixed.
+            An empty run is still a run: a detector that found nothing is the
+            figure a yield audit needs.
+        gates: Survivor counts the caller measured before emit (hits, rarity
+            floor, FDR, dedup), kept in the run record beside emit's own.
 
     Returns:
         Number of new rows inserted.
     """
+    names = Counter(c.detector for c in candidates)
+    label = detector or (next(iter(names)) if len(names) == 1 else "mixed" if names else "emit")
+    as_ofs = [c.as_of for c in candidates]
+    with record_run(conn, f"detect/{label}") as run:
+        stats: dict[str, Any] = {"budget_status": {}}
+        inserted = _write_candidates(conn, candidates, battery_size, stats)
+        status = stats.pop("budget_status")
+        run["rows_written"] = inserted
+        run["coverage_through"] = max(as_ofs) if as_ofs else None
+        run["counts"] = {
+            "received": len(candidates),
+            "detectors": dict(sorted(names.items())),
+            "battery_size": battery_size,
+            "budget": status.get("budget", "not_opened"),
+            **({"gates": gates} if gates else {}),
+            **stats,
+            "inserted": inserted,
+        }
+        unavailable = status.get("budget") == "unavailable"
+        run["checks"] = {
+            "budget_available": {
+                "ok": not unavailable,
+                "detail": status.get("reason", status.get("budget", "not_opened")),
+            }
+        }
+    return inserted
+
+
+def _restated_by(conn: duckdb.DuckDBPyConnection, candidate: StatCandidate) -> str | None:
+    """Id of a live card that already says this claim with these figures, if any.
+
+    ``candidate_id`` hashes the whole facts dict, so a changed card hint or source
+    label made one claim two ids and put both on the Board. Same claim key and the
+    same headline and figures is the same claim restated, whatever the wrapping.
+    Superseded rows are not live, so a figure that moved back is left to the
+    revival path.
+    """
+    mine = (candidate.facts_json.get("headline"), candidate.facts_json.get("facts"))
+    rows = conn.execute(
+        """
+        SELECT candidate_id, facts_json FROM stat_candidates
+        WHERE detector = ? AND subject = ? AND candidate_id != ? AND status != 'superseded'
+          AND (payload_kind != 'spatial' OR coverage_window = ?)
+        ORDER BY ingested_at, candidate_id
+        """,
+        [candidate.detector, candidate.subject, candidate.candidate_id, candidate.coverage_window],
+    ).fetchall()
+    for cid, raw in rows:
+        theirs = json.loads(raw) if isinstance(raw, str) else (raw or {})
+        if (theirs.get("headline"), theirs.get("facts")) == mine:
+            return str(cid)
+    return None
+
+
+def _write_candidates(
+    conn: duckdb.DuckDBPyConnection,
+    candidates: list[StatCandidate],
+    battery_size: int | None,
+    stats: dict[str, Any],
+) -> int:
+    """Score, dedupe, charge and insert; ``stats`` receives what happened at each gate."""
     from padres_analytics.detect.interest import score_candidate
     from padres_analytics.detect.sql import franchise_player_ids, franchise_player_names
 
     threshold = min_novelty_threshold()
     franchise_ids = franchise_player_ids(conn)
     franchise_names = franchise_player_names(conn)
-    budget = _open_budget(conn)
+    stats.update(
+        suppressed_dull=0,
+        duplicate_id=0,
+        duplicate_claim=0,
+        charged=0,
+        budget_refused=0,
+        unscored=0,
+    )
+    budget = _open_budget(conn, stats["budget_status"])
     inserted = 0
     batch_ids = {c.candidate_id for c in candidates}
     unscored: list[str] = []
@@ -426,6 +520,7 @@ def emit(
                 "; ".join(interest.flags) or "no reason recorded",
             )
             # Dull now still means the old figures are stale.
+            stats["suppressed_dull"] += 1
             _supersede(conn, c, batch_ids)
             continue
 
@@ -445,7 +540,15 @@ def emit(
                 [c.candidate_id],
             )
             _supersede(conn, c, batch_ids)
+            stats["duplicate_id"] += 1
             logger.debug("Duplicate candidate %s — skipping", c.candidate_id)
+            continue
+
+        twin = _restated_by(conn, c)
+        if twin is not None:
+            _supersede(conn, c, batch_ids | {twin})
+            stats["duplicate_claim"] += 1
+            logger.info("Candidate %s restates %s — skipping", c.candidate_id, twin)
             continue
 
         if budget is not None and not _fund(budget, c, charges):
@@ -483,7 +586,13 @@ def emit(
 
     if budget is not None:
         _settle(conn, budget, charges, battery_size)
+        stats["charged"] = len(charges)
+        stats["budget_refused"] = sum(1 for _, _, c, _ in charges if not c.rejected)
+        stats["budget_mode"] = budget.mode
+        stats["wealth_before"] = budget.opening
+        stats["wealth_after"] = budget.account.wealth
 
+    stats["unscored"] = len(unscored)
     if unscored:
         # Loud on purpose. A detector with no evidence is scored on stakes and
         # tension alone, and its surprise term is *absent* rather than measured —
