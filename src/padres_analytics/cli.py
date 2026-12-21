@@ -212,7 +212,7 @@ def detect_run(
                 typer.echo(f"Detector {det.name} failed: {exc}", err=True)
                 raise typer.Exit(ERR) from exc
 
-            n = emit(conn, candidates)
+            n = emit(conn, candidates, detector=det.name)
             typer.echo(f"  {det.name}: {len(candidates)} found, {n} new")
             total += n
 
@@ -2380,6 +2380,8 @@ def scan_run(
 
         if not candidates:
             typer.echo("scan: no candidates surfaced.")
+            if not dry_run and not output_json:
+                emit(conn, [], detector="scan", gates=getattr(scanner, "last_gates", None))
             return
 
         if output_json:
@@ -2398,7 +2400,13 @@ def scan_run(
         if not dry_run:
             # Optional per-detector: only the scanner counts its own battery.
             battery = getattr(scanner, "last_battery_size", None)
-            n = emit(conn, candidates[:effective_k], battery_size=battery)
+            n = emit(
+                conn,
+                candidates[:effective_k],
+                battery_size=battery,
+                detector="scan",
+                gates=getattr(scanner, "last_gates", None),
+            )
             typer.echo(f"\n{n} new candidate(s) written.")
         else:
             typer.echo("\n[dry-run] no writes.")
@@ -2499,7 +2507,7 @@ def hypothesize_scan(
         if dry_run:
             typer.echo("\n[dry-run] no candidate writes.")
         else:
-            n = emit(conn, candidates)
+            n = emit(conn, candidates, detector="hypothesis")
             typer.echo(f"\n{n} new candidate(s) written.")
 
 
