@@ -10,6 +10,7 @@ from padres_analytics.storage.schemas import initialize
 from padres_analytics.study import questions as qs
 
 NOW = datetime(2027, 6, 9, 9, 0)  # a Wednesday
+POWER = {"detectable_effect": 0.8, "effect_bar": 1.0}
 
 
 @pytest.fixture
@@ -53,7 +54,9 @@ def test_revisions_append_and_moves_are_checked(db):
         qs.revise(db, qid, {"state": "supported", "lesson": "x"}, NOW)
     with pytest.raises(qs.QuestionError, match="registered_design"):
         qs.revise(db, qid, {"state": "registered"}, NOW)
-    qs.revise(db, qid, {"state": "registered", "registered_design": "endpoint WAR, n=200"}, NOW)
+    qs.revise(
+        db, qid, {"state": "registered", "registered_design": "endpoint WAR, n=200", **POWER}, NOW
+    )
     rows = db.execute(
         "SELECT revision, state, owner FROM lab_questions ORDER BY revision"
     ).fetchall()
@@ -62,12 +65,28 @@ def test_revisions_append_and_moves_are_checked(db):
         qs.revise(db, qid, {"horizon": "5 years"}, NOW)
 
 
+def test_registering_refuses_a_design_that_cannot_see_its_bar(db):
+    qid = qs.propose(db, fields(), NOW)
+    qs.revise(db, qid, {"state": "exploratory"}, NOW)
+    design = {"state": "registered", "registered_design": "six-event wOBA"}
+    with pytest.raises(qs.QuestionError, match="needs a rehearsal"):
+        qs.revise(db, qid, design, NOW)
+    weak = {"detectable_effect": 1.075, "effect_bar": 1.0}
+    with pytest.raises(
+        qs.QuestionError, match=r"detectable effect 1\.075 is worse than the bar 1\.0"
+    ):
+        qs.revise(db, qid, {**design, **weak}, NOW)
+    assert qs.revise(db, qid, {"owner": "rob", **weak}, NOW) == 3  # exploratory keeps it
+    assert (qs.latest(db, qid) or {})["state"] == "exploratory"
+    assert qs.revise(db, qid, {**design, **POWER}, NOW) == 4
+
+
 def test_applying_the_same_revision_twice_writes_one(db):
     qid = qs.propose(db, fields(), NOW)
     qs.revise(db, qid, {"state": "exploratory"}, NOW)
     change = {
         "state": "registered", "registered_design": "six-event wOBA", "as_of": "2026-12-18",
-        "est_cost": 0.0, "is_long": False, "evidence_ids": ["e1"],
+        "est_cost": 0.0, "is_long": False, "evidence_ids": ["e1"], **POWER,
     }  # fmt: skip
     assert qs.revise(db, qid, change, NOW) == 3
     with pytest.raises(qs.QuestionError, match=f"{qid} revision 3 already has these values"):

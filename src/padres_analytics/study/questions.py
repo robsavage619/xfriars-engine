@@ -21,6 +21,7 @@ OPTIONAL = (
     "revisit_trigger", "supersedes", "registered_design", "blocked_reason", "kind",
     "decision_by", "expires_on", "revisit_on", "est_cost", "est_days", "reversal_plausible",
     "is_long", "prohibited_source", "player_ids", "club_ids", "mechanisms",
+    "detectable_effect", "effect_bar",
 )  # fmt: skip
 MOVES = {
     "proposed": {"exploratory", "retired"},
@@ -114,6 +115,21 @@ def alias(
     )
 
 
+def _check_power(row: dict[str, Any]) -> None:
+    """Refuse to spend the look on a design its own rehearsal says cannot see the bar."""
+    got, bar = row.get("detectable_effect"), row.get("effect_bar")
+    if got is None or bar is None:
+        raise QuestionError(
+            "registered needs a rehearsal: set detectable_effect (from the rehearsal) "
+            "and effect_bar; stay exploratory until the design has one"
+        )
+    if got > bar:
+        raise QuestionError(
+            f"underpowered: rehearsal detectable effect {got} is worse than the bar {bar}; "
+            "no look spent. Widen the design or move the bar before registering"
+        )
+
+
 def revise(
     conn: duckdb.DuckDBPyConnection,
     qid: str,
@@ -125,7 +141,8 @@ def revise(
     Raises:
         QuestionError: Unknown ID or field, identity change, no change from the current
             revision, illegal state move, or a missing lesson, registered design, blocked
-            reason or evidence.
+            reason or evidence, or a move to registered with no rehearsal power figures
+            or a detectable effect above the bar.
     """
     cur = latest(conn, qid)
     if cur is None:
@@ -151,6 +168,8 @@ def revise(
             raise QuestionError("reopening a retired question needs new evidence_ids")
     if new == "registered" and not str(row.get("registered_design") or "").strip():
         raise QuestionError("registered needs registered_design")
+    if new == "registered" and cur["state"] != "registered":
+        _check_power(row)
     if new in CLOSED and not str(row.get("lesson") or "").strip():
         raise QuestionError(f"{new} needs a lesson")
     if new == "blocked":
