@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING
 import pytest
 from typer.testing import CliRunner
 
-from padres_analytics import cli, daily
+from padres_analytics import cli, daily, predict
 from padres_analytics.detect import angles as angles_mod
 from padres_analytics.detect.angles import Stat, StoryAngle
 from padres_analytics.predict import log_predictions
@@ -113,7 +113,7 @@ def test_daily_logs_nothing_once_the_season_is_over(
     padres_db: duckdb.DuckDBPyConnection, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _pitching(padres_db, 10)
-    monkeypatch.setattr(daily, "expected_through", lambda *a: date(2026, 6, 1))
+    monkeypatch.setattr(predict, "expected_through", lambda *a: date(2026, 6, 1))
 
     b = _brief(padres_db, monkeypatch, 1)
 

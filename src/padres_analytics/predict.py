@@ -37,6 +37,7 @@ from datetime import date, datetime, timedelta
 from typing import TYPE_CHECKING
 
 from padres_analytics.config import PADRES_TEAM_ID
+from padres_analytics.storage.coverage import expected_through
 
 if TYPE_CHECKING:
     import duckdb
@@ -240,27 +241,61 @@ def log_predictions(
     *,
     as_of: date | None = None,
     horizon_days: int = DEFAULT_HORIZON_DAYS,
+    skipped: dict[str, int] | None = None,
 ) -> int:
     """Log the falsifiable angles as open predictions; return how many were written.
 
     Idempotent per subject: a detector with an already-open prediction for the same
     player is skipped, as is a graded call whose season, baseline and target are
     unchanged, so re-running on the same data doesn't double-log.
+
+    A finished season logs nothing: its numbers cannot move, so a call on them
+    could only grade as a push.
+
+    Args:
+        conn: Write connection.
+        angles: Candidate angles; only the registered falsifiable ones are considered.
+        season: Season the calls are about.
+        as_of: Prediction date; defaults to today.
+        horizon_days: Days until a call comes due. Must be at least 1.
+        skipped: When given, filled with ``reason -> count`` for every gradable
+            angle that was not logged (``season_over``, ``missing_subject``,
+            ``missing_stat``, ``already_logged``).
+
+    Raises:
+        ValueError: If ``horizon_days`` leaves the call with no maturity window.
     """
+    if horizon_days < 1:
+        raise ValueError(f"horizon_days={horizon_days}: a prediction needs a maturity window")
     _ensure_columns(conn)
     today = as_of or date.today()
     resolves_by = today + timedelta(days=horizon_days)
     now = datetime.now()  # local wall-clock is fine for a posting timestamp
+    gradable = [a for a in angles if gradable_spec(a.key) is not None]
+
+    def skip(reason: str) -> None:
+        if skipped is not None:
+            skipped[reason] = skipped.get(reason, 0) + 1
+
+    if gradable and expected_through(conn, season, today) < today:
+        for _ in gradable:
+            skip("season_over")
+        return 0
     logged = 0
-    for angle in angles:
+    for angle in gradable:
         grade = gradable_spec(angle.key)
-        if grade is None or angle.subject_id is None:
+        if grade is None:
+            continue
+        if angle.subject_id is None:
+            skip("missing_subject")
             continue
         baseline = _stat_value(angle, grade.baseline_key)
         target = _stat_value(angle, grade.target_key)
         if baseline is None or target is None:
+            skip("missing_stat")
             continue
         if _already_logged(conn, angle.key, angle.subject_id, season, baseline, target):
+            skip("already_logged")
             continue
         expected_dir = "down" if target < baseline else "up"
         conn.execute(

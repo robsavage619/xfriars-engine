@@ -30,7 +30,7 @@ from padres_analytics.predict import (
     scorecard,
 )
 from padres_analytics.render.story_infographic import card_stem, render_angle
-from padres_analytics.storage.coverage import expected_through, gate_lenses
+from padres_analytics.storage.coverage import gate_lenses
 from padres_analytics.tweets.verify import digit_audit
 
 logger = logging.getLogger(__name__)
@@ -54,6 +54,7 @@ class Briefing:
     scorecard: dict[str, object]
     warnings: list[str] = field(default_factory=list)  # caption_audit on the post
     notes: list[str] = field(default_factory=list)
+    skipped: dict[str, int] = field(default_factory=dict)  # calls not logged, by reason
 
 
 def _run_hypothesis_cycle(conn: duckdb.DuckDBPyConnection, today: date) -> list[str]:
@@ -186,12 +187,10 @@ def _refresh_cutting_room(conn: duckdb.DuckDBPyConnection, site_dir: Path | None
 
 def _log_calls(
     conn: duckdb.DuckDBPyConnection, angles: list[StoryAngle], season: int, today: date
-) -> tuple[int, list[str]]:
+) -> tuple[int, list[str], dict[str, int]]:
     """Log every verified falsifiable call, not only the story that gets a card."""
-    # A finished season's numbers cannot move, so a call on them could never resolve.
-    if expected_through(conn, season, today) < today:
-        return 0, [f"Predictions not logged: the {season} season is over."]
     notes: list[str] = []
+    skipped: dict[str, int] = {}
     verified: list[StoryAngle] = []
     for angle in angles:
         if gradable_spec(angle.key) is None:
@@ -200,11 +199,16 @@ def _log_calls(
             verify_angle(conn, angle)
         except ReconcileError as exc:
             notes.append(f"Prediction not logged ({angle.key}): {exc}")
+            skipped["unverified"] = skipped.get("unverified", 0) + 1
             continue
         verified.append(angle)
-    logged = log_predictions(conn, verified, season, as_of=today)
+    if not verified and not skipped:
+        skipped["no_luck_angle"] = 1
+    logged = log_predictions(conn, verified, season, as_of=today, skipped=skipped)
+    if skipped.get("season_over"):
+        notes.append(f"Predictions not logged: the {season} season is over.")
     notes.append(f"Logged {logged} new prediction(s).")
-    return logged, notes
+    return logged, notes, skipped
 
 
 def _roster_note(conn: duckdb.DuckDBPyConnection, now: datetime | None = None) -> list[str]:
@@ -249,6 +253,7 @@ def run_briefing(
         run["coverage_through"] = today
         run["counts"] = {
             "predictions_logged": briefing.logged,
+            "predictions_skipped": briefing.skipped,
             "predictions_graded": sum(briefing.graded.values()),
             "story_queued": briefing.story is not None,
             "warnings": len(briefing.warnings),
@@ -317,19 +322,19 @@ def _briefing(
 
     angles, refused = gate_lenses(conn, discover(conn, season, as_of=today), season, today)
     notes.extend(refused)
-    logged, log_notes = _log_calls(conn, angles, season, today)
+    logged, log_notes, skips = _log_calls(conn, angles, season, today)
     notes.extend(log_notes)
     card = scorecard(conn)  # again, so today's calls count as open
     if not angles:
         notes.append("No story cleared the significance gates today.")
-        return Briefing(None, None, None, None, logged, graded, card, [], notes)
+        return Briefing(None, None, None, None, logged, graded, card, [], notes, skips)
 
     chosen = angles[0]
     try:
         verify_angle(conn, chosen)
     except ReconcileError as exc:
         notes.append(f"Top story ({chosen.key}) failed source verification: {exc}")
-        return Briefing(None, None, None, None, logged, graded, card, [], notes)
+        return Briefing(None, None, None, None, logged, graded, card, [], notes, skips)
 
     # verify_angle proves each claim against source one at a time; it cannot see
     # two individually-correct claims that contradict each other across
@@ -349,11 +354,13 @@ def _briefing(
     offenders = digit_audit(caption, facts)
     if offenders:
         notes.append(f"Top story ({chosen.key}) failed the caption digit audit: {offenders}")
-        return Briefing(None, None, None, None, logged, graded, card, [], notes)
+        return Briefing(None, None, None, None, logged, graded, card, [], notes, skips)
 
     image = render_fn(chosen, out_dir, card_stem("daily", chosen, season))
     reply = first_reply(chosen)
     warnings = caption_audit(caption)
     add_card(conn, chosen, str(image), kind="season_story", reconciled=True, caption=caption)
     notes.append(f"Queued {chosen.key} on the Board for approval.")
-    return Briefing(chosen, caption, reply, str(image), logged, graded, card, warnings, notes)
+    return Briefing(
+        chosen, caption, reply, str(image), logged, graded, card, warnings, notes, skips
+    )

@@ -1083,8 +1083,13 @@ def predictions_log_cmd(
     with connect() as conn:
         _require_fresh(conn, ref_season)
         angles = discover(conn, ref_season, as_of=_la_today())
-        n = log_predictions(conn, angles, ref_season, as_of=_la_today(), horizon_days=horizon)
+        skipped: dict[str, int] = {}
+        n = log_predictions(
+            conn, angles, ref_season, as_of=_la_today(), horizon_days=horizon, skipped=skipped
+        )
     typer.echo(f"Logged {n} prediction(s), due in {horizon} days.")
+    if skipped:
+        typer.echo(f"Not logged: {', '.join(f'{k} x{v}' for k, v in sorted(skipped.items()))}.")
 
 
 @predictions_app.command("grade")
