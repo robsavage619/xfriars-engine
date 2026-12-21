@@ -29,6 +29,8 @@ class Stripe(_Strict):
     runs_def: FiniteFloat | None
     avg: FiniteFloat | None
     awards: list[str]
+    war_bat: FiniteFloat | None
+    war_pitch: FiniteFloat | None
 
 
 class Standing(_Strict):
@@ -89,7 +91,9 @@ def export_archive(conn: duckdb.DuckDBPyConnection, season: int, out_dir: Path) 
             SELECT bref_id, min(name_common) AS player, round(sum(war), 1) AS value,
                    sum(war) AS raw_war, count(*) - count(war) AS missing,
                    min(mlb_id) AS mlb_id, round(sum(runs_above_avg_off), 1) AS runs_off,
-                   round(sum(runs_above_avg_def), 1) AS runs_def
+                   round(sum(runs_above_avg_def), 1) AS runs_def,
+                   round(sum(war) FILTER (WHERE role = 'B'), 2) AS war_bat,
+                   round(sum(war) FILTER (WHERE role = 'P'), 2) AS war_pitch
             FROM hist.bwar_player_seasons
             WHERE year_id = ? AND team_id = 'SDP'
             GROUP BY bref_id
@@ -101,7 +105,7 @@ def export_archive(conn: duckdb.DuckDBPyConnection, season: int, out_dir: Path) 
         )
         SELECT player, value, rank() OVER (ORDER BY value DESC),
                round(sum(raw_war) OVER (), 1), missing, bref_id, runs_off, runs_def,
-               try_cast(b.avg AS DOUBLE), coalesce(h.names, [])
+               try_cast(b.avg AS DOUBLE), coalesce(h.names, []), war_bat, war_pitch
         FROM roster
         LEFT JOIN honors h USING (bref_id)
         LEFT JOIN main.player_season_batting b
@@ -142,9 +146,17 @@ def export_archive(conn: duckdb.DuckDBPyConnection, season: int, out_dir: Path) 
         standing=_standing(conn, season),
         roster=[
             Stripe(
-                name=name, war=war, rank=rank, runs_off=off, runs_def=dfn, avg=avg, awards=awards
+                name=name,
+                war=war,
+                rank=rank,
+                runs_off=off,
+                runs_def=dfn,
+                avg=avg,
+                awards=awards,
+                war_bat=bat,
+                war_pitch=pitch,
             )
-            for name, war, rank, _, _, _, off, dfn, avg, awards in rows
+            for name, war, rank, _, _, _, off, dfn, avg, awards, bat, pitch in rows
         ],
     )
     out_dir.mkdir(parents=True, exist_ok=True)

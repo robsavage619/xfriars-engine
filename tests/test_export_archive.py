@@ -22,13 +22,15 @@ def test_archive_combines_roles_before_ranking(
     padres_db.execute("CREATE SCHEMA hist")
     padres_db.execute("""
         CREATE TABLE hist.bwar_player_seasons AS SELECT * FROM (VALUES
-            ('a', 'A', 1989, 'SDP', 2.0, 1, 10.0, -4.0),
-            ('a', 'A', 1989, 'SDP', -0.5, 1, NULL, NULL),
-            ('b', 'B', 1989, 'SDP', 1.5, 2, 3.0, 1.0), ('b', 'B', 1989, 'SF', 1.0, 2, 1.0, 1.0),
-            ('c', 'C', 1989, 'SDP', -0.2, 3, NULL, NULL),
-            ('d', 'D', 1989, 'SF', 4.0, 4, 1.0, 1.0), ('a', 'A', 1990, 'SDP', 3.0, 1, 1.0, 1.0)
+            ('a', 'A', 1989, 'SDP', 2.0, 1, 10.0, -4.0, 'P'),
+            ('a', 'A', 1989, 'SDP', -0.5, 1, NULL, NULL, 'B'),
+            ('b', 'B', 1989, 'SDP', 1.5, 2, 3.0, 1.0, 'B'),
+            ('b', 'B', 1989, 'SF', 1.0, 2, 1.0, 1.0, 'P'),
+            ('c', 'C', 1989, 'SDP', -0.2, 3, NULL, NULL, 'P'),
+            ('d', 'D', 1989, 'SF', 4.0, 4, 1.0, 1.0, 'B'),
+            ('a', 'A', 1990, 'SDP', 3.0, 1, 1.0, 1.0, 'B')
         ) AS t(bref_id, name_common, year_id, team_id, war, mlb_id, runs_above_avg_off,
-               runs_above_avg_def)
+               runs_above_avg_def, role)
     """)
     padres_db.execute("DROP TABLE IF EXISTS main.player_season_batting")
     padres_db.execute(
@@ -70,6 +72,11 @@ def test_archive_combines_roles_before_ranking(
     assert card.standing.leader == "San Francisco Giants"
     assert [(p.war, p.rank) for p in card.roster] == [(1.5, 1), (1.5, 1), (-0.2, 3)]
     assert card.team_total_war == 2.8
+    assert [(p.war_bat, p.war_pitch) for p in card.roster] == [
+        (1.5, None),
+        (-0.5, 2.0),
+        (None, -0.2),
+    ]
     assert [(p.runs_off, p.runs_def, p.avg) for p in card.roster] == [
         (10.0, -4.0, 0.3),
         (3.0, 1.0, None),
