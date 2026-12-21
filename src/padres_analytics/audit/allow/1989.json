@@ -1,4 +1,8 @@
 {
   "6": "y-axis tick, bWAR scale",
+  "4": "y-axis tick, bWAR scale",
+  "2": "y-axis tick, bWAR scale",
+  "0": "y-axis tick, bWAR scale",
+  "-2": "y-axis tick, bWAR scale",
   "89": "year mark: last two digits of the record season, derived in the template; the win total 89 also prints from standing.wins"
 }
