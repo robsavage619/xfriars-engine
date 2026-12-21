@@ -25,6 +25,7 @@ class Stripe(_Strict):
     runs_off: FiniteFloat | None
     runs_def: FiniteFloat | None
     avg: FiniteFloat | None
+    awards: list[str]
 
 
 class Standing(_Strict):
@@ -89,17 +90,28 @@ def export_archive(conn: duckdb.DuckDBPyConnection, season: int, out_dir: Path) 
             FROM hist.bwar_player_seasons
             WHERE year_id = ? AND team_id = 'SDP'
             GROUP BY bref_id
+        ), honors AS (
+            SELECT p.bbrefID AS bref_id, list(DISTINCT a.awardID ORDER BY a.awardID) AS names
+            FROM lahman_awards_players a JOIN lahman_people p USING (playerID)
+            WHERE a.yearID = ?
+            GROUP BY p.bbrefID
         )
         SELECT player, value, rank() OVER (ORDER BY value DESC),
                round(sum(raw_war) OVER (), 1), missing, bref_id, runs_off, runs_def,
-               try_cast(b.avg AS DOUBLE)
+               try_cast(b.avg AS DOUBLE), coalesce(h.names, [])
         FROM roster
+        LEFT JOIN honors h USING (bref_id)
         LEFT JOIN main.player_season_batting b
           ON b.player_id = roster.mlb_id AND b.season = ? AND b.team_id = ?
         ORDER BY value DESC, player, bref_id
         """,
-        [season, season, PADRES_TEAM_ID],
+        [season, season, season, PADRES_TEAM_ID],
     ).fetchall()
+    awarded = conn.execute(
+        "SELECT count(*) FROM lahman_awards_players WHERE yearID = ?", [season]
+    ).fetchall()[0][0]
+    if not awarded:
+        raise ExportError(f"No Lahman awards for {season}")
     if not rows or any(missing or not key or not name for name, _, _, _, missing, key, *_ in rows):
         raise ExportError(f"Missing roster, player identity or bWAR for {season}")
     card = SeasonCard(
@@ -110,8 +122,10 @@ def export_archive(conn: duckdb.DuckDBPyConnection, season: int, out_dir: Path) 
         exported=date.today().isoformat(),
         standing=_standing(conn, season),
         roster=[
-            Stripe(name=name, war=war, rank=rank, runs_off=off, runs_def=dfn, avg=avg)
-            for name, war, rank, _, _, _, off, dfn, avg in rows
+            Stripe(
+                name=name, war=war, rank=rank, runs_off=off, runs_def=dfn, avg=avg, awards=awards
+            )
+            for name, war, rank, _, _, _, off, dfn, avg, awards in rows
         ],
     )
     out_dir.mkdir(parents=True, exist_ok=True)

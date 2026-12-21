@@ -48,7 +48,16 @@ def test_archive_combines_roles_before_ranking(
         ) AS t(yearID, lgID, divID, franchID, name, Rank, W, L)
         """
     )
+    padres_db.execute("DROP TABLE IF EXISTS main.lahman_people")
+    padres_db.execute("CREATE TABLE main.lahman_people AS SELECT 'bp' AS playerID, 'b' AS bbrefID")
+    padres_db.execute("DROP TABLE IF EXISTS main.lahman_awards_players")
+    padres_db.execute(
+        "CREATE TABLE main.lahman_awards_players AS SELECT * FROM (VALUES "
+        "('bp', 'Silver Slugger', 1989), ('bp', 'Gold Glove', 1989), ('bp', 'Gold Glove', 1990)"
+        ") AS t(playerID, awardID, yearID)"
+    )
     card = export_archive(padres_db, 1989, tmp_path)
+    assert [p.awards for p in card.roster] == [[], ["Gold Glove", "Silver Slugger"], []]
     assert (card.standing.wins, card.standing.losses, card.standing.games_behind) == (89, 73, 3.0)
     assert card.standing.leader == "San Francisco Giants"
     assert [(p.war, p.rank) for p in card.roster] == [(1.5, 1), (1.5, 1), (-0.2, 3)]
