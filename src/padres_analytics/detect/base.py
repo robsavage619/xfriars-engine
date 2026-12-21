@@ -420,6 +420,13 @@ def emit(
     names = Counter(c.detector for c in candidates)
     label = detector or (next(iter(names)) if len(names) == 1 else "mixed" if names else "emit")
     as_ofs = [c.as_of for c in candidates]
+    if not _run_table_exists(conn):
+        logger.error(
+            "emit: no run record for detect/%s, the ingest_runs table is missing; "
+            "the claims are still written",
+            label,
+        )
+        return _write_candidates(conn, candidates, battery_size, {"budget_status": {}})
     with record_run(conn, f"detect/{label}") as run:
         stats: dict[str, Any] = {"budget_status": {}}
         inserted = _write_candidates(conn, candidates, battery_size, stats)
@@ -443,6 +450,14 @@ def emit(
             }
         }
     return inserted
+
+
+def _run_table_exists(conn: duckdb.DuckDBPyConnection) -> bool:
+    """Whether ingest_runs can take a run record. The record is telemetry, not the claim."""
+    row = conn.execute(
+        "SELECT count(*) FROM information_schema.tables WHERE table_name = 'ingest_runs'"
+    ).fetchone()
+    return bool(row and row[0])
 
 
 def _restated_by(conn: duckdb.DuckDBPyConnection, candidate: StatCandidate) -> str | None:

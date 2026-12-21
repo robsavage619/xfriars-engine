@@ -207,3 +207,27 @@ def test_scanner_reports_its_gates_even_when_nothing_is_scanned(
     scanner.last_gates = {"hits": 99}  # stale figures from an earlier run must not survive
     assert scanner.run(padres_db, date(2026, 7, 19)) == []
     assert scanner.last_gates == {"hits": 0, "contrasts": 0}
+
+
+def test_a_missing_run_table_is_logged_and_never_costs_the_claim(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """The run record is telemetry. Losing it must be loud, but it must not lose the card."""
+    import duckdb as _duckdb
+
+    conn = _duckdb.connect()
+    conn.execute(
+        """
+        CREATE TABLE stat_candidates (
+            candidate_id VARCHAR, detector VARCHAR, subject VARCHAR, as_of DATE,
+            category VARCHAR, payload_kind VARCHAR, facts_json VARCHAR,
+            provenance_json VARCHAR, coverage_window VARCHAR, claim_scope VARCHAR,
+            novelty_score DOUBLE, novelty_components VARCHAR, status VARCHAR DEFAULT 'new',
+            ingested_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        )
+        """
+    )
+    with caplog.at_level("ERROR", logger="padres_analytics.detect.base"):
+        assert emit(conn, [_card("224 HR")]) == 1
+
+    assert "no run record" in caplog.text and "ingest_runs" in caplog.text
