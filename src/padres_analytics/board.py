@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
@@ -54,8 +54,8 @@ def add_card(
     conn.execute("DELETE FROM board_cards WHERE card_id = ?", [cid])
     conn.execute(
         "INSERT INTO board_cards (card_id, kind, angle_key, subject, title, headline, rank_note, "
-        "confidence, reconciled, source, image_path, caption, status, created_at) "
-        "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        "confidence, reconciled, source, image_path, caption, status, created_at, call_json) "
+        "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
         [
             cid,
             kind,
@@ -71,9 +71,89 @@ def add_card(
             caption or angle.headline,
             "new",
             now,
+            _call_json(angle),
         ],
     )
     return cid
+
+
+def _call_json(angle: StoryAngle) -> str | None:
+    """The luck call a card prints, kept so approval can log exactly what was shown."""
+    from padres_analytics.predict import gradable_spec
+
+    spec = gradable_spec(angle.key)
+    if spec is None or angle.subject_id is None:
+        return None
+    keep = (spec.baseline_key, spec.target_key)
+    stats = {st.key: st.value for st in angle.stats if st.key in keep}
+    return json.dumps({"subject_id": angle.subject_id, "season": angle.as_of.year, "stats": stats})
+
+
+def log_published_call(
+    conn: duckdb.DuckDBPyConnection, card_id: str, *, as_of: date | None = None
+) -> None:
+    """Log the luck call a story card prints once the Board approves it for posting.
+
+    A rendered card is a draft; approval is the point a human decides it ships.
+    The call is replayed from the facts stored with the card, through
+    ``log_predictions``, so the season gate, the maturity window, idempotency and
+    skip counts are the same ones ``pad daily`` gets. A story that is not a luck
+    claim, or a card that predates stored facts, logs nothing and says why in a
+    ``board/prediction-log`` run record.
+
+    Args:
+        conn: Write connection to padres.db.
+        card_id: The approved card.
+        as_of: Publication date; defaults to today.
+    """
+    from padres_analytics.detect.angles import Stat, StoryAngle
+    from padres_analytics.ingest.runs import record_run
+    from padres_analytics.predict import gradable_spec, log_predictions
+
+    row = conn.execute(
+        "SELECT kind, angle_key, subject, title, headline, confidence, call_json "
+        "FROM board_cards WHERE card_id = ?",
+        [card_id],
+    ).fetchone()
+    if row is None or row[0] != "season_story":
+        return
+    _, key, subject, title, headline, confidence, call_json = row
+    today = as_of or date.today()
+    skipped: dict[str, int] = {}
+    logged = 0
+    with record_run(conn, "board/prediction-log", note=card_id) as run:
+        if gradable_spec(key) is None:
+            skipped["not_a_luck_claim"] = 1
+        elif not call_json:
+            skipped["no_call_facts"] = 1
+        else:
+            call = json.loads(call_json)
+            angle = StoryAngle(
+                key=key,
+                subject=subject,
+                title=title,
+                headline=headline,
+                thesis="",
+                direction="flat",
+                effect=0.0,
+                reliability=0.0,
+                interest=0.0,
+                confidence=confidence,
+                as_of=today,
+                subject_id=call["subject_id"],
+                stats=[Stat(k, v, "", k) for k, v in call["stats"].items()],
+            )
+            logged = log_predictions(
+                conn, [angle], int(call["season"]), as_of=today, skipped=skipped
+            )
+        run["rows_written"] = logged
+        run["coverage_through"] = today
+        run["counts"] = {
+            "card_id": card_id,
+            "angle_key": key,
+            "predictions_logged": logged,
+            "predictions_skipped": skipped,
+        }
 
 
 def facts_card_id(kind: str, game_pk: int, pitcher_id: int | None) -> str:
@@ -257,6 +337,8 @@ def set_card_status(conn: duckdb.DuckDBPyConnection, card_id: str, status: str) 
     if status not in _CARD_STATUSES:
         return False
     conn.execute("UPDATE board_cards SET status = ? WHERE card_id = ?", [status, card_id])
+    if status == "queued":
+        log_published_call(conn, card_id)
     return True
 
 
