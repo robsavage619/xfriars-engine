@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import sys
 from datetime import date
 from pathlib import Path
@@ -11,6 +12,8 @@ from pydantic import FiniteFloat
 
 from padres_analytics.config import PADRES_TEAM_ID
 from padres_analytics.export import ExportError, _Strict
+
+log = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
     import duckdb
@@ -112,6 +115,22 @@ def export_archive(conn: duckdb.DuckDBPyConnection, season: int, out_dir: Path) 
     ).fetchall()[0][0]
     if not awarded:
         raise ExportError(f"No Lahman awards for {season}")
+    unmatched = conn.execute(
+        """
+        SELECT DISTINCT a.playerID FROM lahman_awards_players a
+        LEFT JOIN lahman_people p USING (playerID)
+        WHERE a.yearID = ? AND coalesce(trim(p.bbrefID), '') = ''
+        ORDER BY a.playerID
+        """,
+        [season],
+    ).fetchall()
+    if unmatched:
+        log.warning(
+            "%d %s award players have no bbrefID and cannot join to bWAR: %s",
+            len(unmatched),
+            season,
+            ", ".join(r[0] for r in unmatched),
+        )
     if not rows or any(missing or not key or not name for name, _, _, _, missing, key, *_ in rows):
         raise ExportError(f"Missing roster, player identity or bWAR for {season}")
     card = SeasonCard(

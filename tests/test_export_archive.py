@@ -16,7 +16,7 @@ if TYPE_CHECKING:
 
 
 def test_archive_combines_roles_before_ranking(
-    padres_db: duckdb.DuckDBPyConnection, tmp_path: Path
+    padres_db: duckdb.DuckDBPyConnection, tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
     """Preserve ties, negative values and the original export on incomplete data."""
     padres_db.execute("CREATE SCHEMA hist")
@@ -24,7 +24,8 @@ def test_archive_combines_roles_before_ranking(
         CREATE TABLE hist.bwar_player_seasons AS SELECT * FROM (VALUES
             ('a', 'A', 1989, 'SDP', 2.0, 1, 10.0, -4.0),
             ('a', 'A', 1989, 'SDP', -0.5, 1, NULL, NULL),
-            ('b', 'B', 1989, 'SDP', 1.5, 2, 3.0, 1.0), ('c', 'C', 1989, 'SDP', -0.2, 3, NULL, NULL),
+            ('b', 'B', 1989, 'SDP', 1.5, 2, 3.0, 1.0), ('b', 'B', 1989, 'SF', 1.0, 2, 1.0, 1.0),
+            ('c', 'C', 1989, 'SDP', -0.2, 3, NULL, NULL),
             ('d', 'D', 1989, 'SF', 4.0, 4, 1.0, 1.0), ('a', 'A', 1990, 'SDP', 3.0, 1, 1.0, 1.0)
         ) AS t(bref_id, name_common, year_id, team_id, war, mlb_id, runs_above_avg_off,
                runs_above_avg_def)
@@ -49,14 +50,21 @@ def test_archive_combines_roles_before_ranking(
         """
     )
     padres_db.execute("DROP TABLE IF EXISTS main.lahman_people")
-    padres_db.execute("CREATE TABLE main.lahman_people AS SELECT 'bp' AS playerID, 'b' AS bbrefID")
+    padres_db.execute(
+        "CREATE TABLE main.lahman_people AS SELECT * FROM (VALUES ('bp', 'b'), "
+        "('nobref', NULL)) AS t(playerID, bbrefID)"
+    )
     padres_db.execute("DROP TABLE IF EXISTS main.lahman_awards_players")
     padres_db.execute(
         "CREATE TABLE main.lahman_awards_players AS SELECT * FROM (VALUES "
-        "('bp', 'Silver Slugger', 1989), ('bp', 'Gold Glove', 1989), ('bp', 'Gold Glove', 1990)"
+        "('bp', 'Silver Slugger', 1989), ('bp', 'Gold Glove', 1989), "
+        "('bp', 'Gold Glove', 1990), ('nobref', 'Gold Glove', 1989)"
         ") AS t(playerID, awardID, yearID)"
     )
-    card = export_archive(padres_db, 1989, tmp_path)
+    with caplog.at_level("WARNING"):
+        card = export_archive(padres_db, 1989, tmp_path)
+    assert "nobref" in caplog.text
+    # awards belong to the player-season, so one won with another club still lands on his stripe
     assert [p.awards for p in card.roster] == [[], ["Gold Glove", "Silver Slugger"], []]
     assert (card.standing.wins, card.standing.losses, card.standing.games_behind) == (89, 73, 3.0)
     assert card.standing.leader == "San Francisco Giants"
