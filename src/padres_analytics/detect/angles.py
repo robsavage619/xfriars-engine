@@ -1693,10 +1693,11 @@ def _rerank(
     """Reweight raw interest by surprise, novelty, engagement, and editorial history."""
     from padres_analytics.detect.surprise import novelty, subject_surprise
     from padres_analytics.engagement import engagement_prior
-    from padres_analytics.learn.apply import latest_stats
+    from padres_analytics.learn.apply import latest_reliability, latest_stats
     from padres_analytics.learn.priors import combine
 
     stats = latest_stats(conn)
+    reliability = latest_reliability(conn)
 
     ranked: list[StoryAngle] = []
     for angle in angles:
@@ -1707,11 +1708,19 @@ def _rerank(
         # What review history says about this angle type (queued vs dismissed).
         edit_mult = combine(stats, (f"angle:{angle.key}",)) if stats else 1.0
         edit_note = "" if edit_mult == 1.0 else f"editorial x{edit_mult:.2f}"
-        note = " · ".join(n for n in (surprise.note, nov_note, eng_note, edit_note) if n)
+        # How this angle type's own forecasts have turned out; only the ones we grade have any.
+        rel_mult = reliability.get(angle.key, 1.0)
+        rel_note = "" if rel_mult == 1.0 else f"forecast record x{rel_mult:.2f}"
+        note = " · ".join(n for n in (surprise.note, nov_note, eng_note, edit_note, rel_note) if n)
         ranked.append(
             replace(
                 angle,
-                interest=angle.interest * surprise.multiplier * nov_mult * eng_mult * edit_mult,
+                interest=angle.interest
+                * surprise.multiplier
+                * nov_mult
+                * eng_mult
+                * edit_mult
+                * rel_mult,
                 rank_note=note,
             )
         )
