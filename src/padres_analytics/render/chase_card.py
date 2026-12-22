@@ -9,6 +9,7 @@ because it is the link preview and the story page's ``og:image``.
 from __future__ import annotations
 
 import textwrap
+from datetime import date
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -118,12 +119,15 @@ def compose(story: ChaseStory) -> str:
     tb, ta, lg = story.totals.before, story.totals.after, story.league
     c1, c2 = 228, 392
 
+    days = (story.through - date.fromisoformat(story.weekly.weekStarts[-1])).days + 1
+    last = "" if days == 7 else f" The last covers {days} days."
+
     p: list[str] = [
         f'<rect width="{W}" height="{H}" fill="{PAPER}"/>',
         f'<rect width="{W}" height="8" fill="{BROWN}"/>',
         f'<text x="{_ML}" y="54" font-size="17" font-weight="700" letter-spacing="3" '
         f'fill="{BROWN}">{story.season} · PADRES · {_esc(story.metric.upper())} · '
-        f"SPLIT AT THE SCHEDULE'S MIDPOINT</text>",
+        f"SPLIT {n} WEEKS IN</text>",
         f'<image href="{xfriars_logo_uri()}" x="{W - _ML - 150}" y="26" width="150" '
         f'height="{150 * 334 / 1414:.1f}"/>',
     ]
@@ -157,7 +161,8 @@ def compose(story: ChaseStory) -> str:
         )
     p.append(
         f'<text x="{_ML}" y="{axis_y + 44}" font-size="15" fill="{INK}" opacity="0.8">'
-        f"Each dot is one week: the percent of pitches outside the zone swung at.</text>"
+        f"Each dot is one week: the percent of pitches outside the zone swung at."
+        f"{last}</text>"
     )
     ax = _AX1 - 22
     p.append(

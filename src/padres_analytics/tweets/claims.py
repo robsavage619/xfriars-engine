@@ -625,6 +625,54 @@ def _scope(sentence: str, facts: dict[str, Any]) -> str | None:
     return None
 
 
+_WON = r"beat|beats|won|topped|defeated|edged|blanked|routed|outlasted|downed"
+_LOST = r"lost|fell|dropped|(?:was|were|got) beaten"
+#: "won three of four" and "lost six straight" count games; they are not this result.
+_OUTCOME = re.compile(
+    rf"\b({_WON}|{_LOST})\b(?! (?:\w+|\d+) (?:of|out of|straight|in a row|games|times))"
+)
+_DECISION = re.compile(r"\b(?:got|took|earned|gets|takes|picked up) the (win|loss|save)\b")
+
+
+def _result(sentence: str, facts: dict[str, Any]) -> str | None:
+    """Who won, by what score, with what record, and which pitcher got the decision."""
+    low = _fold(sentence)
+    rec = facts.get("record_after") or {}
+    padres, other = facts.get("padres_runs"), facts.get("opponent_runs")
+    pairs = [(int(a), int(b)) for a, b in re.findall(r"\b(\d+)-(\d+)\b", low)]
+    if padres is not None and other is not None:
+        opp = facts.get("opponent") or {}
+        rival = "|".join(re.escape(_fold(str(v))) for k in ("name", "abbrev") if (v := opp.get(k)))
+        teams = re.compile(rf"\b(?:(padres|san diego|friars)|{rival or '(?!)'})\b")
+        for m in _OUTCOME.finditer(low):
+            before = list(teams.finditer(low, 0, m.start()))
+            won = bool(re.fullmatch(_WON, m.group(1)))
+            said = (before[-1].group(1) is not None) == won if before else padres > other
+            if said != (padres > other):
+                return f"the Padres {'won' if padres > other else 'lost'}, {padres}-{other}"
+            if won and (min(padres, other), max(padres, other)) in pairs:
+                return f"the winner scored {max(padres, other)}, not {min(padres, other)}"
+    backwards = rec and rec["w"] != rec["l"] and (rec["l"], rec["w"]) in pairs
+    if backwards and {rec["w"], rec["l"]} != {padres, other}:
+        return f"the record is {rec['w']}-{rec['l']}"
+    letters = {
+        _fold(str(d["name"])).split()[-1]: k
+        for k, d in (facts.get("decisions") or {}).items()
+        if d and d.get("name")
+    }
+    alone = None
+    if (starter := facts.get("pitcher_name")) and "decision" in (facts.get("line") or {}):
+        alone = _fold(str(starter)).split()[-1]
+        letters[alone] = str(facts["line"]["decision"] or "none")
+    for m in _DECISION.finditer(low):
+        named = [(low.rfind(n, 0, m.start()), n) for n in letters]
+        at, who = max(named, default=(-1, ""))
+        who = who if at >= 0 else alone
+        if who and letters[who] != m.group(1)[0].upper():
+            return f"{who.title()}'s decision in the facts is {letters[who]}, not a {m.group(1)}"
+    return None
+
+
 def _window(facts: dict[str, Any]) -> str:
     return str(facts.get("claim_scope") or facts.get("population_label") or "one season")
 
@@ -739,6 +787,7 @@ def check_claims(text: str, facts: dict[str, Any] | str) -> list[Claim]:
             out.append(Claim(sentence, UNLICENSED, wide))
             continue
         wrong, bound = _binding(sentence, data, subject)
+        wrong = _result(sentence, data) or wrong
         if wrong:
             out.append(Claim(sentence, CONTRADICTED, wrong))
             continue

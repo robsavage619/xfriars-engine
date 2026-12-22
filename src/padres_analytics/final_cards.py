@@ -28,6 +28,7 @@ from padres_analytics.ingest.mlb_api import MlbApiError
 from padres_analytics.render.cards import RenderError
 from padres_analytics.render.game_card import game_card_html
 from padres_analytics.render.start_card import start_card_html
+from padres_analytics.tweets.claims import check_claims, refusals
 from padres_analytics.tweets.verify import check_scope_upgrade, digit_audit
 
 if TYPE_CHECKING:
@@ -255,9 +256,10 @@ def start_caption(facts: dict[str, Any]) -> str:
 
 
 def audit_caption(caption: str, facts: dict[str, Any]) -> list[str]:
-    """Digit audit, scope guard and the post lint (X demotions + AI tells) on a caption."""
+    """Digit audit, scope guard, claim check and the post lint on a caption."""
     problems = [f"caption digit audit: {tok}" for tok in digit_audit(caption, facts)]
     problems += [f"caption {v}" for v in check_scope_upgrade(SCOPE_FRAMING, caption)]
+    problems += [f"caption claim: {c}" for c in refusals(check_claims(caption, facts))]
     return problems + [f"caption: {v}" for v in caption_audit(caption)]
 
 

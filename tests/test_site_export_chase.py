@@ -86,6 +86,11 @@ def test_only_a_tight_range_may_say_same(
     assert _judge(own, net, 1.0) == verdict
 
 
+def test_a_few_games_cannot_be_called() -> None:
+    with pytest.raises(ExportError, match="too few games after"):
+        _change(_games([12] * 80, [10, 10]))
+
+
 def test_noise_finds_a_real_drop_and_a_real_standstill() -> None:
     """The unclear verdict must not swallow the findings it sits between."""
     league = _games([11, 13] * 1200, [11, 13] * 1200)
@@ -149,7 +154,9 @@ def _card_story() -> object:
         title="Padres hitters chased about as often after June 24",
         totals=ns(before=rate(1911, 5972), after=rate(2000, 6513)),
         league=ns(before=ns(rate=30.0), after=ns(rate=30.7)),
-        weekly=ns(firstHalf=[30.0, 31.0, 32.0], secondHalf=[29.0, 30.5, 31.5]),
+        weekly=ns(
+            firstHalf=[30.0, 31.0, 32.0], secondHalf=[29.0, 30.5, 31.5], weekStarts=["2026-09-16"]
+        ),
         noise=ns(lo=-3.1, hi=0.5, margin=1.0, verdict="unclear"),
         gloss="Chase rate is how often a hitter swings at a pitch outside the zone.",
         window=ns(source="Baseball Savant (Statcast)"),
@@ -165,5 +172,6 @@ def test_card_labels_the_league_line_and_drops_the_equals_claim() -> None:
     assert "league 30.7%" in svg and "Padres 30.7%" in svg
     assert "= league" not in svg
     assert "Change, 95% range: \N{MINUS SIGN}3.1 to +0.5 points" in svg
+    assert "The last covers 12 days." in svg
     assert "TOO CLOSE TO CALL" in svg and "NO REAL DIFFERENCE" not in svg
     assert "32.0 · 28.8" not in svg

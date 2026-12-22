@@ -162,3 +162,48 @@ def test_a_question_asserts_nothing_unless_it_presupposes_a_cause() -> None:
     assert [c.status for c in check_claims("Is this because of the new coach?", _hr())] == [
         UNVERIFIED
     ]
+
+
+_GAME = {
+    "result": "L",
+    "padres_runs": 2,
+    "opponent_runs": 8,
+    "opponent": {"name": "Tigers", "abbrev": "DET"},
+    "record_after": {"w": 0, "l": 1, "game_number": 1},
+    "decisions": {"W": {"name": "Tarik Skubal"}, "L": {"name": "Nick Pivetta"}, "S": None},
+}
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "The Tigers beat the Padres 8-2.",
+        "Padres fell to the Tigers 8-2.",
+        "Nick Pivetta took the loss, and San Diego is 0-1 after game 1.",
+        "Tarik Skubal got the win as the Tigers beat the Padres 8-2.",
+        "The Padres won three of four before this.",
+    ],
+)
+def test_a_true_game_result_is_not_refused(text: str) -> None:
+    assert refusals(check_claims(text, _GAME)) == []
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "The Padres beat the Tigers 8-2.",
+        "The Tigers fell to the Padres 8-2.",
+        "The Tigers beat the Padres 2-8.",
+        "San Diego is 1-0 after game 1.",
+        "Nick Pivetta got the win.",
+        "Tarik Skubal took the loss.",
+    ],
+)
+def test_a_reversed_game_result_is_refused(text: str) -> None:
+    assert refusals(check_claims(text, _GAME))
+
+
+def test_a_start_card_decision_is_checked_without_a_name() -> None:
+    facts = {"pitcher_name": "Walker Buehler", "line": {"decision": "W", "h": 4}}
+    assert not refusals(check_claims("He got the win.", facts))
+    assert refusals(check_claims("He took the loss.", facts))

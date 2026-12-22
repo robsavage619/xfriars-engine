@@ -7,7 +7,7 @@ opponent, and the opponent in the reverse case. Batter-games that are ambiguous 
 excluded and counted. The export refuses if the structural checks in
 :func:`prove_padres_filter` fail.
 
-The split date is the calendar midpoint, 13 weeks from opening day. The season had been
+The split date is 13 weeks from opening day in a 26-week schedule. The season had been
 seen by the time it was chosen, and ``splitReason`` says so; the turnaround page prints the
 same sentence.
 
@@ -38,6 +38,7 @@ _HALF_WEEKS = 13
 _ZONE_X = 0.83  # rulebook half-width in feet, as detect/spatial.py
 _LAB = "_chase_lab"
 _Z95 = 1.96
+_MIN_GAMES = 10  # a side; with 2, one level season in 5 looks changed
 _MARGIN = 1.0  # points: one extra swing per hundred pitches off the plate is no change
 _REGIONS = {
     "up": ("High", "above"),
@@ -385,7 +386,7 @@ def _change(games: list[tuple[str, int, int]]) -> tuple[float, float]:
     for period in ("before", "after"):
         rows = [(o, s) for p, o, s in games if p == period]
         outside = sum(o for o, _ in rows)
-        if len(rows) < 2 or not outside:
+        if len(rows) < _MIN_GAMES or not outside:
             raise ExportError(f"too few games {period} the split to size the noise")
         r = rate[period] = sum(s for _, s in rows) / outside
         var += sum((s - r * o) ** 2 for o, s in rows) / outside**2 * len(rows) / (len(rows) - 1)
@@ -498,7 +499,7 @@ def build_story(conn: duckdb.DuckDBPyConnection, season: int) -> ChaseStory:
         season=season,
         titles=Titles(
             weekly=weekly_title,
-            zone=f"The largest shift is on pitches {_REGIONS[big][1]} the zone",
+            zone=f"The biggest gap is {_REGIONS[big][1]} the zone, and we haven't tested it",
         ),
         startDate=split,
         through=last,
@@ -531,9 +532,8 @@ def build_story(conn: duckdb.DuckDBPyConnection, season: int) -> ChaseStory:
         ),
         regions=regions,
         splitReason=(
-            f"{label} is the halfway point of the schedule, {_HALF_WEEKS} weeks from opening "
-            "day. We picked it after seeing the season, and it falls near the split with the "
-            "biggest jump in hitting."
+            f"{label} is {_HALF_WEEKS} weeks into a {2 * _HALF_WEEKS}-week schedule. "
+            "We chose that rule after seeing the 2026 season."
         ),
         gloss=_CHASE_GLOSS,
         league=lg_tot,
