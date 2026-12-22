@@ -67,7 +67,9 @@ class Shift:
     @property
     def p_season(self) -> float:
         """Chance that some hitter on a club shows a gap this large on some day of the season."""
-        return min(1.0, 0.05 * math.exp(-3.0 * (abs(self.z) - 4.35)))
+        # Never under the rate of 3,000 shuffled majors club-seasons at any size from BAR to 4.6,
+        # in three-game or ten-game blocks, with or without last season on file.
+        return min(1.0, 0.032 * math.exp(-2.4 * (abs(self.z) - BAR)))
 
 
 def known_before(
