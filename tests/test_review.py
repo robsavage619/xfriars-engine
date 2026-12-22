@@ -39,7 +39,7 @@ def _v(lens: str, verdict: str, mode: str | None = None, confidence: float = 1.0
         lens=lens,  # type: ignore[arg-type]
         verdict=verdict,  # type: ignore[arg-type]
         failure_mode=mode,  # type: ignore[arg-type]
-        evidence="because",
+        evidence="the packet shows why",
         confidence=confidence,
     )
 
@@ -235,11 +235,18 @@ def test_a_re_review_of_the_same_content_replaces_the_first(
     [
         ({"failure_mode": "cherry_picked_window"}, "one or the other"),
         ({"evidence": " "}, "gave no evidence"),
+        ({"evidence": "."}, "gave no evidence"),
+        ({"evidence": "ok"}, "gave no evidence"),
         ({"confidence": None}, "without stating its confidence"),
     ],
 )
 def test_a_pass_must_be_whole(change: dict, message: str) -> None:
-    raw = {"lens": "statistician", "verdict": "PASS", "evidence": "ok", "confidence": 0.9}
+    raw = {
+        "lens": "statistician",
+        "verdict": "PASS",
+        "evidence": "checked against the packet",
+        "confidence": 0.9,
+    }
     raw = {k: v for k, v in (raw | change).items() if k == "failure_mode" or v is not None}
     panel = [_v(x, "PASS") for x in LENSES if x != "statistician"]
     with pytest.raises(RefereeContractError, match=message):
@@ -275,3 +282,64 @@ def test_a_pass_too_unsure_to_count_can_be_replaced_by_a_sure_panel(
         require_clearance(store.latest(padres_db, "draft", "d1"), packet)
     store.record(padres_db, "draft", "d1", adjudicate(packet, full))
     require_clearance(store.latest(padres_db, "draft", "d1"), packet)
+
+
+@pytest.mark.parametrize(
+    "caption",
+    [
+        "Machado hit .310 at home and 3.5 runs came of it. Was it Petco?",
+        "machado hit .310 at home, and 3.5 runs came of it... was it petco?",
+        "Machado hit .310 at  home \u2014 and 3.5 runs came of it! Was it \u201cPetco\u201d?",
+        "Mach\u200bado hit .310 at home and 3.5 runs came of it. Was it Petco?",
+    ],
+)
+def test_a_block_follows_the_claim_through_new_punctuation(
+    padres_db: duckdb.DuckDBPyConnection, caption: str
+) -> None:
+    """A5-06: a comma used to make a refused claim new again."""
+    from padres_analytics.review.store import latest, record
+
+    first = _packet(caption="Machado hit .310 at home and 3.5 runs came of it. Was it Petco?")
+    panel = [_v(lens, "PASS") for lens in LENSES if lens != "causal"]
+    blocked = [*panel, _v("causal", "BLOCK", "causal_no_control")]
+    record(padres_db, "draft", "d1", adjudicate(first, blocked))
+
+    again = _packet(caption=caption)
+    record(padres_db, "draft", "d1", adjudicate(again, [*panel, _v("causal", "PASS")]))
+    standing = latest(padres_db, "draft", "d1")
+    assert standing is not None and standing.outcome == "blocked"
+    with pytest.raises(NotClearedError, match="blocked"):
+        require_clearance(standing, again)
+
+
+@pytest.mark.parametrize(
+    "caption",
+    [
+        "Machado hit .301 at home and 3.5 runs came of it. Was it Petco?",
+        "Machado hit .310 at home and 35 runs came of it. Was it Petco?",
+        "Machado hit .310 at home and -3.5 runs came of it. Was it Petco?",
+        "Machado hit .310 at home and 3.5 runs came of it. It was Petco.",
+        "Machado hit .310 at home and 3.5 runs came of it. We can't say it was Petco.",
+        "Machado hit .310 at home and 3.5% runs came of it. Was it Petco?",
+    ],
+)
+def test_a_corrected_claim_gets_a_new_review(
+    padres_db: duckdb.DuckDBPyConnection, caption: str
+) -> None:
+    from padres_analytics.review.store import latest, record
+
+    first = _packet(caption="Machado hit .310 at home and 3.5 runs came of it. Was it Petco?")
+    panel = [_v(lens, "PASS") for lens in LENSES if lens != "causal"]
+    blocked = [*panel, _v("causal", "BLOCK", "causal_no_control")]
+    record(padres_db, "draft", "d1", adjudicate(first, blocked))
+
+    fixed = _packet(caption=caption)
+    record(padres_db, "draft", "d1", adjudicate(fixed, [*panel, _v("causal", "PASS")]))
+    require_clearance(latest(padres_db, "draft", "d1"), fixed)
+
+
+def test_a_clearance_stored_before_the_wording_part_still_counts() -> None:
+    packet = _packet()
+    old = adjudicate(packet, [_v(lens, "PASS") for lens in LENSES])
+    old.packet_hash = old.packet_hash.split("-")[0]
+    require_clearance(old, packet)

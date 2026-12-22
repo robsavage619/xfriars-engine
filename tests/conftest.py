@@ -171,7 +171,8 @@ def clear_card(conn: duckdb.DuckDBPyConnection, card_id: str) -> None:
     from padres_analytics.review.store import record
 
     verdicts = [
-        ReviewVerdict(lens=x, verdict="PASS", evidence="ok", confidence=0.9) for x in LENSES
+        ReviewVerdict(lens=x, verdict="PASS", evidence="checked against the packet", confidence=0.9)
+        for x in LENSES
     ]
     record(conn, "card", card_id, adjudicate(packet_for(conn, "card", card_id), verdicts))
 

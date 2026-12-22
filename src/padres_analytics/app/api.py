@@ -522,6 +522,7 @@ def _referee_state(
     """
     from padres_analytics.review import store
     from padres_analytics.review.gate import missing_lenses
+    from padres_analytics.review.models import same_content
     from padres_analytics.review.packet import packet_for
 
     kind = "card" if card else "draft"
@@ -533,7 +534,8 @@ def _referee_state(
         return None
 
     try:
-        stale = packet_for(conn, kind, target_id).packet_hash() != latest.packet_hash
+        now = packet_for(conn, kind, target_id).packet_hash()
+        stale = not same_content(now, latest.packet_hash)
     except Exception:
         stale = True
 

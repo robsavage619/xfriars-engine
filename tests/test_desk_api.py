@@ -82,7 +82,9 @@ def test_referee_verdicts_surface_on_the_draft(client: TestClient) -> None:
     try:
         packet = build_packet(conn, draft_id="d1")
         verdicts = [
-            ReviewVerdict(lens=lens, verdict="PASS", evidence="ok", confidence=0.9)
+            ReviewVerdict(
+                lens=lens, verdict="PASS", evidence="checked against the packet", confidence=0.9
+            )
             for lens in ("statistician", "causal", "coverage", "editor", "voice")
         ]
         record(conn, "draft", "d1", adjudicate(packet, verdicts))
@@ -107,7 +109,9 @@ def test_editing_the_caption_marks_the_clearance_stale(client: TestClient) -> No
     try:
         packet = build_packet(conn, draft_id="d1")
         verdicts = [
-            ReviewVerdict(lens=lens, verdict="PASS", evidence="ok", confidence=0.9)
+            ReviewVerdict(
+                lens=lens, verdict="PASS", evidence="checked against the packet", confidence=0.9
+            )
             for lens in ("statistician", "causal", "coverage", "editor", "voice")
         ]
         record(conn, "draft", "d1", adjudicate(packet, verdicts))

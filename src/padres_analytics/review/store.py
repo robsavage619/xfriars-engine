@@ -78,29 +78,33 @@ def latest(
     # microseconds apart, so matching MAX(reviewed_at) returns a single verdict
     # and silently drops the rest of the panel.
     # Within one packet_hash each lens's newest verdict stands, except that a BLOCK that
-    # names what is wrong stays: voting again on the same content is not an answer to it. New
+    # names what is wrong stays: voting again on the same content is not an answer to it. It
+    # also stays when only commas, spaces or capitals moved (the same part after the dash). New
     # words, facts or data make a new hash. A pass too unsure to count names nothing and can be
     # replaced by a sure one.
     rows = conn.execute(
         """
-        SELECT packet_hash, lens, verdict, failure_mode, evidence, confidence,
+        WITH mine AS (
+            SELECT * FROM review_verdicts WHERE target_kind = ? AND target_id = ?
+        ), newest AS (
+            SELECT packet_hash AS hash FROM mine ORDER BY reviewed_at DESC LIMIT 1
+        )
+        SELECT newest.hash, lens, verdict, failure_mode, evidence, confidence,
                CASE WHEN bool_or(verdict = 'BLOCK' AND failure_mode IS NOT NULL) OVER ()
                     THEN 'blocked'
                     ELSE FIRST_VALUE(outcome) OVER (ORDER BY reviewed_at DESC) END
-        FROM review_verdicts
-        WHERE target_kind = ? AND target_id = ?
-          AND packet_hash = (
-              SELECT packet_hash FROM review_verdicts
-              WHERE target_kind = ? AND target_id = ?
-              ORDER BY reviewed_at DESC LIMIT 1
-          )
+        FROM mine, newest
+        WHERE packet_hash = newest.hash
+           OR (verdict = 'BLOCK' AND failure_mode IS NOT NULL
+               AND split_part(packet_hash, '-', 2) != ''
+               AND split_part(packet_hash, '-', 2) = split_part(newest.hash, '-', 2))
         QUALIFY ROW_NUMBER() OVER (
             PARTITION BY lens
             ORDER BY (verdict = 'BLOCK' AND failure_mode IS NOT NULL) DESC, reviewed_at DESC
         ) = 1
         ORDER BY lens
         """,
-        [target_kind, target_id, target_kind, target_id],
+        [target_kind, target_id],
     ).fetchall()
     if not rows:
         return None

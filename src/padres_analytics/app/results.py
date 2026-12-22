@@ -243,7 +243,7 @@ def _record_review_payload(
     from pydantic import ValidationError
 
     from padres_analytics.review.gate import RefereeContractError, adjudicate
-    from padres_analytics.review.models import ReviewVerdict
+    from padres_analytics.review.models import ReviewVerdict, same_content
     from padres_analytics.review.packet import packet_for
     from padres_analytics.review.store import record
 
@@ -265,7 +265,8 @@ def _record_review_payload(
         ).fetchall()
         for open_kind, open_id in open_targets:
             try:
-                if packet_for(conn, open_kind, open_id).packet_hash() == packet_hash:
+                held = packet_for(conn, open_kind, open_id).packet_hash()
+                if same_content(held, str(packet_hash)):
                     kind, target_id = open_kind, open_id
                     break
             except ValueError:
@@ -281,7 +282,7 @@ def _record_review_payload(
     except ValueError as exc:
         raise ResultError(str(exc)) from exc
 
-    if packet_hash != packet.packet_hash():
+    if not same_content(str(packet_hash), packet.packet_hash()):
         raise ResultError(
             f"This review judged different content than the {kind} now holds — the "
             "caption changed after the packet was built. Rebuild the review pack so "
