@@ -140,11 +140,21 @@ def digest(event: Event) -> str:
     return hashlib.sha256(text.encode()).hexdigest()
 
 
+def _radius(exam: Exam, role: Role, groups: list[list[str]]) -> float:
+    """Half-width of the 95% family interval on the candidate's mean gain over ``role``."""
+    ours, theirs = exam.arms["candidate"].predictions, exam.arms[role].predictions
+    spans = [2 * mean(abs(ours[k] - theirs[k]) for k in keys) for keys in groups]
+    tail = math.log(2 * (len(exam.arms) - 1) / 0.05)
+    return math.sqrt(tail * sum(s * s for s in spans) / 2) / len(groups)
+
+
 def evaluate(exam: Exam, result: Resolution) -> dict[str, Any]:
     """Compare paired losses on equally weighted independent blocks.
 
-    Hoeffding bounds for means of differences in [-1,1]. Bonferroni within
-    this examination. Independence between blocks requires external review.
+    Hoeffding bounds, Bonferroni within this examination. The answers are frozen, so
+    each case's loss difference can span at most twice the gap between the two answers;
+    the bound uses that span case by case and assumes nothing about the outcomes.
+    Independence between blocks requires external review.
     """
     if result.exam_digest != digest(exam) or exam.id != result.id:
         raise ValueError("Resolution does not match the frozen exam")
@@ -198,10 +208,10 @@ def evaluate(exam: Exam, result: Resolution) -> dict[str, Any]:
                 b["n"] * abs(b["forecast"] - b["actual"]) for b in bins
             ) / len(y)
         report["systems"][role] = row
-    radius = math.sqrt(2 * math.log(2 * (len(losses) - 1) / 0.05) / len(groups))
     for role, values in losses.items():
         if role == "candidate":
             continue
+        radius = _radius(exam, role, list(groups.values()))
         gain = mean(a - b for a, b in zip(values, losses["candidate"], strict=True))
         lo, hi = max(-1.0, gain - radius), min(1.0, gain + radius)
         verdict = (
@@ -214,6 +224,7 @@ def evaluate(exam: Exam, result: Resolution) -> dict[str, Any]:
             "gain": gain,
             "low": lo,
             "high": hi,
+            "needs_gain": exam.minimum_gain + radius,
             "verdict": verdict,
             "extra_usd": extra,
             "gain_per_extra_usd": gain / extra if extra > 0 else None,

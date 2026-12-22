@@ -165,3 +165,25 @@ def test_historical_exam_keeps_nonreturners_visible(padres_db):
         )
     result = lab.historical(padres_db)
     assert result["eligible"] == 16 and result["scored"] == 8
+
+
+def _scored(n: int, incumbent: float, candidate: float, seed: int = 3) -> str:
+    """Verdict on n cases; each arm is off the true chance by the given amount."""
+    from random import Random
+
+    rng, e = Random(seed), exam(n=n)
+    e.minimum_gain = 0.02
+    truth = {k: rng.uniform(0.35, 0.65) for k in e.blocks}
+    off = {role: candidate if role == "candidate" else incumbent for role in e.arms}
+    for role, arm in e.arms.items():
+        arm.predictions = {k: p + off[role] * rng.choice((-1, 1)) for k, p in truth.items()}
+    result = close(e)
+    result.outcomes = {k: float(rng.random() < p) for k, p in truth.items()}
+    return lab.evaluate(e, result)["verdict"]
+
+
+def test_a_true_gain_can_be_confirmed_and_a_borderline_one_is_not():
+    assert _scored(2500, incumbent=0.2236, candidate=0.0) == "improved"  # true gain .05
+    assert _scored(2500, incumbent=0.2, candidate=0.2) == "inconclusive"
+    borderline = [_scored(1000, 0.1414, 0.0, seed) for seed in range(20)]  # gain = the minimum
+    assert "improved" not in borderline
