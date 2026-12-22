@@ -39,6 +39,11 @@ def fields(tag: str = "a", **extra: Any) -> dict[str, Any]:
     return {**base, **extra}
 
 
+def on_file(db) -> list[str]:
+    """Every ID filed so far, for a proposer who has read them all."""
+    return [r[0] for r in db.execute("SELECT DISTINCT question_id FROM lab_questions").fetchall()]
+
+
 def test_same_six_fields_one_id_and_duplicate_refused(db):
     qid = qs.propose(db, fields(), NOW)
     assert qid == qs.question_id(fields(decision="  EXTEND   a "))
@@ -131,14 +136,15 @@ def test_closing_needs_a_lesson_and_blocked_needs_a_reason_and_no_verdict(db):
 def test_search_by_player_club_and_mechanism(db):
     a = qs.propose(db, fields("a", player_ids=[1, 2], club_ids=[135], mechanisms=["velo"]), NOW)
     other = fields("b", player_ids=[3], club_ids=[119], mechanisms=["spin"])
-    qs.propose(db, {**other, "differs_in": "population"}, NOW)
+    qs.propose(db, {**other, "differs_in": "population", "read_against": on_file(db)}, NOW)
     assert [r["question_id"] for r in qs.search(db, player_id=2)] == [a]
     assert [r["question_id"] for r in qs.search(db, club_id=135, mechanism="velo")] == [a]
     assert qs.search(db, player_id=2, club_id=119) == []
 
 
 def _live(db, tag, **extra):
-    base = {"est_cost": 1.0, "est_days": 0, "kind": "novel", "differs_in": "population"}
+    base = {"est_cost": 1.0, "est_days": 0, "kind": "novel", "differs_in": "population",
+            "read_against": on_file(db)}  # fmt: skip
     qid = qs.propose(db, fields(tag, **{**base, **extra}), NOW)
     qs.revise(db, qid, {"state": "exploratory"}, NOW)
     return qid
@@ -234,10 +240,12 @@ def test_a_different_question_and_a_second_look_get_through(db):
     with pytest.raises(qs.QuestionError, match="differs_in"):
         qs.propose(db, fields(**bats), NOW)
     with pytest.raises(qs.QuestionError, match="exposure"):
-        qs.propose(db, fields(**bats, differs_in="window"), NOW)
-    assert qs.propose(db, fields(**bats, differs_in="exposure"), NOW)
+        qs.propose(db, fields(**bats, differs_in="window", read_against=on_file(db)), NOW)
+    assert qs.propose(db, fields(**bats, differs_in="exposure", read_against=on_file(db)), NOW)
     chase = {**bats, "intervention": "Rank slumping hitters by chase rate", "outcome": "Home runs"}
-    assert qs.propose(db, fields(**chase, differs_in=["exposure", "outcome"]), NOW)
+    assert qs.propose(
+        db, fields(**chase, differs_in=["exposure", "outcome"], read_against=on_file(db)), NOW
+    )
     later = {k: v.replace("2026", "2027").replace("2025", "2026") for k, v in REBOUND.items()}
     with pytest.raises(qs.QuestionError, match="set supersedes"):
         qs.propose(db, fields(**later), NOW)
@@ -254,7 +262,12 @@ def test_a_closed_look_alike_changes_what_is_taken_next(db):
         db.execute("DELETE FROM lab_questions")
         if close_first:
             _closed(db)
-        extra = {"est_cost": 0.5, "evidence_ids": ["e"], "differs_in": "outcome"}
+        extra = {
+            "est_cost": 0.5,
+            "evidence_ids": ["e"],
+            "differs_in": "outcome",
+            "read_against": on_file(db),
+        }
         again = qs.propose(db, fields(**REWORDED, **extra), NOW)
         fresh = _live(db, "x", intervention="more rest", outcome="ERA", differs_in=None)
         qs.revise(db, again, {"state": "exploratory"}, NOW)
@@ -306,7 +319,7 @@ def test_opposite_ends_are_different_questions(db, part, one, other):
     qs.propose(db, fields(**{part: one}), NOW)
     with pytest.raises(qs.QuestionError, match="close to one on file"):
         qs.propose(db, fields(**{part: other}), NOW)
-    qs.propose(db, fields(**{part: other, "differs_in": name}), NOW)
+    qs.propose(db, fields(**{part: other, "differs_in": name, "read_against": on_file(db)}), NOW)
 
 
 PLAIN_TALK = {
@@ -326,6 +339,32 @@ def test_a_wording_the_list_cannot_read_is_never_stored_in_silence(db):
     assert qs.propose(db, {**plain, "read_against": [qid]}, NOW)
 
 
+@pytest.mark.parametrize("claim", [{"differs_in": ["exposure"]}, {"supersedes": "not-on-file"}])
+def test_naming_a_part_does_not_replace_reading_what_is_on_file(db, claim):
+    qid = _closed(db)
+    plain = fields(**PLAIN_TALK, decision="Find comeback guys", **claim)
+    with pytest.raises(qs.QuestionError, match=f"cannot tell.*{qid}"):
+        qs.propose(db, plain, NOW)
+    assert qs.propose(db, {**plain, "read_against": [qid]}, NOW)
+
+
+def test_a_named_difference_counts_only_for_a_question_that_was_read(db):
+    qid = qs.propose(db, fields(population="older hitters"), NOW)
+    young = fields(population="younger hitters", differs_in="population")
+    with pytest.raises(qs.QuestionError, match=f"Set read_against to its ID.*{qid}"):
+        qs.propose(db, young, NOW)
+    assert qs.propose(db, {**young, "read_against": qid}, NOW)
+
+
+@pytest.mark.parametrize("who", ["relievers", "Big leaguers past thirty"])
+def test_a_filed_rewording_does_not_swallow_a_question_about_other_players(db, who):
+    qid = _closed(db)
+    qs.propose(db, fields(**PLAIN_TALK, repeats=qid), NOW)
+    with pytest.raises(qs.QuestionError) as told:
+        qs.propose(db, fields(**{**PLAIN_TALK, "population": who}), NOW)
+    assert "already asked" not in str(told.value) and qid in str(told.value)
+
+
 def test_a_filed_rewording_is_recognized_the_next_time(db):
     qid = _closed(db)
     assert qs.propose(db, fields(**PLAIN_TALK, repeats=qid), NOW) == qid
@@ -333,7 +372,9 @@ def test_a_filed_rewording_is_recognized_the_next_time(db):
     again = {**PLAIN_TALK, "horizon": "Next year", "population": "Big leaguers after a dud"}
     with pytest.raises(qs.QuestionError, match=f"already asked.*{qid}"):
         qs.propose(db, fields(**again), NOW)
-    kept = qs.propose(db, fields(**again, differs_in="population", est_cost=0.1), NOW)
+    kept = qs.propose(
+        db, fields(**again, differs_in="population", read_against=[qid], est_cost=0.1), NOW
+    )
     qs.revise(db, kept, {"state": "exploratory"}, NOW)
     fresh = _live(db, "x", intervention="more rest", outcome="ERA", read_against=[qid, kept])
     taken = qs.queue(db, NOW, slots=1)
@@ -354,5 +395,5 @@ def test_the_list_reading_two_questions_as_one_can_be_overruled(db):
     with pytest.raises(qs.QuestionError, match="already asked"):
         qs.propose(db, fields(**other), NOW)
     with pytest.raises(qs.QuestionError, match="already asked"):
-        qs.propose(db, fields(**other, differs_in="population"), NOW)
-    assert qs.propose(db, fields(**other, differs_in="exposure"), NOW)
+        qs.propose(db, fields(**other, differs_in="population", read_against=on_file(db)), NOW)
+    assert qs.propose(db, fields(**other, differs_in="exposure", read_against=on_file(db)), NOW)

@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from datetime import date, timedelta
 
+import pytest
+
 from padres_analytics.learn.apply import apply_priors
 from padres_analytics.learn.features import Observation, candidate_features
 from padres_analytics.learn.priors import (
@@ -113,10 +115,17 @@ def test_ungraded_detector_is_neutral() -> None:
 
 
 def test_reliability_shrinks_a_tiny_sample_toward_neutral() -> None:
-    """Three graded predictions has not proven anything."""
-    small = detector_reliability({"d": (3, 3)})["d"]
+    small = detector_reliability({"d": (5, 5)})["d"]
     large = detector_reliability({"d": (100, 100)})["d"]
     assert 1.0 < small < large
+
+
+@pytest.mark.parametrize("correct", [0, 4])
+def test_a_record_luck_could_explain_moves_nothing(correct: int) -> None:
+    """Four straight misses happen to a coin 1 time in 16; five, 1 in 32."""
+    assert detector_reliability({"d": (correct, 4)})["d"] == 1.0
+    assert detector_reliability({"d": (0, 5)})["d"] < 1.0
+    assert 0.5 ** (MIN_EVIDENCE - 1) > 0.05 > 0.5**MIN_EVIDENCE
 
 
 def test_a_detector_that_keeps_missing_is_down_weighted() -> None:

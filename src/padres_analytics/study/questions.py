@@ -94,16 +94,23 @@ def prior_evidence(conn: duckdb.DuckDBPyConnection, fields: dict[str, Any]) -> l
     """
     out = []
     aliases = _aliases(conn)
-    mine = concepts.words(*(fields.get(k) for k in IDENTITY))
+    mine = concepts.words(*(fields.get(k) for k in IDENTITY[1:]))
     for q in _newest(conn):
         if q["question_id"] == fields.get("question_id"):
             continue
         close = concepts.closeness(fields, q)
         parts = concepts.differences(fields, q)
-        # Someone already said this wording means that question, so the wording decides.
+        # Someone already said this wording means that question, so the wording decides, unless
+        # it now says something neither of them did.
+        said = concepts.words(*(q[k] for k in IDENTITY))
         for text in aliases.get(q["question_id"], ()):
             known = concepts.words(text)
-            if len(known) > 2 and len(known & mine) / len(known) >= ALIAS_MATCH:
+            if (
+                len(known) > 2
+                and len(known & mine) / len(known) >= ALIAS_MATCH
+                and mine <= known | said
+                and not concepts.ruled_out(fields, q)
+            ):
                 close, parts = 1.0, {}
         if close < CLOSE:
             continue
@@ -179,12 +186,10 @@ def _other_reason(new: dict[str, Any], old: dict[str, Any]) -> str:
     )
 
 
-def _check_unread(
-    conn: duckdb.DuckDBPyConnection, fields: dict[str, Any], differs_in: list[str], read: list[str]
-) -> None:
+def _check_unread(conn: duckdb.DuckDBPyConnection, fields: dict[str, Any], read: list[str]) -> None:
     """Say so when the wording cannot be compared, rather than storing it as new in silence."""
     left = [q for q in nearest(conn, fields) if q["question_id"] not in read]
-    if left and not differs_in and not fields.get("supersedes"):
+    if left and not latest(conn, fields.get("supersedes") or ""):
         raise QuestionError(
             "cannot tell from the wording whether this is new. Read these, then set repeats to the "
             "ID it asks again, supersedes for another look at one, or read_against to the IDs you "
@@ -192,30 +197,34 @@ def _check_unread(
         )
 
 
-def _check_prior(fields: dict[str, Any], differs_in: list[str], prior: list[dict]) -> None:
-    """Refuse a question already on file until it says what is new about it."""
+def _check_prior(
+    fields: dict[str, Any], differs_in: list[str], read: list[str], prior: list[dict]
+) -> None:
+    """Refuse a question already on file until it says what is new about it, having read it."""
     linked = next((p for p in prior if p["question_id"] == fields.get("supersedes")), None)
     for p in [linked] if linked else prior:
         told = _told(p)
+        new = set(differs_in) if p["question_id"] in read else set()
         if linked:
             if p["state"] in CLOSED and not p["new_seasons"] and not fields.get("evidence_ids"):
                 raise QuestionError(
                     f"another look at a closed question needs new seasons or evidence_ids. {told}"
                 )
-        elif p["relation"] == "same" and not set(differs_in) & p["reworded"]:
+        elif p["relation"] == "same" and not new & p["reworded"]:
             raise QuestionError(
                 f"already asked. {p['other_reason']}{told} Set repeats to its ID to file this "
-                "wording under it, or revise it. If the list read it wrong, set differs_in to the "
-                "part that is new."
+                "wording under it, or revise it. If the list read it wrong, set read_against to "
+                "its ID and differs_in to the part that is new."
             )
         elif p["relation"] == "same":
             continue
         elif p["relation"] == "another_look":
             raise QuestionError(f"another look at one on file: set supersedes to its ID. {told}")
-        elif not set(differs_in) & set(p["differs_in"]):
+        elif not new & set(p["differs_in"]):
             raise QuestionError(
-                f"close to one on file. Set differs_in to the parts that are new "
-                f"({', '.join(p['differs_in'])}), or supersedes to its ID for another look. {told}"
+                "close to one on file. Set read_against to its ID and differs_in to the parts "
+                f"that are new ({', '.join(p['differs_in'])}), or supersedes to its ID for another "
+                f"look. {told}"
             )
 
 
@@ -224,9 +233,10 @@ def propose(
 ) -> str:
     """Write revision 1 in state proposed and return the question ID.
 
-    A question close to one on file must carry ``differs_in`` (a list from exposure,
-    comparison, population, outcome and window) or ``supersedes``. One whose wording cannot be
-    compared must carry ``read_against``, the IDs of the filed questions it was read against.
+    A question close to one on file must carry ``supersedes``, or ``read_against`` with that
+    question's ID and ``differs_in`` (a list from exposure, comparison, population, outcome and
+    window). One whose wording cannot be compared must carry ``read_against``, the IDs of the
+    filed questions it was read against.
     Both are checked, not stored. With ``repeats`` nothing new is proposed: the wording is filed
     under that ID, so the next one like it is recognized.
 
@@ -256,9 +266,9 @@ def propose(
     if old is not None:
         raise QuestionError(f"already exists as {qid}. {_other_reason(fields, old)}".strip())
     prior = prior_evidence(conn, fields)
-    _check_prior(fields, differs_in, prior)
+    _check_prior(fields, differs_in, read, prior)
     if not prior:
-        _check_unread(conn, fields, differs_in, read)
+        _check_unread(conn, fields, read)
     _insert(conn, {**fields, "question_id": qid, "revision": 1, "state": "proposed",
                    "recorded_at": now})  # fmt: skip
     logger.info("question %s proposed", qid)
