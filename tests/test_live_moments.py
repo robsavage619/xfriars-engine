@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import TYPE_CHECKING
+
+import pytest
 
 from padres_analytics.board import add_card
 from padres_analytics.live_moments import (
@@ -10,9 +13,11 @@ from padres_analytics.live_moments import (
     hitter_moment,
     pitcher_moment,
 )
-from padres_analytics.render.story_infographic import audit_rendered, compose
+from padres_analytics.render.story_infographic import audit_rendered, compose, render_angle
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     import duckdb
 
 PADRES = 135
@@ -177,3 +182,10 @@ def test_live_headlines_reach_the_board(padres_db: duckdb.DuckDBPyConnection) ->
         for angle in discover_live(feed):
             assert "6" in angle.headline
             assert add_card(padres_db, angle, "/x.png", kind="live_moment", reconciled=False)
+
+
+def test_a_headline_number_no_stat_backs_is_never_drawn(tmp_path: Path) -> None:
+    angle = replace(discover_live(_feed())[0], headline="vs TEX, 999 pitches.")
+    with pytest.raises(ValueError, match="999"):
+        render_angle(angle, tmp_path, "x")
+    assert not list(tmp_path.iterdir())

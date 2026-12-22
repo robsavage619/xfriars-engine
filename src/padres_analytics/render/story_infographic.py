@@ -18,7 +18,7 @@ import textwrap
 from functools import lru_cache
 from pathlib import Path
 
-from padres_analytics.detect.angles import StoryAngle, lead_gloss
+from padres_analytics.detect.angles import StoryAngle, caption_facts, lead_gloss
 from padres_analytics.render.cards import _html_to_png
 from padres_analytics.render.tokens import (
     BIG_SHOULDERS_TTF,
@@ -34,6 +34,7 @@ from padres_analytics.render.tokens import (
     XFRIARS_LOGO_CARD_PNG,
     XFRIARS_LOGO_PNG,
 )
+from padres_analytics.tweets.verify import digit_audit
 
 
 @lru_cache(maxsize=1)
@@ -577,9 +578,9 @@ def audit_rendered(angle: StoryAngle, svg: str) -> list[str]:
     """Confirm every ``shown`` Stat value actually appears on the rendered card.
 
     Parity with the repo's digit-audit: a claimed number can't silently drift or
-    drop between the corpus and the canvas. (Headline-number backing is enforced
-    upstream against the corpus by :func:`angles.audit_angle`, since the headline
-    is always drawn as the subhead and would trivially satisfy a self-check here.)
+    drop between the corpus and the canvas. (:func:`render_angle` checks the headline
+    against the corpus, since the headline is always drawn as the subhead and would
+    trivially satisfy a self-check here.)
 
     Returns:
         Human-readable violations; empty means the card is consistent.
@@ -629,6 +630,8 @@ def render_angle(angle: StoryAngle, out_dir: Path, stem: str, *, strict: bool = 
         ValueError: If ``strict`` and the render audit finds a missing number.
         RenderError: On any Playwright/rendering failure.
     """
+    if strict and (offenders := digit_audit(angle.headline, caption_facts(angle))):
+        raise ValueError(f"headline numbers no stat backs: {offenders}")
     if angle.key == "manager_case":
         from padres_analytics.render.manager_card import render_manager_card
 
