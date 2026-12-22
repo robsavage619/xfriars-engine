@@ -1,4 +1,12 @@
-"""Immutable league transaction legs: backfill from the Trade Lab, then a league-wide feed."""
+"""League transaction legs with two clocks: when a move took effect and when we knew of it.
+
+``transaction_legs`` holds every version of a leg the feed has shown, once each.
+``transaction_leg_events`` holds what a version row cannot say: that the feed went back to an
+earlier version (``restated``) or stopped returning a leg (``withdrawn``). A leg's state at any
+moment is its newest observation by then, so an old answer never moves when a correction lands.
+
+:func:`legs_as_of` is the one read. ``effective_by`` is baseball time, ``known_at`` is ours.
+"""
 
 from __future__ import annotations
 
@@ -35,6 +43,11 @@ COLUMNS = (
     "first_observed_at", "observed_via", "lag_days",
 )  # fmt: skip
 KIND_RANK = {"import": 0, "api": 1}
+# A response missing more of the stored window than this is read as cut short, not as withdrawals.
+MAX_WITHDRAWN = 5
+MAX_WITHDRAWN_SHARE = 0.05
+# A window this far under the quietest earlier year is a feed problem, not a quiet week.
+QUIET_SHARE = 0.25
 
 
 class LegsError(ValueError):
@@ -87,33 +100,97 @@ def index_legs(legs: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return out
 
 
+# Newest observation of each leg by a moment (NULL for now). Event rows settle a tie: they are
+# only ever written about a version already held.
+_STATE = """
+    WITH seen AS (
+        SELECT transaction_id, leg_index, payload_sha256,
+            first_observed_at AS seen_at, 'seen' AS event, 0 AS seq
+        FROM transaction_legs
+        {events}
+    )
+    SELECT * FROM seen WHERE seen_at < coalesce($known::TIMESTAMP, 'infinity'::TIMESTAMP)
+    QUALIFY row_number() OVER (PARTITION BY transaction_id, leg_index
+        ORDER BY seen_at DESC, seq DESC, payload_sha256) = 1
+"""
+
+
+_EVENTS = """UNION ALL
+        SELECT transaction_id, leg_index, payload_sha256, observed_at, event, seq
+        FROM transaction_leg_events"""
+
+
+def _state_sql(conn: duckdb.DuckDBPyConnection) -> str:
+    """The state query for this store. A copy older than schema v50 has no event rows to read."""
+    held = _table_exists(conn, "transaction_leg_events")
+    return _STATE.format(events=_EVENTS if held else "")
+
+
+def current_legs_sql(conn: duckdb.DuckDBPyConnection) -> str:
+    """A subquery giving the live, newest version of every leg, for SQL that filters it."""
+    state = _state_sql(conn).replace("$known", "NULL")
+    return (
+        f"(SELECT l.* FROM transaction_legs l JOIN ({state}) s "
+        "USING (transaction_id, leg_index, payload_sha256) WHERE s.event <> 'withdrawn')"
+    )
+
+
+def _log(
+    conn: duckdb.DuckDBPyConnection, keys: list[tuple[int, int, str]], at: list[datetime], what: str
+) -> None:
+    row = conn.execute("SELECT coalesce(max(seq), 0) FROM transaction_leg_events").fetchone()
+    start = (row[0] if row else 0) + 1
+    if keys:
+        conn.executemany(
+            "INSERT INTO transaction_leg_events VALUES (?, ?, ?, ?, ?, ?)",
+            [[start + i, *k, t, what] for i, (k, t) in enumerate(zip(keys, at, strict=True))],
+        )
+
+
 def _store(
     conn: duckdb.DuckDBPyConnection,
     legs: list[dict[str, Any]],
     observed: dict[tuple[int, int, str], datetime] | datetime,
     via: str,
 ) -> tuple[int, int, int]:
-    """Insert legs whose key is new. Returns (new, changed, already_held)."""
+    """Insert unseen versions and log returns to a seen one. Returns (new, changed, held)."""
     ids = sorted({leg["transaction_id"] for leg in legs})
     have: set[tuple[int, int, str]] = set()
-    have_leg: set[tuple[int, int]] = set()
+    state: dict[tuple[int, int], tuple[str, datetime, str]] = {}
+    now_sql = _state_sql(conn)
     for i in range(0, len(ids), 5000):
-        for tid, idx, h in conn.execute(
-            "SELECT transaction_id, leg_index, payload_sha256 FROM transaction_legs "
-            "WHERE transaction_id IN (SELECT unnest(?))",
-            [ids[i : i + 5000]],
+        chunk = ids[i : i + 5000]
+        have.update(
+            conn.execute(
+                "SELECT transaction_id, leg_index, payload_sha256 FROM transaction_legs "
+                "WHERE transaction_id IN (SELECT unnest(?))",
+                [chunk],
+            ).fetchall()
+        )
+        for tid, idx, h, at, event in conn.execute(
+            f"SELECT transaction_id, leg_index, payload_sha256, seen_at, event FROM ({now_sql}) "
+            "WHERE transaction_id IN (SELECT unnest($ids))",
+            {"known": None, "ids": chunk},
         ).fetchall():
-            have.add((tid, idx, h))
-            have_leg.add((tid, idx))
+            state[(tid, idx)] = (h, at, event)
     rows, changed, held = [], 0, 0
+    restated: list[tuple[int, int, str]] = []
+    restated_at: list[datetime] = []
     for leg in legs:
         key = (leg["transaction_id"], leg["leg_index"], leg["payload_sha256"])
+        at = observed if isinstance(observed, datetime) else observed[key]
+        now = state.get(key[:2])
         if key in have:
             held += 1
+            # The feed is back on a version it had left. An older import cannot say so.
+            if now and (now[0] != key[2] or now[2] == "withdrawn") and at >= now[1]:
+                restated.append(key)
+                restated_at.append(at)
+                state[key[:2]] = (key[2], at, "restated")
+                changed += 1
             continue
         have.add(key)
-        at = observed if isinstance(observed, datetime) else observed[key]
-        if (key[0], key[1]) in have_leg:
+        if now:
             changed += 1
         event = leg.get("effective_date") or leg.get("txn_date")
         event_text = _iso(event)
@@ -132,7 +209,66 @@ def _store(
             f"VALUES ({', '.join('?' * len(COLUMNS))})",
             rows[i : i + 5000],
         )
+    _log(conn, restated, restated_at, "restated")
     return len(rows), changed, held
+
+
+def _absent(
+    conn: duckdb.DuckDBPyConnection, lo: date, hi: date, legs: list[dict[str, Any]]
+) -> tuple[list[tuple[int, int, str]], int]:
+    """Live legs dated inside the window that the response did not return, and the live count.
+
+    The feed selects on the transaction date, and a transaction has one, so a leg dated inside
+    the window that a whole response omits is gone from the feed.
+    """
+    live = [
+        (x["transaction_id"], x["leg_index"], x["payload_sha256"])
+        for x in legs_as_of(conn)
+        if x["txn_date"] and lo <= x["txn_date"] <= hi
+    ]
+    got = {(leg["transaction_id"], leg["leg_index"]) for leg in legs}
+    return sorted(k for k in live if k[:2] not in got), len(live)
+
+
+def usual_low(conn: duckdb.DuckDBPyConnection, lo: date, hi: date) -> int | None:
+    """Fewest legs dated in the same calendar window in any earlier year the store covers.
+
+    None when fewer than three earlier years are held, because then nothing says what is usual.
+    """
+    days = (hi - lo).days
+    counts = []
+    for year in range(FIRST_DATE.year, lo.year):
+        try:
+            start = lo.replace(year=year)
+        except ValueError:  # February 29
+            start = date(year, 2, 28)
+        counts.append((start, start + timedelta(days=days)))
+    if not counts:
+        return None
+    rows = conn.execute(
+        "SELECT w.a, count(t.transaction_id) FROM (SELECT unnest($a::DATE[]) AS a, "
+        "unnest($b::DATE[]) AS b) w JOIN transaction_loads l ON l.status = 'ok' "
+        "AND l.start_date <= w.a AND l.end_date >= w.b "
+        "LEFT JOIN transaction_legs t ON t.txn_date BETWEEN w.a AND w.b "
+        "GROUP BY w.a, l.load_id",
+        {"a": [a for a, _ in counts], "b": [b for _, b in counts]},
+    ).fetchall()
+    by_year = {a: n for a, n in rows}
+    return min(by_year.values()) if len(by_year) >= 3 else None
+
+
+def _too_few(conn: duckdb.DuckDBPyConnection, lo: date, hi: date, got: int) -> str | None:
+    """Why a window's row count cannot be a whole answer, or None when it can."""
+    low = usual_low(conn, lo, hi)
+    if low is not None:
+        # Under 20 rows in the quietest year, zero can happen: Christmas week, not a failure.
+        if low >= 20 and got < QUIET_SHARE * low:
+            return f"{lo}..{hi} returned {got} rows; the fewest in an earlier year is {low}"
+        return None
+    in_season = date(lo.year, 3, 15) <= lo and hi <= date(hi.year, 10, 5)
+    if got == 0 and in_season and (hi - lo).days >= 2:
+        return f"{lo}..{hi} returned 0 rows during the season"
+    return None
 
 
 def _record_load(
@@ -235,7 +371,12 @@ def load_window_range(
     now: datetime | None = None,
     today: date | None = None,
 ) -> dict[str, Any]:
-    """Fetch league-wide legs window by window and store the new ones.
+    """Fetch league-wide legs window by window, store what is new and record what is gone.
+
+    A leg the feed no longer returns is withdrawn, but only on a whole answer for its window. A
+    response that is empty over stored legs, drops too many of them, or is far below any earlier
+    year is stored as ``suspect``: its rows are kept, nothing is withdrawn, the window stays an
+    open coverage gap and the run is not complete.
 
     Raises:
         LegsError: BAD_RANGE when end is in the future or start before 2010-01-01.
@@ -244,6 +385,8 @@ def load_window_range(
     if end > today or start < FIRST_DATE or start > end:
         raise LegsError(f"BAD_RANGE: {start}..{end} (today {today}, first {FIRST_DATE})")
     results, failed, hashes = [], [], []
+    suspect: list[str] = []
+    withdrawn_total = 0
     with record_run(conn, "lab/transactions-load", note=f"{start}..{end}") as run:
         for lo, hi in windows(start, end):
             at = now or _now()
@@ -257,15 +400,31 @@ def load_window_range(
             indexed = index_legs(legs)
             conn.execute("BEGIN")
             try:
+                gone, live = _absent(conn, lo, hi, indexed)
+                why = _too_few(conn, lo, hi, len(legs))
+                if gone and not legs:
+                    why = f"{lo}..{hi} returned 0 rows over {live} stored legs"
+                elif len(gone) > max(MAX_WITHDRAWN, MAX_WITHDRAWN_SHARE * live):
+                    why = f"{lo}..{hi} omits {len(gone)} of {live} stored legs"
                 new, changed, held = _store(conn, indexed, at, "stats_api")
-                _record_load(conn, "api", lo, hi, at, (len(legs), new, changed), "ok", "stats_api")
+                if why:
+                    ids = ", ".join(str(k[0]) for k in gone[:10])
+                    suspect.append(why + (f" (transactions {ids})" if ids else ""))
+                else:
+                    _log(conn, gone, [at] * len(gone), "withdrawn")
+                    withdrawn_total += len(gone)
+                status = "suspect" if why else "ok"
+                _record_load(
+                    conn, "api", lo, hi, at, (len(legs), new, changed), status, "stats_api"
+                )
                 conn.execute("COMMIT")
             except BaseException:
                 conn.execute("ROLLBACK")
                 raise
             hashes.extend(indexed)
             results.append({"start": lo.isoformat(), "end": hi.isoformat(), "rows": len(legs),
-                            "new": new, "changed": changed, "held": held})  # fmt: skip
+                            "new": new, "changed": changed, "held": held,
+                            "withdrawn": 0 if why else len(gone), "suspect": why})  # fmt: skip
         fetched = sum(r["rows"] for r in results)
         new_total = sum(r["new"] for r in results)
         held_total = sum(r["held"] for r in results)
@@ -275,41 +434,103 @@ def load_window_range(
             run["coverage_start"] = date.fromisoformat(results[0]["start"])
             run["coverage_through"] = date.fromisoformat(results[-1]["end"])
         run["counts"] = {"fetched": fetched, "new": new_total, "held": held_total,
-                         "failed_windows": len(failed)}  # fmt: skip
+                         "withdrawn": withdrawn_total, "failed_windows": len(failed),
+                         "suspect_windows": len(suspect)}  # fmt: skip
         run["checks"] = {
             "every_window_ok": {"ok": not failed, "detail": ", ".join(failed) or "all windows"},
+            "every_window_whole": {
+                "ok": not suspect,
+                "detail": "; ".join(suspect) or f"{withdrawn_total} legs withdrawn upstream",
+            },
             "fetched_equals_new_plus_held": {
                 "ok": fetched == new_total + held_total,
                 "detail": f"{fetched} vs {new_total}+{held_total}",
             },
         }
         run["content_sha256"] = _content_hash(hashes)
-    return {"windows": results, "failed": failed}
+    return {"windows": results, "failed": failed, "suspect": suspect}
 
 
-def _newest(conn: duckdb.DuckDBPyConnection, where: str, params: list[Any]) -> list[dict[str, Any]]:
+def _moment(value: date | datetime | None) -> datetime | None:
+    """Exclusive upper bound: the end of a day, or just after an exact time."""
+    if value is None:
+        return None
+    if isinstance(value, datetime):
+        return value + timedelta(microseconds=1)
+    return datetime.combine(value, datetime.min.time()) + timedelta(days=1)
+
+
+def legs_as_of(
+    conn: duckdb.DuckDBPyConnection,
+    *,
+    effective_by: date | None = None,
+    known_at: date | datetime | None = None,
+) -> list[dict[str, Any]]:
+    """Every live leg, on two separate clocks.
+
+    The version is settled first, from what had been observed by ``known_at``; only then is its
+    own effective date compared. A move corrected to a later date is therefore not read at its
+    old one, and a withdrawn leg is not read at all.
+
+    Args:
+        conn: Padres database connection.
+        effective_by: Keep legs effective (else dated) on or before this day.
+        known_at: Use only what this lab had observed by the end of this day, or by this exact
+            time. None reads everything known now. Before :func:`first_known` this is empty,
+            which means unknown, not that nothing happened.
+    """
     cur = conn.execute(
-        f"SELECT * FROM transaction_legs WHERE {where} "
-        "QUALIFY row_number() OVER (PARTITION BY transaction_id, leg_index "
-        "ORDER BY first_observed_at DESC) = 1",
-        params,
+        f"SELECT l.*, s.seen_at AS version_observed_at FROM transaction_legs l "
+        f"JOIN ({_state_sql(conn)}) s "
+        "USING (transaction_id, leg_index, payload_sha256) WHERE s.event <> 'withdrawn' "
+        "AND COALESCE(l.effective_date, l.txn_date) <= coalesce($day::DATE, 'infinity'::DATE)",
+        {"known": _moment(known_at), "day": effective_by},
     )
     cols = [d[0] for d in cur.description]
     return [dict(zip(cols, row, strict=True)) for row in cur.fetchall()]
 
 
+def first_known(conn: duckdb.DuckDBPyConnection) -> date | None:
+    """The first day this lab observed any leg. No known-basis answer exists before it."""
+    row = conn.execute("SELECT CAST(min(first_observed_at) AS DATE) FROM transaction_legs")
+    got = row.fetchone()
+    return got[0] if got else None
+
+
+def basis_note(conn: duckdb.DuckDBPyConnection, as_of: date, basis: str) -> dict[str, Any]:
+    """What an as-of answer on this basis can claim, to print beside it.
+
+    ``dated`` says what had taken effect by the day, in the feed's present wording. ``known``
+    says what this lab had seen by the day, so it can answer only from the first observation on.
+    """
+    since = first_known(conn)
+    can = basis == "dated" or (since is not None and as_of >= since)
+    if basis == "dated":
+        text = f"Moves the feed places by {as_of}, in its wording now; not what was known then."
+    elif can:
+        text = f"Moves this lab had observed by {as_of}."
+    else:
+        text = (
+            f"Unanswerable: this lab first observed a transaction on {since}. "
+            "Ask on the dated basis, which gives effective dates only."
+        )
+    return {
+        "basis": basis,
+        "as_of": str(as_of),
+        "known_from": str(since) if since else None,
+        "answerable": can,
+        "note": text,
+    }
+
+
 def dated_by(conn: duckdb.DuckDBPyConnection, as_of: date) -> list[dict[str, Any]]:
-    """Legs whose effective (else transaction) date is on or before as_of, newest version."""
-    return _newest(conn, "COALESCE(effective_date, txn_date) <= ?", [as_of])
+    """Legs effective by as_of, in the version known now. Hindsight: corrections show."""
+    return legs_as_of(conn, effective_by=as_of)
 
 
 def known_by(conn: duckdb.DuckDBPyConnection, as_of: date) -> list[dict[str, Any]]:
-    """Legs this lab had first observed by the end of as_of, newest version observed by then."""
-    return _newest(
-        conn,
-        "first_observed_at < ?",
-        [datetime.combine(as_of, datetime.min.time()) + timedelta(days=1)],
-    )
+    """Legs this lab had observed by the end of as_of, in the version it held then."""
+    return legs_as_of(conn, known_at=as_of)
 
 
 def _table_exists(conn: duckdb.DuckDBPyConnection, name: str) -> bool:

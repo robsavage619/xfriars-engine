@@ -9,12 +9,57 @@ import uuid
 from collections.abc import Generator
 from contextlib import contextmanager
 from datetime import UTC, date, datetime
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 if TYPE_CHECKING:
     import duckdb
 
 logger = logging.getLogger(__name__)
+
+# A season's rows only accumulate, so a reload smaller than this share of what is stored is a
+# short answer. Below 1 because a source does drop or merge the odd row.
+KEEP_SHARE = 0.90
+
+
+class ShortReplyError(RuntimeError):
+    """A source answered with far fewer rows than are already stored; nothing was replaced."""
+
+
+def refuse_short(
+    conn: duckdb.DuckDBPyConnection, table: str, where: str, params: list[object], got: int
+) -> None:
+    """Call before deleting rows that a reply is about to replace.
+
+    An empty or cut-off reply is not evidence that the stored rows are wrong.
+
+    Raises:
+        ShortReplyError: The reply holds under ``KEEP_SHARE`` of the rows it would replace.
+    """
+    row = conn.execute(f"SELECT count(*) FROM {table} WHERE {where}", params).fetchone()
+    held = row[0] if row else 0
+    if got < KEEP_SHARE * held:
+        raise ShortReplyError(f"{table} {params}: reply of {got} rows over {held} stored, kept")
+
+
+def games_played(conn: duckdb.DuckDBPyConnection, start: date, end: date) -> int:
+    """Finished regular-season games the stored schedule has in a window, both ends included."""
+    row = conn.execute(
+        "SELECT count(*) FROM game_schedule WHERE game_type = 'R' AND home_score IS NOT NULL "
+        "AND game_date BETWEEN ? AND ?",
+        [start, end],
+    ).fetchone()
+    return row[0] if row else 0
+
+
+def settle(run: dict[str, object], rows: int, failed: list[str]) -> None:
+    """Record what a loader wrote and which of its requests went unanswered."""
+    run["rows_written"] = rows
+    run["checks"] = {
+        "every_request_answered": {
+            "ok": not failed,
+            "detail": f"{len(failed)} failed: {'; '.join(failed[:10])}" if failed else "all",
+        }
+    }
 
 
 @contextmanager
@@ -29,8 +74,9 @@ def record_run(
     ``source_version``, ``coverage_start``, ``coverage_through`` (dates), ``counts`` (dict),
     ``checks`` (name to ``{"ok": bool, "detail": str}``) and ``content_sha256``. They are
     written only on a clean exit, so a failed run never looks recorded.
-    On clean exit sets ``complete=True`` and ``finished_at``. On exception
-    sets ``complete=False`` so detectors can refuse stale inputs.
+    On clean exit sets ``finished_at``, and ``complete=True`` unless a check the loader
+    recorded says otherwise. On exception sets ``complete=False``, so detectors can refuse
+    stale inputs.
 
     Args:
         conn: Write-mode padres.db connection.
@@ -38,7 +84,7 @@ def record_run(
         note: Optional free-text context.
 
     Yields:
-        Mutable result dict with key ``rows_written`` (int, default 0).
+        Mutable result dict. ``rows_written`` left unset is stored as NULL, not as zero rows.
 
     Example::
 
@@ -48,7 +94,7 @@ def record_run(
     """
     run_id = str(uuid.uuid4())
     started_at = datetime.now(UTC)
-    result: dict[str, object] = {"rows_written": 0}
+    result: dict[str, object] = {"rows_written": None}
 
     conn.execute(
         """
@@ -62,16 +108,19 @@ def record_run(
     try:
         yield result
         finished_at = datetime.now(UTC)
+        checks = cast("dict[str, dict[str, object]]", result.get("checks") or {})
+        ok = all(c.get("ok") for c in checks.values())
         conn.execute(
             """
             UPDATE ingest_runs
-            SET finished_at = ?, complete = TRUE, rows_written = ?, source_version = ?,
+            SET finished_at = ?, complete = ?, rows_written = ?, source_version = ?,
                 coverage_start = ?, coverage_through = ?, counts_json = ?, checks_json = ?,
                 content_sha256 = ?
             WHERE run_id = ?
             """,
             [
                 finished_at,
+                ok,
                 result["rows_written"],
                 result.get("source_version"),
                 result.get("coverage_start"),
@@ -83,8 +132,9 @@ def record_run(
             ],
         )
         logger.info(
-            "ingest_run %s complete: source=%s rows=%s",
+            "ingest_run %s %s: source=%s rows=%s",
             run_id,
+            "complete" if ok else "finished with a failed check",
             source,
             result["rows_written"],
         )
@@ -214,13 +264,13 @@ def _by_feed(sources: list[dict[str, object]]) -> list[dict[str, object]]:
     for s in sources:
         name = str(s["source"])
         feed = re.sub(r"/\d+(?=/|$)", "/*", name)
-        if s["flags"] != ["UNRECORDED"] or feed == name:
+        if not {*s["flags"]} <= {"UNRECORDED", "NO_ROWS"} or feed == name:  # type: ignore[misc]
             out.append(s)
-        elif feed not in feeds:
-            feeds[feed] = {**s, "source": feed, "sources": 1, "counts": None}
-            out.append(feeds[feed])
+        elif (key := f"{feed}{s['flags']}") not in feeds:
+            feeds[key] = {**s, "source": feed, "sources": 1, "counts": None}
+            out.append(feeds[key])
         else:
-            line = feeds[feed]
+            line = feeds[key]
             line["sources"] += 1  # type: ignore[operator]
             line["finished_at"] = max(str(line["finished_at"]), str(s["finished_at"]))
     return out
@@ -232,7 +282,8 @@ def report(
     """Latest run per source with flags. Writes nothing.
 
     Flags: UNRECORDED (latest complete run has no coverage), INCOMPLETE (latest run failed),
-    CHECK_FAILED, NO_CHECKS, and STALE only when ``max_age_days`` is given.
+    CHECK_FAILED, NO_ROWS (it wrote none or never said, and no check speaks for it), NO_CHECKS,
+    and STALE only when ``max_age_days`` is given.
     """
     today = today or datetime.now(UTC).date()
     cur = conn.execute(
@@ -245,11 +296,13 @@ def report(
         r = dict(zip(cols, row, strict=True))
         checks = json.loads(r["checks_json"]) if r["checks_json"] else {}
         flags = []
-        if not r["complete"]:
+        if any(not c.get("ok") for c in checks.values()):
+            flags.append("CHECK_FAILED")
+        elif not r["complete"]:
             flags.append("INCOMPLETE")
         else:
-            if any(not c.get("ok") for c in checks.values()):
-                flags.append("CHECK_FAILED")
+            if not r["rows_written"] and not checks:
+                flags.append("NO_ROWS")
             if r["coverage_through"] is None:
                 if not checks:
                     flags.append("UNRECORDED")

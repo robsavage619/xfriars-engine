@@ -227,3 +227,66 @@ def test_cli_import_then_coverage(tmp_path, monkeypatch):
     assert cov.exit_code == 0 and "nothing_observed_by" in cov.output
     bad = run.invoke(app, ["lab", "import-trade-lab", "--db", str(tmp_path / "missing.db")])
     assert bad.exit_code == 2
+
+
+def _page(c: duckdb.DuckDBPyConnection, source: str, day: str, rows: list[tuple]) -> None:
+    c.execute(
+        "INSERT OR IGNORE INTO rights_imports VALUES "
+        "('i', '2026-12-20', 'x', '{}', '{}', '{}', '{}', '{}')"
+    )
+    for team, pid, season, kind, amount in rows:
+        c.execute(
+            "INSERT INTO contract_years (import_id, source, team_bref, player_id, season, kind, "
+            "amount, observed_on) VALUES ('i', ?, ?, ?, ?, ?, ?, ?)",
+            [source, team, pid, season, kind, amount, day],
+        )
+
+
+def test_a_contract_leaves_a_club_when_its_newer_page_drops_it(lab_db):
+    before = [("SDP", 1, 2026, "guaranteed", 5), ("SDP", 1, 2027, "guaranteed", 6)]
+    before += [
+        ("SDP", 2, 2027, "arb", 7),
+        ("SDP", 2, 2030, "option", 9),
+        ("SDP", 4, 2027, "arb", 1),
+    ]
+    _page(lab_db, "bref", "2026-11-12", [*before, ("NYY", 3, 2027, "arb", 8)])
+    # 1 was traded to New York, 2 settled at a salary, 4 is untouched, and the page has moved on
+    # from 2026
+    _page(
+        lab_db,
+        "bref",
+        "2026-12-20",
+        [("SDP", 2, 2027, "guaranteed", 7), ("SDP", 4, 2027, "arb", 1)],
+    )
+    _page(
+        lab_db,
+        "bref",
+        "2026-12-20",
+        [("NYY", 1, 2027, "guaranteed", 6), ("NYY", 3, 2027, "arb", 8)],
+    )
+
+    def held(day: date) -> set[tuple]:
+        rows = ri.known_as_of(lab_db, "contract_years", day)
+        return {(r["team_bref"], r["player_id"], r["season"], r["kind"]) for r in rows}
+
+    assert held(date(2026, 12, 21)) == {
+        ("SDP", 1, 2026, "guaranteed"),
+        ("SDP", 2, 2027, "guaranteed"),
+        ("SDP", 4, 2027, "arb"),
+        ("NYY", 1, 2027, "guaranteed"),
+        ("NYY", 3, 2027, "arb"),
+    }
+    assert ("SDP", 1, 2027, "guaranteed") in held(date(2026, 12, 1))  # the older answer stands
+
+
+def test_a_spotrac_page_speaks_only_for_its_own_season(lab_db):
+    _page(lab_db, "spotrac", "2026-11-29", [("SDP", 1, 2025, "active", 5)])
+    _page(
+        lab_db,
+        "spotrac",
+        "2026-12-14",
+        [("SDP", 1, 2026, "active", 6), ("SDP", 2, 2026, "active", 6)],
+    )
+    _page(lab_db, "spotrac", "2026-12-20", [("SDP", 1, 2026, "active", 6)])
+    rows = ri.known_as_of(lab_db, "contract_years", date(2026, 12, 21))
+    assert {(r["player_id"], r["season"]) for r in rows} == {(1, 2025), (1, 2026)}

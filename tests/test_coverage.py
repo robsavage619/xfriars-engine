@@ -234,34 +234,45 @@ def test_retrosheet_transactions_back_history_only_when_1880_to_2009_is_in(
 
 
 @pytest.mark.parametrize(
-    ("table", "season_col", "first", "last", "capability"),
+    ("table", "season_col", "first", "last", "capability", "rows"),
     [
-        ("retrosheet_game_logs", "season", 1871, 2025, GAME_HISTORY),
-        ("statcast_all_pitches", "season", 2015, 2026, STATCAST_HISTORY),
-        ("statcast_bat_tracking", "season", 2023, 2026, SWING_PATH_CHANGE),
-        ("lahman_teams", "yearID", 1871, 2025, TEAM_SEASON_HISTORY),
-        ("retrosheet_events", "season", 1908, 2025, PLAY_BY_PLAY_HISTORY),
+        ("retrosheet_game_logs", "season", 1871, 2025, GAME_HISTORY, 2430),
+        ("statcast_all_pitches", "season", 2015, 2026, STATCAST_HISTORY, 700_000),
+        ("statcast_bat_tracking", "season", 2023, 2026, SWING_PATH_CHANGE, 1),
+        ("lahman_teams", "yearID", 1871, 2025, TEAM_SEASON_HISTORY, 30),
+        ("retrosheet_events", "season", 1908, 2025, PLAY_BY_PLAY_HISTORY, 180_000),
     ],
 )
-def test_history_tables_back_their_capability_only_when_every_season_is_in(
+def test_history_tables_back_their_capability_only_when_every_season_is_whole(
     padres_db: duckdb.DuckDBPyConnection,
     table: str,
     season_col: str,
     first: int,
     last: int,
     capability: str,
+    rows: int,
 ) -> None:
     kind = padres_db.execute(
         "SELECT table_type FROM information_schema.tables WHERE table_name = ?", [table]
     ).fetchall()
     if kind:
         padres_db.execute(f"DROP {'VIEW' if kind[0][0] == 'VIEW' else 'TABLE'} {table}")
-    padres_db.execute(f"CREATE TABLE {table} ({season_col} INTEGER)")
-    padres_db.executemany(f"INSERT INTO {table} VALUES (?)", [(s,) for s in range(first, last + 1)])
+    padres_db.execute(
+        f"CREATE TABLE {table} AS SELECT s::INTEGER AS {season_col} "
+        f"FROM range({first}, {last + 1}) y(s), range({rows})"
+    )
     ok, why = can_support(audit(padres_db, date(2030, 7, 1)), capability)
     assert ok, why
 
     gap = (first + last) // 2
+    if rows > 1:  # one row is a season to a row count, not to a schedule
+        padres_db.execute(
+            f"DELETE FROM {table} WHERE {season_col} = {gap} AND rowid <> "
+            f"(SELECT min(rowid) FROM {table} WHERE {season_col} = {gap})"
+        )
+        ok, why = can_support(audit(padres_db, date(2030, 7, 1)), capability)
+        assert not ok
+        assert f"{gap} league: 1 of " in why
     padres_db.execute(f"DELETE FROM {table} WHERE {season_col} = ?", [gap])
     ok, why = can_support(audit(padres_db, date(2030, 7, 1)), capability)
     assert not ok

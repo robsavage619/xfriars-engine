@@ -28,6 +28,22 @@ KEYS = {
     "draft_signings": ("draft_year", "pick_round", "pick_number", "player_name"),
 }
 
+# A Baseball Reference club page runs from its first season to the last year of any deal, so a
+# year it does not reach is a year with no deal. A Spotrac page speaks for its own season only.
+_STILL_LISTED = """
+    AND NOT EXISTS (
+        SELECT 1 FROM (
+            SELECT source, team_bref, observed_on, min(season) AS lo,
+                CASE WHEN source = 'bref' THEN 9999 ELSE max(season) END AS hi
+            FROM contract_years
+            WHERE source IN ('bref', 'spotrac') AND observed_on <= $as_of
+            GROUP BY source, team_bref, observed_on
+        ) page
+        WHERE page.source = t.source AND page.team_bref = t.team_bref
+            AND page.observed_on > t.observed_on AND t.season BETWEEN page.lo AND page.hi
+    )
+"""
+
 ALLOWED_USE = (
     "Private research use only. Spotrac and Baseball Reference contract terms, FanGraphs "
     "The Board and MLB Draft Tracker data stay out of the public site; credit the source."
@@ -317,6 +333,10 @@ def import_trade_lab(
 def known_as_of(conn: duckdb.DuckDBPyConnection, table: str, as_of: date) -> list[dict[str, Any]]:
     """Rows observed on or before as_of, newest observation per natural key.
 
+    A contract row is dropped once its club's newer page no longer lists it: the player was
+    traded, or the salary was settled under another heading. A page speaks only for the seasons
+    it covers, so older seasons that a page has rolled past stay.
+
     Args:
         conn: padres.db connection.
         table: One of KEYS.
@@ -331,10 +351,11 @@ def known_as_of(conn: duckdb.DuckDBPyConnection, table: str, as_of: date) -> lis
     keys = ", ".join(KEYS[table])
     cur = conn.execute(
         f"SELECT t.* FROM {table} t JOIN rights_imports i USING (import_id) "
-        f"WHERE t.observed_on <= ? "
+        f"WHERE t.observed_on <= $as_of "
+        f"{_STILL_LISTED if table == 'contract_years' else ''} "
         f"QUALIFY row_number() OVER (PARTITION BY {keys} "
         f"ORDER BY t.observed_on DESC, i.imported_at DESC) = 1",
-        [as_of],
+        {"as_of": as_of},
     )
     cols = [d[0] for d in cur.description]
     return [dict(zip(cols, row, strict=True)) for row in cur.fetchall()]

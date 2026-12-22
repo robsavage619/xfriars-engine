@@ -44,7 +44,8 @@ post_metrics predictions prospect_evaluations research_deliveries research_jobs 
 research_state review_verdicts rights_imports roster_snapshot_players roster_snapshots
 standings team_rosters
 schema_version scoring_attempts sealed_outcomes stat_candidates studio_jobs study_dossiers
-team_payroll transaction_legs transaction_loads tweet_drafts xw_allowlist xw_lahman_rejections
+team_payroll transaction_leg_events transaction_legs transaction_loads tweet_drafts
+xw_allowlist xw_lahman_rejections
 """.split()  # noqa: SIM905
 _REBUILD = """
 batting_stance game_box game_schedule game_win_probability league_pitcher_sample

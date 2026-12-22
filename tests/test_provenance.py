@@ -125,7 +125,7 @@ def test_report_flags(db):
         raise RuntimeError("x")
     flags = {s["source"]: s["flags"] for s in report(db, today=TODAY)["sources"]}  # type: ignore[union-attr]
     assert flags["old"] == ["UNRECORDED"] and flags["dead"] == ["INCOMPLETE"]
-    assert flags["bad"] == ["CHECK_FAILED"] and flags["nochecks"] == ["NO_CHECKS"]
+    assert flags["bad"] == ["CHECK_FAILED"] and flags["nochecks"] == ["NO_ROWS", "NO_CHECKS"]
     stale = {s["source"]: s["flags"] for s in report(db, 3, TODAY)["sources"]}  # type: ignore[union-attr]
     assert "STALE" in stale["nochecks"] and "STALE" not in stale["bad"]
     assert report(db, today=TODAY)["unrecorded"] == 1

@@ -17,7 +17,7 @@ import logging
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
-from padres_analytics.ingest.runs import record_run
+from padres_analytics.ingest.runs import ShortReplyError, record_run, refuse_short
 
 if TYPE_CHECKING:
     import duckdb
@@ -52,7 +52,7 @@ def _ingest_percentile_ranks(
     df = pybaseball.statcast_batter_percentile_ranks(season)
     if df is None or df.empty:
         logger.warning("statcast percentile_ranks: empty response for season=%d", season)
-        return 0
+        raise ShortReplyError(f"percentile_ranks: empty response for {season}")
 
     now = _now()
     rows = [
@@ -85,6 +85,7 @@ def _ingest_percentile_ranks(
         for r in df.to_dict(orient="records")
     ]
 
+    refuse_short(conn, "statcast_batter_percentile_ranks", "year = ?", [season], len(rows))
     conn.execute("DELETE FROM statcast_batter_percentile_ranks WHERE year = ?", [season])
     conn.executemany(
         """
@@ -115,7 +116,7 @@ def _ingest_batting_expected(
     df = pybaseball.statcast_batter_expected_stats(season, minPA=_MIN_PA)
     if df is None or df.empty:
         logger.warning("statcast batting_expected: empty response for season=%d", season)
-        return 0
+        raise ShortReplyError(f"batting_expected: empty response for {season}")
 
     df = df.rename(columns={"last_name, first_name": "player_name"})
     now = _now()
@@ -137,6 +138,7 @@ def _ingest_batting_expected(
         for r in df.to_dict(orient="records")
     ]
 
+    refuse_short(conn, "statcast_batting_expected", "year = ?", [season], len(rows))
     conn.execute("DELETE FROM statcast_batting_expected WHERE year = ?", [season])
     conn.executemany(
         "INSERT INTO statcast_batting_expected VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
@@ -164,7 +166,7 @@ def _ingest_sprint_speed(
     df = pybaseball.statcast_sprint_speed(season, min_opp=_MIN_SPRINT_OPP)
     if df is None or df.empty:
         logger.warning("statcast sprint_speed: empty response for season=%d", season)
-        return 0
+        raise ShortReplyError(f"sprint_speed: empty response for {season}")
 
     df = df.rename(columns={"last_name, first_name": "player_name"})
     now = _now()
@@ -180,6 +182,7 @@ def _ingest_sprint_speed(
         for r in df.to_dict(orient="records")
     ]
 
+    refuse_short(conn, "statcast_sprint_speed", "year = ?", [season], len(rows))
     conn.execute("DELETE FROM statcast_sprint_speed WHERE year = ?", [season])
     conn.executemany(
         "INSERT INTO statcast_sprint_speed VALUES (?,?,?,?,?,?)",
@@ -207,7 +210,7 @@ def _ingest_exitvelo_barrels(
     df = pybaseball.statcast_batter_exitvelo_barrels(season, minBBE=_MIN_BBE)
     if df is None or df.empty:
         logger.warning("statcast exitvelo_barrels: empty response for season=%d", season)
-        return 0
+        raise ShortReplyError(f"exitvelo_barrels: empty response for {season}")
 
     df = df.rename(columns={"last_name, first_name": "player_name"})
     now = _now()
@@ -227,6 +230,7 @@ def _ingest_exitvelo_barrels(
         for r in df.to_dict(orient="records")
     ]
 
+    refuse_short(conn, "statcast_batter_exitvelo_barrels", "year = ?", [season], len(rows))
     conn.execute("DELETE FROM statcast_batter_exitvelo_barrels WHERE year = ?", [season])
     conn.executemany(
         "INSERT INTO statcast_batter_exitvelo_barrels (player_id, player_name, year, attempts, "

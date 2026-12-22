@@ -254,6 +254,7 @@ def test_an_ingest_before_cutover_writes_rows_and_membership(
     conn: duckdb.DuckDBPyConnection, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from padres_analytics.ingest import statcast_events
+    from padres_analytics.ingest.runs import ShortReplyError
 
     frame = pd.DataFrame(
         [
@@ -270,8 +271,12 @@ def test_an_ingest_before_cutover_writes_rows_and_membership(
         "SELECT sources, display_name FROM statcast_tracked_players"
     ).fetchall() == [(["roster"], "Pitcher, A")]
     monkeypatch.setattr("pybaseball.statcast_pitcher", lambda *a: pd.DataFrame())
-    assert statcast_events.ingest_pitches(conn, 2025, 111) == 0
-    assert conn.execute("SELECT count(*) FROM statcast_tracked_players").fetchone() == (0,)
+    with pytest.raises(ShortReplyError):  # an empty reply does not take a pitcher's season away
+        statcast_events.ingest_pitches(conn, 2025, 111)
+    assert conn.execute("SELECT count(*) FROM statcast_tracked_players").fetchone() == (1,)
+    assert conn.execute(
+        "SELECT count(*) FROM statcast_pitches WHERE pitcher_id = 111"
+    ).fetchone() == (2,)
 
 
 def test_a_day_that_fails_to_parse_is_retried(monkeypatch: pytest.MonkeyPatch) -> None:

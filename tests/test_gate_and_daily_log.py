@@ -44,11 +44,15 @@ def _angle(pid: int) -> StoryAngle:
 
 def _pitching(conn: duckdb.DuckDBPyConnection, players: int) -> None:
     conn.execute(
-        "CREATE TABLE player_season_pitching "
-        "(player_id INTEGER, season INTEGER, ingested_at TIMESTAMP)"
+        "CREATE TABLE player_season_pitching (player_id INTEGER, player_name VARCHAR, "
+        "team_id INTEGER, tbf INTEGER, season INTEGER, ingested_at TIMESTAMP)"
     )
-    for pid in range(players):
-        conn.execute("INSERT INTO player_season_pitching VALUES (?, 2026, ?)", [pid, _AS_OF])
+    for club in range(30):
+        for pid in range(players):
+            conn.execute(
+                "INSERT INTO player_season_pitching VALUES (?, 'P', ?, 300, 2026, ?)",
+                [100 * club + pid, 135 if club == 0 else 1000 + club, _AS_OF],
+            )
 
 
 def _brief(

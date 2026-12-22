@@ -26,9 +26,19 @@ def db(tmp_path: Path) -> duckdb.DuckDBPyConnection:
     return conn
 
 
-def put(db, tid: int, eff: str, code: str, frm: int | None, to: int | None, pid: int = 7) -> None:
+def put(
+    db,
+    tid: int,
+    eff: str,
+    code: str,
+    frm: int | None,
+    to: int | None,
+    pid: int = 7,
+    effective: str | None = None,
+) -> None:
     leg: dict[str, Any] = {
-        "transaction_id": tid, "txn_date": eff, "effective_date": eff, "resolution_date": None,
+        "transaction_id": tid, "txn_date": eff, "effective_date": effective or eff,
+        "resolution_date": None,
         "type_code": code, "type_desc": code, "description": code, "from_team_id": frm,
         "to_team_id": to, "player_id": pid, "player_name": "P",
     }  # fmt: skip
@@ -47,6 +57,13 @@ def test_midseason_trade_and_option_never_give_two_owners(db):
     assert state(db, "2026-07-29") == ("held", SD)
     assert state(db, "2026-07-30") == ("held", LAD)
     assert state(db, "2026-09-01") == ("held", LAD)
+
+
+def test_a_traded_player_has_left_before_his_reporting_day(db):
+    put(db, 1, "2026-01-10", "SFA", None, SD)
+    put(db, 2, "2026-07-30", "TR", SD, LAD, effective="2027-03-19")
+    assert state(db, "2026-07-29") == ("held", SD)
+    assert state(db, "2026-11-20") == ("held", LAD)
 
 
 def test_release_then_unmapped_signing_then_nothing(db):
