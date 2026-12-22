@@ -27,8 +27,7 @@ from datetime import date
 _PRIOR_ALPHA = 2.0
 _PRIOR_BETA = 2.0
 
-# Below this much evidence a feature or a forecast record contributes exactly 1.0. Five is also
-# the shortest record a coin flip would not explain at 5% even if every call missed.
+# Below this much (decayed) evidence a feature contributes exactly 1.0.
 MIN_EVIDENCE = 5.0
 
 # Per-feature clamp, then the combined clamp. Both are tight on purpose.
@@ -161,8 +160,8 @@ def detector_reliability(graded: dict[str, tuple[int, int]]) -> dict[str, float]
     """Turn prediction outcomes into a per-detector ranking multiplier.
 
     A detector whose falsifiable calls keep landing has earned more of the feed;
-    one that keeps missing has not. Exactly 1.0 below ``MIN_EVIDENCE`` grades, then
-    shrunk hard toward a coin flip.
+    one that keeps missing has not. Shrunk hard toward a coin flip, because a
+    detector with three graded predictions has not proven anything.
 
     Args:
         graded: detector -> (correct, graded_total).
@@ -172,7 +171,7 @@ def detector_reliability(graded: dict[str, tuple[int, int]]) -> dict[str, float]
     """
     out: dict[str, float] = {}
     for detector, (correct, total) in graded.items():
-        if total < MIN_EVIDENCE:
+        if total <= 0:
             out[detector] = 1.0
             continue
         rate = (correct + _RELIABILITY_PSEUDO) / (total + 2 * _RELIABILITY_PSEUDO)
