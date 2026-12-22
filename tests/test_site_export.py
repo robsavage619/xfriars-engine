@@ -268,3 +268,54 @@ def test_card_override_replaces_a_stored_path_from_another_machine(
     here.write_bytes(_PNG)
     export_story(padres_db, "c1", tmp_path / "b", card=here)
     assert (tmp_path / "b" / "og" / "c1.png").read_bytes() == _PNG
+
+
+_SPLIT = _FACTS | {
+    "title": "MANNY MACHADO",
+    "columns": [
+        {"key": "split", "label": "Split"},
+        {"key": "value", "label": "Swing Rate", "unit": "%"},
+    ],
+    "rows": [["at home", 31.4], ["on the road", 56.1]],
+    "hero": None,
+    "framing": "2026",
+    "headline": "Manny Machado's swing rate is 31.4% at home against 56.1% on the road",
+    "facts": {"player_name": "Manny Machado", "season": 2026},
+}
+
+
+@pytest.mark.parametrize(
+    ("caption", "true"),
+    [
+        ("Manny Machado swings 31.4% of the time at home.", True),
+        ("On the road, Manny Machado swings 31.4% of the time.", False),
+    ],
+)
+def test_a_home_rate_told_as_a_road_rate_stops_at_every_door(
+    padres_db: duckdb.DuckDBPyConnection,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caption: str,
+    true: bool,
+) -> None:
+    """A5-04: the Studio edit box, the referee's packet and the site export."""
+    from fastapi.testclient import TestClient
+
+    from padres_analytics.app import api
+    from padres_analytics.review.models import CLAIM_REFUSED
+    from padres_analytics.review.packet import packet_for
+
+    _seed(padres_db, tmp_path, caption)
+    padres_db.execute("UPDATE stat_candidates SET facts_json = ?", [json.dumps(_SPLIT)])
+    monkeypatch.setattr(api, "_ro", lambda: padres_db.cursor())
+    monkeypatch.setattr(api, "_rw", lambda: padres_db.cursor())
+
+    edit = TestClient(api.app).patch("/api/drafts/d1", json={"text": caption})
+    assert edit.status_code == (200 if true else 422), edit.text
+    gaps = packet_for(padres_db, "draft", "d1").not_checked
+    assert any(g.startswith(CLAIM_REFUSED) for g in gaps) != true
+    if true:
+        assert export_story(padres_db, "c1", tmp_path / "out").exists()
+    else:
+        with pytest.raises(ExportError, match="kept for"):
+            export_story(padres_db, "c1", tmp_path / "out")

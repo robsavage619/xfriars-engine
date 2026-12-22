@@ -21,6 +21,7 @@ from padres_analytics.config import likeness_off
 from padres_analytics.glossary import GLOSSARY, explain
 from padres_analytics.render import review_receipt
 from padres_analytics.tweets.alt_text import build_alt_text
+from padres_analytics.tweets.claims import check_claims, refusals
 from padres_analytics.tweets.verify import check_scope_upgrade, digit_audit
 
 if TYPE_CHECKING:
@@ -101,14 +102,14 @@ def validate_record(raw: dict[str, Any], where: str = "record") -> SiteRecord:
 def gate(
     record: SiteRecord, facts_json: dict[str, Any], league_source: dict[str, Any] | None = None
 ) -> None:
-    """Run the digit audit and scope guard on every sentence the record publishes.
+    """Run the digit audit, claim check and scope guard on every sentence the record publishes.
 
     The gloss's league reference is audited against ``league_source``, the values it was
     built from (the engine's league value, season and PA floor, or the glossary anchor),
     since the candidate's facts never hold them.
 
     Raises:
-        ExportError: On any offending number or scope upgrade.
+        ExportError: On any offending number, claim the facts contradict, or scope upgrade.
     """
     if record.gloss and record.gloss.league_average:
         text = record.gloss.league_average
@@ -127,6 +128,8 @@ def gate(
             raise ExportError(f"{record.record_id}: digit audit failed on {offenders} in {text!r}")
         if violations := check_scope_upgrade(scope, text):
             raise ExportError(f"{record.record_id}: {'; '.join(violations)}")
+        if refused := refusals(check_claims(text, facts_json)):
+            raise ExportError(f"{record.record_id}: {'; '.join(refused)}")
 
 
 _SAMPLE_KEYS = ("n", "population_size", "n_padres", "pa", "bip", "bf", "ip")
