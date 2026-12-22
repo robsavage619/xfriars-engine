@@ -480,9 +480,14 @@ def _node_comps(
             f"rebound is ordinary regression, not owed luck"
         )
     else:
+        doubt = (
+            f"That is more than nothing but may be under the {_MIN_NET_EFFECT:.3f} worth telling"
+            if lo * hi > 0
+            else "That range holds both nothing and an effect worth telling"
+        )
         reason = (
-            f"Against {against}, the gap is worth {net:+.3f} the next season {span}. That "
-            f"range holds both nothing and an effect worth telling, so it can't be called."
+            f"Against {against}, the gap is worth {net:+.3f} the next season {span}. "
+            f"{doubt}, so it can't be called."
         )
     return (
         StudyNode(
