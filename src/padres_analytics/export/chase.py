@@ -24,6 +24,7 @@ from datetime import date, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
+import numpy as np
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from padres_analytics.config import PADRES_TEAM_ID
@@ -186,6 +187,17 @@ class Depths(_Strict):
     proof: Proof
 
 
+class WhoBatted(_Strict):
+    """The change in points, split by who batted. The three parts add up to the change."""
+
+    same: float
+    sameLo: float  # noqa: N815
+    sameHi: float  # noqa: N815
+    playing: float
+    turnover: float
+    says: str
+
+
 class ChaseStory(_Strict):
     """Superset of the site's ``Story`` schema; the extra fields feed teaching blocks."""
 
@@ -210,6 +222,7 @@ class ChaseStory(_Strict):
     gloss: str
     league: Totals
     noise: Noise
+    whoBatted: WhoBatted  # noqa: N815
     filter: FilterProof
     depths: Depths
 
@@ -351,7 +364,8 @@ def _counts(
     where = "AND l.side = 'P'" if padres else ""
     sql = f"""
       WITH p AS (
-        SELECT b.game_date, b.game_pk, {_REGION_CASE} AS region, ({_SWING})::int AS swung,
+        SELECT b.game_date, b.game_pk, b.batter_id, {_REGION_CASE} AS region,
+               ({_SWING})::int AS swung,
                LEAST({2 * _HALF_WEEKS - 1}, date_diff('day', ?::date, game_date) // 7) AS week,
                CASE WHEN game_date < ?::date + {7 * _HALF_WEEKS} THEN 'before' ELSE 'after' END
                  AS period
@@ -361,6 +375,60 @@ def _counts(
           AND sz_top IS NOT NULL AND sz_bot IS NOT NULL)
       SELECT {group}, count(*), sum(swung) FROM p GROUP BY {group} ORDER BY {group}"""
     return conn.execute(sql, [opener, opener, season]).fetchall()
+
+
+def _who_batted(rows: list[tuple[Any, ...]], change: float) -> WhoBatted:
+    """Split the chase change into same hitters, their playing time, and turnover.
+
+    Args:
+        rows: One (period, game, batter, outside, swings) row per batter-game.
+        change: The published change in points, which the parts must add up to.
+    """
+    games = {g: i for i, g in enumerate(sorted({r[1] for r in rows}))}
+    bats = {b: i for i, b in enumerate(sorted({r[2] for r in rows}))}
+    cube = np.zeros((len(games), len(bats), 2))
+    late = np.zeros(len(games), dtype=bool)
+    for period, game, bat, outside, swings in rows:
+        cube[games[game], bats[bat]] = outside, swings
+        late[games[game]] = period == "after"
+
+    def parts(weight: np.ndarray) -> tuple[float, float, float]:
+        t = [np.tensordot(weight * side, cube, axes=1) for side in (~late, late)]
+        n = [x[:, 0].sum() for x in t]
+        total = [x[:, 1].sum() / k for x, k in zip(t, n, strict=True)]
+        both = (t[0][:, 0] > 0) & (t[1][:, 0] > 0)
+        share = [x[both, 0] / k for x, k in zip(t, n, strict=True)]
+        rate = [x[both, 1] / x[both, 0] for x in t]
+        same = float(((share[0] + share[1]) / 2 * (rate[1] - rate[0])).sum())
+        level = (rate[0] + rate[1]) / 2 - sum(total) / 2
+        playing = float(((share[1] - share[0]) * level).sum())
+        return 100 * same, 100 * playing, 100 * float(total[1] - total[0]) - 100 * (same + playing)
+
+    rng = np.random.default_rng(20261222)
+    draws = []
+    for _ in range(1000):
+        weight = np.zeros(len(games))
+        for side in (np.flatnonzero(~late), np.flatnonzero(late)):
+            weight += np.bincount(rng.choice(side, len(side)), minlength=len(games))
+        draws.append(parts(weight)[0])
+    same, playing, _ = parts(np.ones(len(games)))
+    same, playing = round(same, 1) + 0.0, round(playing, 1) + 0.0
+    lo, hi = (round(float(x), 1) for x in np.percentile(draws, [2.5, 97.5]))
+    chance = " could be chance" if lo <= 0 <= hi else " clears chance on its own"
+    way = "down" if same < 0 else "up"
+    says = (
+        f"Hitters who batted in both stretches moved the rate {way} {abs(same)} points, which"
+        f"{chance} (95% range {lo:+.1f} to {hi:+.1f}). The rest of the {change:+.1f} came from "
+        "who batted and how often."
+    )
+    return WhoBatted(
+        same=same,
+        sameLo=lo,
+        sameHi=hi,
+        playing=playing,
+        turnover=round(change - same - playing, 1) + 0.0,
+        says=says,
+    )
 
 
 def _rate(outside: int, swings: int) -> Rate:
@@ -463,6 +531,8 @@ def build_story(conn: duckdb.DuckDBPyConnection, season: int) -> ChaseStory:
             return [(str(r[0]), int(r[2]), int(r[3])) for r in rows]
 
         noise = _noise(by_game(True), by_game(False))
+        by_bat = _counts(conn, season, opener, padres=True, group="period, game_pk, batter_id")
+        who = _who_batted(by_bat, noise.change)
     finally:
         conn.execute(f"DROP TABLE IF EXISTS {_LAB}")
 
@@ -538,6 +608,7 @@ def build_story(conn: duckdb.DuckDBPyConnection, season: int) -> ChaseStory:
         gloss=_CHASE_GLOSS,
         league=lg_tot,
         noise=noise,
+        whoBatted=who,
         filter=proof,
         depths=Depths(
             verdict=_verdict_line(pad_tot, label, verdict, noise.netLo > 0 or noise.netHi < 0),
@@ -602,6 +673,7 @@ def _gate(story: ChaseStory) -> None:
         story.note,
         story.gloss,
         story.splitReason,
+        story.whoBatted.says,
         story.depths.verdict,
         story.depths.gloss.text,
         story.depths.proof.control or "",

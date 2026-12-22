@@ -176,3 +176,25 @@ def test_card_labels_the_league_line_and_drops_the_equals_claim() -> None:
     assert "The last covers 12 days." in svg
     assert "TOO CLOSE TO CALL" in svg and "NO REAL DIFFERENCE" not in svg
     assert "32.0 · 28.8" not in svg
+
+
+def test_a_drop_from_turnover_is_not_given_to_the_hitters_who_stayed() -> None:
+    """A1-7: the 2026 drop was 1.3 points and the hitters in both stretches moved 0.2."""
+    from padres_analytics.export.chase import _who_batted
+
+    def rows(early: dict[int, int], late: dict[int, int]) -> list[tuple]:
+        """Swings on 20 pitches a game for each hitter, 40 games a side."""
+        return [
+            (period, f"{period}{g}", bat, 20, swings + (g % 3 - 1 if g < 39 else 0))
+            for period, bats in (("before", early), ("after", late))
+            for g in range(40)
+            for bat, swings in bats.items()
+        ]
+
+    left = _who_batted(rows({1: 6, 2: 6, 3: 10}, {1: 6, 2: 6, 4: 5}), -8.3)
+    assert left.same == 0.0 and left.turnover == pytest.approx(-8.3, abs=0.2)
+    assert "could be chance" in left.says
+
+    learned = _who_batted(rows({1: 8, 2: 8}, {1: 5, 2: 5}), -15.0)
+    assert learned.same == -15.0 and learned.turnover == 0.0
+    assert "clears chance" in learned.says and "down 15.0 points" in learned.says
