@@ -15,10 +15,13 @@ Every node is one SQL query with a threshold decided in advance.
 from __future__ import annotations
 
 import logging
+import math
 import statistics
 import uuid
 from datetime import date
 from typing import TYPE_CHECKING
+
+import numpy as np
 
 from padres_analytics.detect.sql import fmt_name, resolve_table
 from padres_analytics.study.dossier import StudyComp, StudyDossier, StudyNode
@@ -39,20 +42,26 @@ _COMPONENT_SHARE = 0.4
 # standard deviations year over year.
 _APPROACH_Z = 1.0
 
-# How close a prior season's gap must be to count as comparable. Tight enough
-# that "hitters like this" means it, wide enough to find a real cohort.
+# "Hitters like this": a prior season whose gap and starting wOBA both sit this close
+# to his. Hitters with no gap are held to the same wOBA band, so both groups start level.
 _COMP_GAP_TOLERANCE = 0.012
+_WOBA_TOLERANCE = 0.020
+_NO_GAP = 0.005
 
-# Comparable seasons needed before their collective next year means anything.
+# Seasons of each kind needed near his level before the comparison means anything.
 _MIN_COMPS = 20
 
-# Control cohort: hitters with a similar wOBA but effectively no gap. Without
-# this, a cohort's rebound is indistinguishable from ordinary mean regression.
-_CONTROL_WOBA_TOLERANCE = 0.020
-_CONTROL_MAX_GAP = 0.005
-_MIN_CONTROL = 20
+# The estimate reads every prior season within this wOBA distance, nearest weighted most.
+_WOBA_BANDWIDTH = 0.060
 
-# How much the gap must be worth, net of the control, to count as predictive.
+# The value of a gap may bend here, so a big gap is not read off a line fit to small ones.
+_GAP_BEND = 0.020
+
+# Next-season wOBA varies with talent, plus luck that shrinks with plate appearances.
+_TALENT_VAR = 0.0006
+_PA_VAR = 0.25
+
+# How much the gap must be worth, at equal wOBA, to count as predictive.
 _MIN_NET_EFFECT = 0.010
 
 # How many individual comps to carry on the dossier for display.
@@ -317,28 +326,55 @@ def _node_approach(conn: duckdb.DuckDBPyConnection, player_id: int, year: int) -
     )
 
 
-def _cohort_moves(
-    conn: duckdb.DuckDBPyConnection,
-    src: str,
-    player_id: int,
-    year: int,
-    where: str,
-    params: list,
-) -> list[float]:
-    """Next-season wOBA changes for a cohort of prior player-seasons."""
-    rows = conn.execute(
-        f"""
-        SELECT s.woba, n.woba
-        FROM {src} s
-        JOIN {src} n ON n.player_id = s.player_id AND n.year = s.year + 1
-        WHERE s.player_id != ? AND s.year < ?
-          AND s.pa >= ? AND n.pa >= ?
-          AND s.woba IS NOT NULL AND s.est_woba IS NOT NULL AND n.woba IS NOT NULL
-          AND {where}
-        """,
-        [player_id, year, MIN_PA, MIN_PA, *params],
-    ).fetchall()
-    return [float(b) - float(a) for a, b in rows]
+def _gap_effect(
+    woba: np.ndarray,
+    gap: np.ndarray,
+    change: np.ndarray,
+    next_pa: np.ndarray,
+    year: np.ndarray,
+    player: np.ndarray,
+    at: tuple[float, float],
+) -> tuple[float, float]:
+    """Next-season wOBA a gap is worth against no gap, for hitters at the same wOBA.
+
+    A regression weighted toward seasons near ``at[0]``, holding starting wOBA and season
+    fixed. The standard error treats all of a player's seasons as one cluster.
+
+    Args:
+        woba: Starting wOBA, one entry per player-season.
+        gap: Expected wOBA minus wOBA.
+        change: Next-season wOBA minus wOBA.
+        next_pa: Next-season plate appearances.
+        year: Season.
+        player: Player ID.
+        at: The subject's ``(woba, gap)``.
+
+    Returns:
+        ``(effect, standard_error)``.
+    """
+
+    def curve(g: np.ndarray) -> np.ndarray:
+        return np.column_stack([g, np.maximum(0, g - _GAP_BEND), np.maximum(0, -g - _GAP_BEND)])
+
+    kernel = np.maximum(0, 1 - ((woba - at[0]) / _WOBA_BANDWIDTH) ** 2)
+    use = kernel > 0
+    weight = kernel[use] / (_TALENT_VAR + _PA_VAR / next_pa[use])
+    weight /= weight.mean()
+    seasons = np.unique(year[use])[1:]
+    level = [np.ones(int(use.sum())), woba[use] - at[0], *(year[use] == y for y in seasons)]
+    x = np.column_stack([curve(gap[use]), *level])
+    target = curve(np.array([at[1]]))[0]
+    if np.linalg.matrix_rank(x) < x.shape[1]:  # too few distinct gaps to see a bend
+        x, target = np.delete(x, [1, 2], axis=1), target[:1]
+    bread = np.linalg.pinv(x.T @ (x * weight[:, None]))
+    beta = bread @ (x.T @ (weight * change[use]))
+    score = x * (weight * (change[use] - x @ beta))[:, None]
+    _, cluster = np.unique(player[use], return_inverse=True)
+    totals = np.zeros((int(cluster.max()) + 1, x.shape[1]))
+    np.add.at(totals, cluster, score)
+    k = len(target)
+    cov = (bread @ (totals.T @ totals) @ bread)[:k, :k] * len(totals) / max(len(totals) - 1, 1)
+    return float(target @ beta[:k]), math.sqrt(max(0.0, float(target @ cov @ target)))
 
 
 def _node_comps(
@@ -356,96 +392,110 @@ def _node_comps(
     "72% of hitters with this gap improved" can be entirely mean regression
     wearing a luck story.
 
-    The comparison is therefore against a control: hitters who posted a similar
-    wOBA with *no* meaningful gap. What the gap is worth is the difference
-    between the two, and on this data that difference is close to zero — which
-    is the finding, and it deflates a story the account would otherwise tell.
+    The comparison is therefore between hitters at the same wOBA, with and without
+    the gap. Both groups have to start level: leave the gap group unmatched and the
+    answer follows the subject's own wOBA, not the gap. Hitters who came back for
+    any plate appearances count, weighted by how many; the ones who never came back
+    have no outcome, so their numbers are reported for each group.
     """
+    question = "Did a gap like this predict anything, beyond ordinary regression?"
     src = resolve_table(conn, "statcast_batting_expected")
-
     try:
-        treated = _cohort_moves(
-            conn,
-            src,
-            player_id,
-            year,
-            "ABS((s.est_woba - s.woba) - ?) <= ?",
-            [gap, _COMP_GAP_TOLERANCE],
-        )
-        control = _cohort_moves(
-            conn,
-            src,
-            player_id,
-            year,
-            "ABS(s.woba - ?) <= ? AND ABS(s.est_woba - s.woba) <= ?",
-            [woba, _CONTROL_WOBA_TOLERANCE, _CONTROL_MAX_GAP],
-        )
+        rows = conn.execute(
+            f"""
+            SELECT s.player_id, s.year, s.woba, s.est_woba - s.woba,
+                   n.woba - s.woba, CASE WHEN n.woba IS NULL THEN 0 ELSE n.pa END
+            FROM {src} s
+            LEFT JOIN {src} n ON n.player_id = s.player_id AND n.year = s.year + 1
+            WHERE s.player_id != ? AND s.year < ? AND s.pa >= ?
+              AND s.woba IS NOT NULL AND s.est_woba IS NOT NULL
+            ORDER BY s.year, s.player_id
+            """,
+            [player_id, year, MIN_PA],
+        ).fetchall()
     except Exception as exc:
+        reason = f"Historical expected-stats query failed: {exc}"
         return (
-            StudyNode(
-                node_id="comps",
-                question="Did a gap like this predict anything, beyond ordinary regression?",
-                verdict="insufficient",
-                reason=f"Historical expected-stats query failed: {exc}",
-            ),
+            StudyNode(node_id="comps", question=question, verdict="insufficient", reason=reason),
             [],
         )
 
-    if len(treated) < _MIN_COMPS or len(control) < _MIN_CONTROL:
+    data = np.array(rows, dtype=float).reshape(-1, 6)
+    pid, yr, start, gaps, change, next_pa = data.T
+    back = next_pa > 0
+    like = np.abs(gaps - gap) <= _COMP_GAP_TOLERANCE
+    level = np.abs(start - woba) <= _WOBA_TOLERANCE
+    groups = {"treated": like & level, "control": (np.abs(gaps) <= _NO_GAP) & level}
+    facts: dict[str, str | int | float] = {}
+    for name, rows_in in groups.items():
+        n = int(rows_in.sum())
+        facts[f"{name}_seasons"] = n
+        facts[f"{name}_n"] = int((rows_in & back).sum())
+        facts[f"{name}_never_returned"] = n - int(facts[f"{name}_n"])
+        facts[f"{name}_under_{MIN_PA}_pa"] = int((rows_in & back & (next_pa < MIN_PA)).sum())
+        if n:
+            facts[f"{name}_start_woba"] = round(float(start[rows_in].mean()), 3)
+    if like.any():
+        facts["start_woba_before_matching"] = round(float(start[like].mean()), 3)
+
+    if min(int(facts["treated_n"]), int(facts["control_n"])) < _MIN_COMPS:
         return (
             StudyNode(
                 node_id="comps",
-                question="Did a gap like this predict anything, beyond ordinary regression?",
+                question=question,
                 verdict="insufficient",
+                facts=facts,
                 reason=(
-                    f"Found {len(treated)} comparable season(s) and {len(control)} control "
-                    f"season(s); {_MIN_COMPS} and {_MIN_CONTROL} are needed. Without a "
-                    f"control the cohort's rebound can't be separated from mean regression."
+                    f"Near his {woba:.3f} wOBA there are {facts['treated_n']} comparable "
+                    f"season(s) with this gap and {facts['control_n']} control season(s) "
+                    f"without one; {_MIN_COMPS} of each are needed. Without a control the "
+                    f"cohort's rebound can't be separated from mean regression."
                 ),
             ),
             [],
         )
 
-    treated_mean = statistics.fmean(treated)
-    control_mean = statistics.fmean(control)
-    net = treated_mean - control_mean
-    treated_up = sum(1 for m in treated if m > 0) / len(treated)
-    control_up = sum(1 for m in control if m > 0) / len(control)
-
-    real = abs(net) >= _MIN_NET_EFFECT
-    if real:
+    net, se = _gap_effect(
+        start[back], gaps[back], change[back], next_pa[back], yr[back], pid[back], (woba, gap)
+    )
+    lo, hi = net - 1.96 * se, net + 1.96 * se
+    facts |= {
+        "net_effect": round(net, 3),
+        "net_low": round(lo, 3),
+        "net_high": round(hi, 3),
+        "seasons_read": int((back & (np.abs(start - woba) < _WOBA_BANDWIDTH)).sum()),
+    }
+    worth = abs(net) >= _MIN_NET_EFFECT and lo * hi > 0
+    nothing = max(abs(lo), abs(hi)) < _MIN_NET_EFFECT
+    against = "hitters who started at the same wOBA with no gap"
+    span = f"(95% range {lo:+.3f} to {hi:+.3f}, {facts['seasons_read']} seasons)"
+    finding = reason = ""
+    if worth:
         finding = (
-            f"Hitters carrying this gap gained {treated_mean:+.3f} in wOBA the next season, "
-            f"against {control_mean:+.3f} for hitters with the same wOBA and no gap — "
-            f"the gap itself is worth {net:+.3f} ({len(treated)} vs {len(control)} seasons)"
+            f"Against {against}, the gap itself is worth {net:+.3f} of wOBA the next season {span}"
+        )
+    elif nothing:
+        finding = (
+            f"Against {against}, the gap is worth {net:+.3f} the next season {span}, so any "
+            f"rebound is ordinary regression, not owed luck"
         )
     else:
-        finding = (
-            f"Hitters carrying this gap gained {treated_mean:+.3f} the next season — but "
-            f"hitters with the same wOBA and no gap gained {control_mean:+.3f}. The gap is "
-            f"worth {net:+.3f}, so this rebound is ordinary regression, not owed luck "
-            f"({len(treated)} vs {len(control)} seasons)"
+        reason = (
+            f"Against {against}, the gap is worth {net:+.3f} the next season {span}. That "
+            f"range holds both nothing and an effect worth telling, so it can't be called."
         )
-
     return (
         StudyNode(
             node_id="comps",
-            question="Did a gap like this predict anything, beyond ordinary regression?",
-            verdict="fired" if real else "quiet",
+            question=question,
+            verdict="fired" if worth else "quiet" if nothing else "insufficient",
             finding=finding,
-            facts={
-                "treated_n": len(treated),
-                "control_n": len(control),
-                "treated_mean_change": round(treated_mean, 3),
-                "control_mean_change": round(control_mean, 3),
-                "net_effect": round(net, 3),
-                "treated_share_improved": round(treated_up, 3),
-                "control_share_improved": round(control_up, 3),
-            },
-            n=len(treated),
+            reason=reason,
+            facts=facts,
+            n=int(facts["treated_n"]),
             claim_scope=(
-                f"prior seasons through {year - 1}, {MIN_PA}+ PA in both years, "
-                f"vs same-wOBA no-gap control"
+                f"prior seasons through {year - 1} of {MIN_PA}+ PA, hitters who came back "
+                f"the next season, compared at the same starting wOBA"
             ),
         ),
         [],
