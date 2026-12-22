@@ -1746,10 +1746,13 @@ def caption_facts(angle: StoryAngle) -> dict[str, object]:
 
 
 def unbacked_numbers(angle: StoryAngle, caption: str = "") -> list[str]:
-    """Numbers in the card's words, or its caption, that none of its stats or caveats back."""
+    """Numbers in the card's words, or its caption, that none of its stats or caveats back.
+
+    ``rank_note`` is left out: it is a triage note from the surprise score, never drawn or posted.
+    """
     from padres_analytics.tweets.verify import digit_audit
 
-    texts = (angle.title, angle.headline, angle.thesis, angle.subject, angle.rank_note, caption)
+    texts = (angle.title, angle.headline, angle.thesis, angle.subject, caption)
     return digit_audit("\n".join(t for t in texts if t), caption_facts(angle))
 
 

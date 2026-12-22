@@ -32,7 +32,7 @@ def _angle() -> StoryAngle:
         interest=10,
         confidence="moderate",
         as_of=date(2026, 6, 20),
-        rank_note="43 points owed",
+        rank_note="OPS 216 pts below his .825 career",
         stats=[Stat("p_owed", 43, "pts", "owed", 296)],
     )
 
