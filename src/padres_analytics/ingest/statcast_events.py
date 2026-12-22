@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from typing import TYPE_CHECKING
 
-from padres_analytics.ingest.runs import record_run
+from padres_analytics.ingest.runs import record_run, refuse_short
 from padres_analytics.storage.tracked import is_table, record_tracked, untrack
 
 if TYPE_CHECKING:
@@ -115,6 +115,9 @@ def ingest_batted_balls(
     df = pybaseball.statcast_batter(start, end, player_id)
     if df is None or df.empty:
         logger.warning("batted_balls: empty response for player=%d season=%d", player_id, season)
+        refuse_short(
+            conn, "statcast_batted_balls", "player_id = ? AND season = ?", [player_id, season], 0
+        )
         conn.execute(
             "DELETE FROM statcast_batted_balls WHERE player_id = ? AND season = ?",
             [player_id, season],
@@ -125,6 +128,9 @@ def ingest_batted_balls(
     # Balls in play only — type 'X'. Strikeouts/walks (S/B) carry no batted-ball data.
     df = df.query("type == 'X'")
     if df.empty:
+        refuse_short(
+            conn, "statcast_batted_balls", "player_id = ? AND season = ?", [player_id, season], 0
+        )
         conn.execute(
             "DELETE FROM statcast_batted_balls WHERE player_id = ? AND season = ?",
             [player_id, season],
@@ -166,6 +172,13 @@ def ingest_batted_balls(
         for r in df.to_dict(orient="records")
     ]
 
+    refuse_short(
+        conn,
+        "statcast_batted_balls",
+        "player_id = ? AND season = ?",
+        [player_id, season],
+        len(rows),
+    )
     conn.execute(
         "DELETE FROM statcast_batted_balls WHERE player_id = ? AND season = ?",
         [player_id, season],
@@ -222,6 +235,9 @@ def ingest_pitches(
     df = pybaseball.statcast_pitcher(start, end, pitcher_id)
     if df is None or df.empty:
         logger.warning("pitches: empty response for pitcher=%d season=%d", pitcher_id, season)
+        refuse_short(
+            conn, "statcast_pitches", "pitcher_id = ? AND season = ?", [pitcher_id, season], 0
+        )
         conn.execute(
             "DELETE FROM statcast_pitches WHERE pitcher_id = ? AND season = ?",
             [pitcher_id, season],
@@ -231,6 +247,9 @@ def ingest_pitches(
 
     df = df.query("pitch_type.notna()", engine="python")
     if df.empty:
+        refuse_short(
+            conn, "statcast_pitches", "pitcher_id = ? AND season = ?", [pitcher_id, season], 0
+        )
         conn.execute(
             "DELETE FROM statcast_pitches WHERE pitcher_id = ? AND season = ?",
             [pitcher_id, season],
@@ -271,6 +290,9 @@ def ingest_pitches(
         for r in df.to_dict(orient="records")
     ]
 
+    refuse_short(
+        conn, "statcast_pitches", "pitcher_id = ? AND season = ?", [pitcher_id, season], len(rows)
+    )
     conn.execute(
         "DELETE FROM statcast_pitches WHERE pitcher_id = ? AND season = ?",
         [pitcher_id, season],
@@ -322,6 +344,9 @@ def ingest_batter_pitches(
     df = pybaseball.statcast_batter(start, end, batter_id)
     if df is None or df.empty:
         logger.warning("batter_pitches: empty for batter=%d season=%d", batter_id, season)
+        refuse_short(
+            conn, "statcast_batter_pitches", "batter_id = ? AND season = ?", [batter_id, season], 0
+        )
         conn.execute(
             "DELETE FROM statcast_batter_pitches WHERE batter_id = ? AND season = ?",
             [batter_id, season],
@@ -364,6 +389,13 @@ def ingest_batter_pitches(
         for r in df.to_dict(orient="records")
     ]
 
+    refuse_short(
+        conn,
+        "statcast_batter_pitches",
+        "batter_id = ? AND season = ?",
+        [batter_id, season],
+        len(rows),
+    )
     conn.execute(
         "DELETE FROM statcast_batter_pitches WHERE batter_id = ? AND season = ?",
         [batter_id, season],

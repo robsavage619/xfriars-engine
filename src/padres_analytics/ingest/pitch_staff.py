@@ -22,7 +22,7 @@ from typing import TYPE_CHECKING, Any
 from padres_analytics.config import PADRES_TEAM_ID
 from padres_analytics.detect.aggregates import _SWING, _WHIFF
 from padres_analytics.detect.pitch_percentiles import FASTBALL_TYPES, STATCAST_FIRST_SEASON
-from padres_analytics.ingest.runs import record_run
+from padres_analytics.ingest.runs import record_run, refuse_short
 from padres_analytics.ingest.statcast_events import ingest_pitches_for
 
 if TYPE_CHECKING:
@@ -153,6 +153,13 @@ def _store_aggregate(
     df: Any,
     now: datetime,
 ) -> int:
+    refuse_short(
+        conn,
+        "league_pitcher_sample",
+        "pitcher_id = ? AND season = ?",
+        [pitcher_id, season],
+        0 if df is None or len(df) == 0 else 1,
+    )
     conn.execute(
         "DELETE FROM league_pitcher_sample WHERE pitcher_id = ? AND season = ?",
         [pitcher_id, season],

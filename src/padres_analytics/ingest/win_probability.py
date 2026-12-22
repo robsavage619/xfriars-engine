@@ -13,7 +13,7 @@ import logging
 from typing import TYPE_CHECKING, Any
 
 from padres_analytics.ingest.mlb_api import MlbApiError, MlbStatsClient
-from padres_analytics.ingest.runs import record_run
+from padres_analytics.ingest.runs import record_run, settle
 
 if TYPE_CHECKING:
     import duckdb
@@ -116,5 +116,5 @@ def ingest_win_probability(conn: duckdb.DuckDBPyConnection, season: int) -> tupl
                     batch,
                 )
                 rows += len(batch)
-        run["rows_written"] = rows
+        settle(run, rows, [f"game {pk}" for pk in missed])
     return rows, missed

@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Any
 
 from padres_analytics.config import PADRES_TEAM_ID
 from padres_analytics.ingest.mlb_api import MlbApiError, MlbStatsClient
-from padres_analytics.ingest.runs import record_run
+from padres_analytics.ingest.runs import record_run, settle
 
 if TYPE_CHECKING:
     import duckdb
@@ -142,6 +142,6 @@ def ingest_pitching_lines(
                         [game_pk, pid, opp_id, game_date, NAME_GROUP, json.dumps(info)],
                     )
                 rows += len(lines)
-        run["rows_written"] = rows
+        settle(run, rows, [f"game {pk}" for pk in missed])
     logger.info("pitching lines: season=%d rows=%d missed=%s", season, rows, missed)
     return rows, missed

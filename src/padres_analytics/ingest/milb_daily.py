@@ -123,6 +123,13 @@ def affiliated(conn: duckdb.DuckDBPyConnection, season: int) -> dict[int, int]:
     )
 
 
+def _held(conn: duckdb.DuckDBPyConnection, group: str, day: date, sport: int) -> int:
+    row = conn.execute(
+        f"SELECT count(*) FROM {TABLE[group]} WHERE game_date = ? AND sport_id = ?", [day, sport]
+    ).fetchone()
+    return row[0] if row else 0
+
+
 def _store_day(
     conn: duckdb.DuckDBPyConnection,
     group: str,
@@ -201,6 +208,9 @@ def load_range(
                         logger.warning("%s %s sport %s failed: %s", day, group, sport, exc)
                         status, splits = "failed", []
                         failed.append(f"{day}/{sport}/{group}")
+                    if status == "ok" and not splits and (n := _held(conn, group, day, sport)):
+                        status = "failed"
+                        failed.append(f"{day}/{sport}/{group}: empty over {n} stored lines")
                     parsed = [p for s in splits if (p := parse(group, s)) is not None]
                     rows = [p for p in parsed if aff.get(p["team_id"]) == sport]
                     dropped = len(splits) - len(rows)

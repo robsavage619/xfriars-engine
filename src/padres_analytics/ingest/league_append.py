@@ -16,7 +16,7 @@ from dataclasses import dataclass, field
 from datetime import date, timedelta
 from typing import TYPE_CHECKING, Any
 
-from padres_analytics.ingest.runs import record_run
+from padres_analytics.ingest.runs import games_played, record_run
 
 if TYPE_CHECKING:
     import duckdb
@@ -161,6 +161,17 @@ def run_append(
             from padres_analytics.study.plate_appearances import append_checks
 
             run["checks"] = append_checks(conn, run["coverage_start"], run["coverage_through"])  # type: ignore[arg-type]
+        played = {
+            d: n for d in result.empty if (n := games_played(conn, *[date.fromisoformat(d)] * 2))
+        }
+        run["checks"] = {
+            **run.get("checks", {}),  # type: ignore[dict-item]
+            "no_empty_game_day": {
+                "ok": not played,
+                "detail": ", ".join(f"{d}: 0 pitches over {n} games" for d, n in played.items())
+                or f"{len(result.empty)} days without games",
+            },
+        }
         if result.failed:
             raise RuntimeError(f"{len(result.failed)} day(s) failed: {sorted(result.failed)}")
     return result

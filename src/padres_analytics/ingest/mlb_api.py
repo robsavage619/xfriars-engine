@@ -14,7 +14,13 @@ from typing import TYPE_CHECKING, Any, cast
 import httpx
 
 from padres_analytics.config import MLB_STATS_API_BASE, PADRES_TEAM_ID
-from padres_analytics.ingest.runs import record_run
+from padres_analytics.ingest.runs import (
+    ShortReplyError,
+    games_played,
+    record_run,
+    refuse_short,
+    settle,
+)
 from padres_analytics.storage.coverage import expected_through
 
 if TYPE_CHECKING:
@@ -1158,7 +1164,7 @@ def ingest_roster(
         """
     )
     source = f"mlb-stats-api/roster/{team_id}/{season}"
-    with record_run(conn, source, note=roster_type) as _run:
+    with record_run(conn, source, note=roster_type) as run:
         with MlbStatsClient() as client:
             players = client.roster(
                 team_id, None if live else season, roster_type, end if end < today else None
@@ -1191,6 +1197,7 @@ def ingest_roster(
                     source,
                 ],
             )
+        settle(run, len(players), [])
     logger.info("ingest_roster: team=%d season=%d wrote %d players", team_id, season, len(players))
     return len(players)
 
@@ -1225,6 +1232,13 @@ def ingest_transactions(
     with record_run(conn, f"mlb-stats-api/transactions/{team_id}") as run:
         with MlbStatsClient() as client:
             rows = client.transactions(team_id, start, end)
+        refuse_short(
+            conn,
+            "mlb_transactions",
+            "team_id = ? AND transaction_date BETWEEN ? AND ?",
+            [team_id, start, end],
+            len(rows),
+        )
         for r in rows:
             conn.execute(
                 """
@@ -1286,14 +1300,23 @@ def ingest_player_seasons(
         """
     )
     total = 0
+    failed: list[str] = []
     source = f"mlb-stats-api/team_season_hitting/{team_id}"
-    with record_run(conn, source, note=f"{start_season}-{end_season}") as _run:  # noqa: SIM117
+    with record_run(conn, source, note=f"{start_season}-{end_season}") as run:
         with MlbStatsClient() as client:
             for season in range(start_season, end_season + 1):
                 try:
                     rows = client.team_season_hitting(team_id, season)
-                except MlbApiError as exc:
+                    refuse_short(
+                        conn,
+                        "player_season_batting",
+                        "season = ? AND team_id = ?",
+                        [season, team_id],
+                        len(rows),
+                    )
+                except (MlbApiError, ShortReplyError) as exc:
                     logger.error("player_seasons %d failed: %s", season, exc)
+                    failed.append(f"{season}: {exc}")
                     continue
                 conn.execute(
                     "DELETE FROM player_season_batting WHERE season = ? AND team_id = ?",
@@ -1336,6 +1359,7 @@ def ingest_player_seasons(
                         ],
                     )
                 total += len(rows)
+        settle(run, total, failed)
     logger.info(
         "ingest_player_seasons: team=%d %d-%d wrote %d rows",
         team_id,
@@ -1387,8 +1411,9 @@ def ingest_pitcher_seasons(
         """
     )
     total = 0
+    failed: list[str] = []
     source = f"mlb-stats-api/team_season_pitching/{team_id}"
-    with record_run(conn, source, note=f"{start_season}-{end_season}") as _run:  # noqa: SIM117
+    with record_run(conn, source, note=f"{start_season}-{end_season}") as run:
         with MlbStatsClient() as client:
             for season in range(start_season, end_season + 1):
                 try:
@@ -1401,10 +1426,19 @@ def ingest_pitcher_seasons(
                     )
                 except MlbApiError as exc:
                     logger.error("league_pitching_constant %d failed: %s", season, exc)
+                    failed.append(f"{season} constant: {exc}")
                 try:
                     rows = client.team_season_pitching(team_id, season)
-                except MlbApiError as exc:
+                    refuse_short(
+                        conn,
+                        "player_season_pitching",
+                        "season = ? AND team_id = ?",
+                        [season, team_id],
+                        len(rows),
+                    )
+                except (MlbApiError, ShortReplyError) as exc:
                     logger.error("pitcher_seasons %d failed: %s", season, exc)
+                    failed.append(f"{season}: {exc}")
                     continue
                 conn.execute(
                     "DELETE FROM player_season_pitching WHERE season = ? AND team_id = ?",
@@ -1444,6 +1478,7 @@ def ingest_pitcher_seasons(
                         ],
                     )
                 total += len(rows)
+        settle(run, total, failed)
     logger.info("ingest_pitcher_seasons: %d-%d wrote %d rows", start_season, end_season, total)
     return total
 
@@ -1490,16 +1525,20 @@ def ingest_league_windows(
         ("recent", recent_start, as_of),
     )
     total = 0
-    with record_run(conn, "mlb-stats-api/league_window_hitting", note=str(as_of)) as _run:  # noqa: SIM117
+    failed: list[str] = []
+    with record_run(conn, "mlb-stats-api/league_window_hitting", note=str(as_of)) as run:
         with MlbStatsClient() as client:
             for label, start, end in windows:
                 try:
                     rows = client.league_window_hitting(season, start.isoformat(), end.isoformat())
                 except MlbApiError as exc:
                     logger.error("league_windows %s failed: %s", label, exc)
+                    failed.append(f"{label}: {exc}")
                     continue
                 if not rows:  # an off-season window must not wipe the stored cohort
                     logger.warning("league_windows %s: no rows, keeping stored data", label)
+                    if n := games_played(conn, start, end):
+                        failed.append(f"{label}: no hitters over {n} finished games")
                     continue
                 conn.execute(
                     "DELETE FROM league_window_batting WHERE season = ? AND window_label = ?",
@@ -1531,6 +1570,7 @@ def ingest_league_windows(
                         ],
                     )
                 total += len(rows)
+        settle(run, total, failed)
     logger.info("ingest_league_windows: as_of=%s wrote %d rows", as_of, total)
     return total
 
@@ -1568,21 +1608,29 @@ def ingest_milb(
         """
     )
     total = 0
+    failed: list[str] = []
     source = f"mlb-stats-api/milb/{parent_id}/{season}"
-    with record_run(conn, source, note=f"parent={parent_id}") as _run:  # noqa: SIM117
+    with record_run(conn, source, note=f"parent={parent_id}") as run:
         with MlbStatsClient() as client:
             affiliates = client.org_affiliates(parent_id, season)
-            conn.execute(
-                "DELETE FROM milb_batting WHERE season = ? AND affiliate_id IN "
-                f"({','.join(str(a['team_id']) for a in affiliates) or '0'})",
-                [season],
-            )
             for aff in affiliates:
                 try:
                     rows = client.team_season_hitting(aff["team_id"], season)
-                except MlbApiError as exc:
+                    refuse_short(
+                        conn,
+                        "milb_batting",
+                        "season = ? AND affiliate_id = ?",
+                        [season, aff["team_id"]],
+                        len(rows),
+                    )
+                except (MlbApiError, ShortReplyError) as exc:
                     logger.error("milb %s failed: %s", aff["name"], exc)
+                    failed.append(f"{aff['name']}: {exc}")
                     continue
+                conn.execute(
+                    "DELETE FROM milb_batting WHERE season = ? AND affiliate_id = ?",
+                    [season, aff["team_id"]],
+                )
                 for r in rows:
                     if r["player_id"] is None:
                         continue
@@ -1623,6 +1671,9 @@ def ingest_milb(
                         ],
                     )
                 total += len(rows)
+        if not affiliates:
+            failed.append("no affiliates returned")
+        settle(run, total, failed)
     logger.info("ingest_milb: parent=%d season=%d wrote %d rows", parent_id, season, total)
     return total
 
@@ -1663,16 +1714,31 @@ def ingest_game_logs(
         [season, team_id],
     ).fetchall()
     total = 0
+    failed: list[str] = []
+    logs: list[tuple[int, str, list[dict[str, Any]]]] = []
     source = f"mlb-stats-api/gameLog/{team_id}/{season}"
-    with record_run(conn, source, note=f"{len(hitters)} hitters") as _run:  # noqa: SIM117
+    with record_run(conn, source, note=f"{len(hitters)} hitters") as run:
         with MlbStatsClient() as client:
-            conn.execute("DELETE FROM player_game_batting WHERE season = ?", [season])
             for pid, pname in hitters:
                 try:
                     games = client.player_game_log(pid, season)
                 except MlbApiError as exc:
                     logger.error("game_log %s failed: %s", pid, exc)
+                    failed.append(f"{pname}: {exc}")
                     continue
+                logs.append((pid, pname, games))
+        if failed:  # replacing the season would drop the hitters who did not answer
+            settle(run, 0, failed)
+        else:
+            refuse_short(
+                conn,
+                "player_game_batting",
+                "season = ?",
+                [season],
+                sum(len(games) for *_, games in logs),
+            )
+            conn.execute("DELETE FROM player_game_batting WHERE season = ?", [season])
+            for pid, pname, games in logs:
                 for g in games:
                     if not g["game_date"]:
                         continue
@@ -1698,6 +1764,7 @@ def ingest_game_logs(
                         ],
                     )
                 total += len(games)
+            settle(run, total, [])
     logger.info("ingest_game_logs: season=%d wrote %d game-rows", season, total)
     return total
 
@@ -1734,9 +1801,10 @@ def ingest_standings(conn: duckdb.DuckDBPyConnection, season: int) -> int:
         """
     )
     source = f"mlb-stats-api/standings/{season}"
-    with record_run(conn, source) as _run:
+    with record_run(conn, source) as run:
         with MlbStatsClient() as client:
             teams = client.standings(season)
+        refuse_short(conn, "standings", "season = ?", [season], len(teams))
         conn.execute("DELETE FROM standings WHERE season = ?", [season])
         for t in teams:
             conn.execute(
@@ -1760,6 +1828,7 @@ def ingest_standings(conn: duckdb.DuckDBPyConnection, season: int) -> int:
                     source,
                 ],
             )
+        settle(run, len(teams), [] if teams else [f"no clubs for {season}"])
     logger.info("ingest_standings: season=%d wrote %d teams", season, len(teams))
     return len(teams)
 
@@ -1790,6 +1859,7 @@ def ingest_schedule(
     with record_run(conn, source) as run:
         with MlbStatsClient() as client:
             games = client.season_games(season)
+        refuse_short(conn, "game_schedule", "season = ?", [season], len(games))
         for g in games:
             conn.execute(
                 """
@@ -1822,7 +1892,7 @@ def ingest_schedule(
                     g["away_score"],
                 ],
             )
-        run["rows_written"] = len(games)
+        settle(run, len(games), [] if games else [f"no games for {season}"])
     logger.info("ingest_schedule: season=%d wrote %d league games", season, len(games))
     return len(games)
 
@@ -1851,6 +1921,13 @@ def ingest_gamebox(
     with record_run(conn, source) as run:
         with MlbStatsClient() as client:
             games = client.game_scores(team_id, season)
+        refuse_short(
+            conn,
+            "game_box",
+            "year(game_date) = ? AND ? IN (home_team_id, away_team_id)",
+            [season, team_id],
+            len(games),
+        )
         for g in games:
             conn.execute(
                 """
@@ -1913,6 +1990,7 @@ def ingest_leaders(
         stat_types = HITTING_LEADER_STATS + PITCHING_LEADER_STATS
 
     total = 0
+    failed: list[str] = []
     source = f"mlb-stats-api/leaders/{season}"
 
     with record_run(conn, source, note=f"stats={','.join(stat_types)}") as run:
@@ -1928,6 +2006,11 @@ def ingest_leaders(
                     )
                 except MlbApiError as exc:
                     logger.error("leaders fetch failed for %s: %s", stat_type, exc)
+                    failed.append(f"{stat_type}: {exc}")
+                    continue
+                if not rows:
+                    logger.error("leaders: no rows for %s, keeping stored data", stat_type)
+                    failed.append(f"{stat_type}: no rows")
                     continue
 
                 # Replace snapshot for this stat_type + season
@@ -1961,7 +2044,7 @@ def ingest_leaders(
                     "ingest_leaders: %s season=%d wrote %d rows", stat_type, season, len(rows)
                 )
 
-        run["rows_written"] = total
+        settle(run, total, failed)
 
     return total
 
