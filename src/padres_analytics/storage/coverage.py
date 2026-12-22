@@ -492,7 +492,7 @@ def _inspect(
     current: int,
     expected: date,
     checks: dict[str, str] | None = None,
-    playing: float | None = None,
+    playing: tuple[float, date] | None = None,
 ) -> CoverageReport:
     cols = _columns(conn, spec.table)
     if not cols:
@@ -617,18 +617,21 @@ def _measure(
     current: int,
     seasons: tuple[int, ...],
     per_season: dict[int, int],
-    playing: float | None,
+    playing: tuple[float, date] | None,
 ) -> tuple[SeasonCoverage, ...]:
     """Independent completeness for the seasons this domain's claims rest on.
 
     A closed record is measured in every season of its window. Any other domain is measured in
     the season being judged, plus the one before when a change claim compares against it.
-    ``playing`` is the share that passes while the judged season is still under way, else None.
+    ``playing`` holds, while the judged season is under way, the share that passes and the first
+    day whose games may still be on their way.
     """
 
     def clock(season: int) -> tuple[Official, float]:
         live = playing if season == current else None
-        return Official(conn, season, live is None), COMPLETE if live is None else live
+        if live is None:
+            return Official(conn, season), COMPLETE
+        return Official(conn, season, finished=False, late_from=live[1]), live[0]
 
     if spec.table in ROWS_PER_GAME:
         least, unit = ROWS_PER_GAME[spec.table]
@@ -665,7 +668,11 @@ def _playing(season: int, expected: date, today: date) -> bool:
 
 
 def _need(conn: duckdb.DuckDBPyConnection, season: int, today: date) -> float:
-    """The share that passes mid-season: full completeness less the allowed feed lag."""
+    """The share that passes mid-season for a total with no dates in it.
+
+    It allows for the feed lag. Where missing games can be dated, ``completeness`` allows only
+    for the late ones instead.
+    """
     first = conn.execute(
         "SELECT MIN(game_date) FROM game_schedule WHERE season = ? AND game_type = 'R'", [season]
     ).fetchone()
@@ -745,7 +752,9 @@ def audit(
     current = season or _current_season(conn)
     today = today or date.today()
     expected = expected_through(conn, current, today)
-    playing = _need(conn, current, today) if _playing(current, expected, today) else None
+    playing = None
+    if _playing(current, expected, today):
+        playing = _need(conn, current, today), today - STALE_AFTER
     return [_inspect(conn, spec, current, expected, checks, playing) for spec in CONTRACT]
 
 
