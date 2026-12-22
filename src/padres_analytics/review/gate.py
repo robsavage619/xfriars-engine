@@ -73,6 +73,14 @@ def adjudicate(packet: ReviewPacket, verdicts: list[ReviewVerdict]) -> Adjudicat
                 f"Lens {v.lens!r} returned {v.verdict} without a failure_mode. "
                 "A rejection must name what is wrong."
             )
+        if v.verdict == "PASS" and v.failure_mode is not None:
+            raise RefereeContractError(
+                f"Lens {v.lens!r} passed and named {v.failure_mode!r}. It is one or the other."
+            )
+        if not v.evidence.strip():
+            raise RefereeContractError(f"Lens {v.lens!r} gave no evidence for its {v.verdict}.")
+        if v.verdict == "PASS" and "confidence" not in v.model_fields_set:
+            raise RefereeContractError(f"Lens {v.lens!r} passed without stating its confidence.")
         if v.failure_mode is not None and not lens_owns(v.lens, v.failure_mode):
             raise RefereeContractError(
                 f"Lens {v.lens!r} reported {v.failure_mode!r}, which is outside its remit."

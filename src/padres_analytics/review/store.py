@@ -77,12 +77,13 @@ def latest(
     # Group on packet_hash, not on the timestamp: the lenses of one review land
     # microseconds apart, so matching MAX(reviewed_at) returns a single verdict
     # and silently drops the rest of the panel.
-    # Within one packet_hash, each lens's newest verdict stands, and the newest
-    # adjudication's outcome with it: a later BLOCK must replace an earlier clearance.
+    # Within one packet_hash each lens's newest verdict stands, except that a BLOCK stays:
+    # voting again on the same words is not an answer to it. New words make a new hash.
     rows = conn.execute(
         """
         SELECT packet_hash, lens, verdict, failure_mode, evidence, confidence,
-               FIRST_VALUE(outcome) OVER (ORDER BY reviewed_at DESC)
+               CASE WHEN bool_or(verdict = 'BLOCK') OVER () THEN 'blocked'
+                    ELSE FIRST_VALUE(outcome) OVER (ORDER BY reviewed_at DESC) END
         FROM review_verdicts
         WHERE target_kind = ? AND target_id = ?
           AND packet_hash = (
@@ -90,7 +91,9 @@ def latest(
               WHERE target_kind = ? AND target_id = ?
               ORDER BY reviewed_at DESC LIMIT 1
           )
-        QUALIFY ROW_NUMBER() OVER (PARTITION BY lens ORDER BY reviewed_at DESC) = 1
+        QUALIFY ROW_NUMBER() OVER (
+            PARTITION BY lens ORDER BY verdict = 'BLOCK' DESC, reviewed_at DESC
+        ) = 1
         ORDER BY lens
         """,
         [target_kind, target_id, target_kind, target_id],
