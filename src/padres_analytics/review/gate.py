@@ -12,6 +12,7 @@ from __future__ import annotations
 import logging
 
 from padres_analytics.review.models import (
+    LENSES,
     Adjudication,
     FailureMode,
     ReviewPacket,
@@ -42,6 +43,8 @@ def adjudicate(packet: ReviewPacket, verdicts: list[ReviewVerdict]) -> Adjudicat
 
     - **Any BLOCK blocks.** Not majority vote — one sound refutation is enough,
       because the cost of shipping a false claim outweighs a missed post.
+    - **Only a full panel clears.** Some lenses can block or ask for changes, but a
+      clearance needs all five.
     - **Two or more REVISE** means revise; a lone REVISE is a prose note.
     - Uncertainty resolves to BLOCK for the causal and coverage lenses and to
       the stated verdict elsewhere (see ``ReviewVerdict.effective_verdict``).
@@ -91,6 +94,10 @@ def adjudicate(packet: ReviewPacket, verdicts: list[ReviewVerdict]) -> Adjudicat
     elif revising:
         outcome = "revise"
         rationale = f"prose note from {revising[0].lens}: {revising[0].failure_mode}"
+    elif missing := missing_lenses(verdicts):
+        raise RefereeContractError(
+            f"Partial panel: no verdict from {', '.join(missing)}. Clearing needs all five lenses."
+        )
     else:
         outcome = "cleared"
         rationale = f"cleared by {len(verdicts)} lenses"
@@ -109,6 +116,11 @@ def adjudicate(packet: ReviewPacket, verdicts: list[ReviewVerdict]) -> Adjudicat
         failure_modes=modes,
         rationale=rationale,
     )
+
+
+def missing_lenses(verdicts: list[ReviewVerdict]) -> list[str]:
+    """The lenses a panel did not hear from."""
+    return sorted(set(LENSES) - {v.lens for v in verdicts})
 
 
 def assert_no_fact_mutation(original_facts: dict, submitted_facts: dict | None) -> None:
@@ -184,6 +196,11 @@ def require_clearance(adjudication: Adjudication | None, packet: ReviewPacket) -
         raise NotClearedError(
             f"{packet.target_kind} {packet.target_id} was {adjudication.outcome}: "
             f"{adjudication.rationale}"
+        )
+    if missing := missing_lenses(adjudication.verdicts):
+        raise NotClearedError(
+            f"{packet.target_kind} {packet.target_id} was cleared by a partial panel, "
+            f"missing {', '.join(missing)}. Run the full review."
         )
     current = packet.packet_hash()
     if adjudication.packet_hash != current:

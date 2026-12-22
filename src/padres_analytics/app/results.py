@@ -229,44 +229,46 @@ def _record_review_payload(
 
     from padres_analytics.review.gate import RefereeContractError, adjudicate
     from padres_analytics.review.models import ReviewVerdict
-    from padres_analytics.review.packet import build_packet
+    from padres_analytics.review.packet import packet_for
     from padres_analytics.review.store import record
 
     saved = _archive(payload, "review", inbox)
-    target_id = payload.get("draft_id") or payload.get("target_id")
     packet_hash = payload.get("packet_hash")
+    if not packet_hash:
+        raise ResultError(
+            "This review doesn't say what it reviewed. Include the 'packet_hash' from the prompt."
+        )
+    kind = "card" if payload.get("card_id") else "draft"
+    target_id = payload.get("card_id") or payload.get("draft_id") or payload.get("target_id")
 
     if not target_id:
-        # The hash identifies which draft was judged when the payload omits it.
-        if not packet_hash:
-            raise ResultError(
-                "This review doesn't say what it reviewed. Include the 'packet_hash' "
-                "from the prompt (or a 'draft_id')."
-            )
-        row = conn.execute(
-            "SELECT draft_id FROM tweet_drafts WHERE status IN ('pending','verified')"
+        # The hash identifies what was judged when the payload omits it.
+        open_targets = conn.execute(
+            "SELECT 'draft', draft_id FROM tweet_drafts WHERE status IN ('pending','verified') "
+            "UNION ALL SELECT 'card', card_id FROM board_cards "
+            "WHERE status = 'new' AND review_json IS NOT NULL"
         ).fetchall()
-        for (candidate_draft,) in row:
+        for open_kind, open_id in open_targets:
             try:
-                if build_packet(conn, draft_id=candidate_draft).packet_hash() == packet_hash:
-                    target_id = candidate_draft
+                if packet_for(conn, open_kind, open_id).packet_hash() == packet_hash:
+                    kind, target_id = open_kind, open_id
                     break
             except ValueError:
                 continue
         if not target_id:
             raise ResultError(
-                "No open draft matches that packet_hash. The caption may have changed "
-                "since the packet was built — rebuild the review pack and re-run it."
+                "No open draft or Board card matches that packet_hash. The caption may have "
+                "changed since the packet was built — rebuild the review pack and re-run it."
             )
 
     try:
-        packet = build_packet(conn, draft_id=str(target_id))
+        packet = packet_for(conn, kind, str(target_id))
     except ValueError as exc:
         raise ResultError(str(exc)) from exc
 
-    if packet_hash and packet_hash != packet.packet_hash():
+    if packet_hash != packet.packet_hash():
         raise ResultError(
-            "This review judged different content than the draft now holds — the "
+            f"This review judged different content than the {kind} now holds — the "
             "caption changed after the packet was built. Rebuild the review pack so "
             "the clearance covers what would actually be posted."
         )
@@ -287,7 +289,7 @@ def _record_review_payload(
             saved_to=str(saved),
         )
 
-    record(conn, "draft", str(target_id), adjudication)
+    record(conn, kind, str(target_id), adjudication)
     modes = ", ".join(adjudication.failure_modes) or "none"
     return GateResult(
         kind="review",
@@ -300,7 +302,7 @@ def _record_review_payload(
                 "detail": adjudication.rationale,
             }
         ],
-        draft_id=str(target_id),
+        draft_id=str(target_id) if kind == "draft" else None,
         saved_to=str(saved),
     )
 

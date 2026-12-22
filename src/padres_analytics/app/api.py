@@ -502,48 +502,47 @@ def reject_candidate(candidate_id: str, body: RejectBody | None = None) -> dict[
 # ── Drafts ─────────────────────────────────────────────────────────────────────
 
 
-def _referee_state(conn: duckdb.DuckDBPyConnection, draft_id: str) -> dict[str, Any] | None:
-    """The panel's standing verdict on a draft, and whether it still applies.
+def _referee_state(
+    conn: duckdb.DuckDBPyConnection, target_id: str, *, card: bool = False
+) -> dict[str, Any] | None:
+    """The panel's standing verdict on a draft or Board card, and whether it still applies.
 
     ``packet_hash`` ties a clearance to exact content. If the caption has been
     edited since the panel ran, the clearance is stale and the UI has to say so
     rather than showing a green light the approval gate will refuse to honor.
     """
+    from padres_analytics.review import store
+    from padres_analytics.review.gate import missing_lenses
+    from padres_analytics.review.packet import packet_for
+
+    kind = "card" if card else "draft"
     try:
-        rows = conn.execute(
-            "SELECT lens, verdict, failure_mode, evidence, confidence, outcome, packet_hash "
-            "FROM review_verdicts WHERE target_kind = 'draft' AND target_id = ? "
-            "ORDER BY reviewed_at DESC",
-            [draft_id],
-        ).fetchall()
+        latest = store.latest(conn, kind, target_id)
     except duckdb.Error:
         return None
-    if not rows:
+    if latest is None:
         return None
 
-    packet_hash = rows[0][6]
-    stale = False
     try:
-        from padres_analytics.review.packet import build_packet
-
-        stale = build_packet(conn, draft_id=draft_id).packet_hash() != packet_hash
+        stale = packet_for(conn, kind, target_id).packet_hash() != latest.packet_hash
     except Exception:
         stale = True
 
-    latest = [r for r in rows if r[6] == packet_hash]
+    # Older rows hold clearances from fewer than five lenses, which the gate refuses.
+    partial = latest.outcome == "cleared" and missing_lenses(latest.verdicts)
     return {
-        "outcome": latest[0][5],
+        "outcome": "partial" if partial else latest.outcome,
         "stale": stale,
-        "failure_modes": sorted({r[2] for r in latest if r[2]}),
+        "failure_modes": sorted(set(latest.failure_modes)),
         "lenses": [
             {
-                "lens": r[0],
-                "verdict": r[1],
-                "failure_mode": r[2],
-                "evidence": r[3],
-                "confidence": r[4],
+                "lens": v.lens,
+                "verdict": v.verdict,
+                "failure_mode": v.failure_mode,
+                "evidence": v.evidence,
+                "confidence": v.confidence,
             }
-            for r in latest
+            for v in latest.verdicts
         ],
     }
 
@@ -860,15 +859,18 @@ def get_board() -> dict[str, Any]:
 
     conn = _ro()
     try:
-        cards = [_board_card(c) for c in list_cards(conn)]
+        cards = [_board_card(c, conn) for c in list_cards(conn)]
         leads = [_board_lead(land, conn) for land in list_leads(conn)]
     finally:
         conn.close()
     return {"cards": cards, "leads": leads}
 
 
-def _board_card(c: dict[str, Any]) -> dict[str, Any]:
-    """Shape a board_cards row for the frontend (image presence, ISO timestamp)."""
+def _board_card(c: dict[str, Any], conn: duckdb.DuckDBPyConnection) -> dict[str, Any]:
+    """Shape a board_cards row for the frontend (image presence, referee state)."""
+    from padres_analytics.board import ARGUED_KINDS
+
+    argued = c["kind"] in ARGUED_KINDS
     image_path = c.get("image_path")
     return {
         "card_id": c["card_id"],
@@ -884,6 +886,8 @@ def _board_card(c: dict[str, Any]) -> dict[str, Any]:
         "status": c["status"],
         "created_at": str(c["created_at"]),
         "has_image": bool(image_path and Path(image_path).exists()),
+        "needs_review": argued,
+        "referee": _referee_state(conn, c["card_id"], card=True) if argued else None,
     }
 
 
@@ -941,11 +945,14 @@ class StatusUpdate(BaseModel):
 def update_board_card_status(card_id: str, body: StatusUpdate) -> dict[str, str]:
     """Flip a card's status (new/queued/dismissed)."""
     from padres_analytics.board import set_card_status
+    from padres_analytics.review.gate import NotClearedError
 
     conn = _rw()
     try:
         if not set_card_status(conn, card_id, body.status):
             raise HTTPException(status_code=422, detail=f"Unknown status {body.status!r}")
+    except NotClearedError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     finally:
         conn.close()
     return {"card_id": card_id, "status": body.status}
@@ -994,6 +1001,12 @@ def prompt_dive(lead_id: str) -> dict[str, Any]:
 def prompt_draft(candidate_id: str) -> dict[str, Any]:
     """Prompt to turn one verified candidate into a caption."""
     return _prompt(lambda conn: prompts.draft_prompt(conn, candidate_id))
+
+
+@app.get("/api/prompts/review-card/{card_id}")
+def prompt_review_card(card_id: str) -> dict[str, Any]:
+    """Prompt for the referee panel on one Board story card."""
+    return _prompt(lambda conn: prompts.review_prompt(conn, card_id, card=True))
 
 
 @app.get("/api/prompts/review/{draft_id}")

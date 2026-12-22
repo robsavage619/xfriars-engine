@@ -137,7 +137,7 @@ pad study run   decompose one finding into a frozen dossier
 pad story       compose the strongest defensible infographic
 pad render      Jinja2 + D3 v7 -> Playwright -> PNG
 pad draft ingest  validate -> digit audit -> scope guard -> verify
-pad review      the referee, five adversarial lenses
+pad review      the referee, five adversarial lenses (drafts and story cards)
 pad queue       pending and verified drafts
 pad draft approve / pad post --live
 ```

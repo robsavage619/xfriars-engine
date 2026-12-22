@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import date
+from typing import TYPE_CHECKING
 
 import pytest
 
@@ -14,7 +15,10 @@ from padres_analytics.review.gate import (
     assert_no_fact_mutation,
     require_clearance,
 )
-from padres_analytics.review.models import ReviewPacket, ReviewVerdict
+from padres_analytics.review.models import LENSES, Adjudication, ReviewPacket, ReviewVerdict
+
+if TYPE_CHECKING:
+    import duckdb
 
 
 def _packet(**over) -> ReviewPacket:
@@ -95,7 +99,7 @@ def test_unsure_coverage_pass_becomes_a_block() -> None:
 
 def test_unsure_editor_pass_does_not_block() -> None:
     """A hesitant 'so what' is not grounds to kill a card."""
-    verdicts = [_v("editor", "PASS", confidence=0.3), _v("causal", "PASS")]
+    verdicts = [_v(x, "PASS", confidence=0.3 if x == "editor" else 1.0) for x in LENSES]
     assert adjudicate(_packet(), verdicts).outcome == "cleared"
 
 
@@ -173,7 +177,7 @@ def test_blocked_adjudication_blocks_advancement() -> None:
 
 def test_clearance_travels_with_the_content_it_saw() -> None:
     packet = _packet()
-    adj = adjudicate(packet, [_v("editor", "PASS")])
+    adj = adjudicate(packet, [_v(x, "PASS") for x in LENSES])
     require_clearance(adj, packet)  # same content: fine
 
     recaptioned = _packet(caption="Totally different caption with new framing.")
@@ -192,3 +196,35 @@ def test_packet_hash_tracks_the_facts() -> None:
     a = _packet()
     b = _packet(facts={"padre_value": 0.041, "population_size": 517})
     assert a.packet_hash() != b.packet_hash()
+
+
+def test_a_partial_panel_cannot_clear() -> None:
+    """One low-confidence voice vote cleared a draft claiming baseball history."""
+    with pytest.raises(RefereeContractError, match="causal, coverage, editor, statistician"):
+        adjudicate(_packet(), [_v("voice", "PASS", confidence=0.1)])
+
+
+def test_a_partial_panel_can_still_block() -> None:
+    assert adjudicate(_packet(), [_v("editor", "BLOCK", "trivial")]).outcome == "blocked"
+
+
+def test_a_stored_partial_clearance_is_refused() -> None:
+    packet = _packet()
+    old = Adjudication(
+        outcome="cleared", packet_hash=packet.packet_hash(), verdicts=[_v("voice", "PASS")]
+    )
+    with pytest.raises(NotClearedError, match="missing"):
+        require_clearance(old, packet)
+
+
+def test_a_re_review_of_the_same_content_replaces_the_first(
+    padres_db: duckdb.DuckDBPyConnection,
+) -> None:
+    from padres_analytics.review import store
+
+    packet = _packet()
+    store.record(padres_db, "draft", "d1", adjudicate(packet, [_v(x, "PASS") for x in LENSES]))
+    blocked = adjudicate(packet, [_v("causal", "BLOCK", "causal_no_control")])
+    store.record(padres_db, "draft", "d1", blocked)
+    latest = store.latest(padres_db, "draft", "d1")
+    assert latest is not None and latest.outcome == "blocked" and len(latest.verdicts) == 5

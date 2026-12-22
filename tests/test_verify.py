@@ -127,3 +127,36 @@ def test_digit_audit_checks_ordinals_exist() -> None:
 
 def test_digit_audit_ignores_numbers_with_no_claim_word() -> None:
     assert digit_audit("Tatis, 7 of them in May.", _SB_LEADERS) == []
+
+
+def test_digit_audit_refuses_a_number_found_inside_another() -> None:
+    facts = {"facts": {"combined_rarity": 0.9798, "players_meeting_all": 2}}
+    assert digit_audit("He is one of 97 hitters.", facts) == ["97"]
+    assert digit_audit("He is one of 9 hitters.", facts) == ["9"]
+    assert digit_audit("He is one of 2 hitters.", facts) == []
+
+
+def test_digit_audit_ignores_digits_in_unicode_escapes() -> None:
+    assert digit_audit("The 2014 Padres.", {"headline": "Up \u2014 way up"}) == ["2014"]
+
+
+def test_digit_audit_reads_commas_padding_and_percent_forms() -> None:
+    facts = {"pa": 1234, "era": 1.9, "k_rate": 0.233}
+    assert digit_audit("1,234 trips, a 1.90 ERA, 23.3% strikeouts, or 23%.", facts) == []
+    assert digit_audit("24% strikeouts.", facts) == ["24"]
+    assert digit_audit("23 strikeouts.", facts) == ["23"]
+
+
+def test_digit_audit_reads_numbers_that_touch_their_unit() -> None:
+    facts = {"m_per_war": 4.25, "ratio": 1.9}
+    assert digit_audit("$4.25M per WAR, 1.9x the usual, 195 2B.", {**facts, "2b": 195}) == []
+    assert digit_audit("$4.99M per WAR.", facts) == ["4.99"]
+
+
+def test_digit_audit_ignores_the_highlighted_row_index() -> None:
+    facts = {"as_of": "2026-07-19", "highlight": [{"row_index": 5}], "rank": 3}
+    assert digit_audit("He ranks 5th.", facts) == ["5"]
+    assert digit_audit("Through 07/19, or July 19, 2026.", facts) == []
+    assert digit_audit("One of 7 in 19 games.", facts) == ["7", "19"]
+    assert digit_audit("THROUGH JULY 19", facts) == []
+    assert digit_audit("Marte 7 for 19.", facts) == ["7", "19"]

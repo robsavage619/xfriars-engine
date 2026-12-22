@@ -163,5 +163,16 @@ def _review_gate_open(monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRe
     monkeypatch.setattr("padres_analytics.render.review_receipt.require_ship", lambda png: None)
 
 
+def clear_card(conn: duckdb.DuckDBPyConnection, card_id: str) -> None:
+    """Record a full passing panel on a Board card's current content."""
+    from padres_analytics.review.gate import adjudicate
+    from padres_analytics.review.models import LENSES, ReviewVerdict
+    from padres_analytics.review.packet import packet_for
+    from padres_analytics.review.store import record
+
+    verdicts = [ReviewVerdict(lens=x, verdict="PASS", evidence="ok") for x in LENSES]
+    record(conn, "card", card_id, adjudicate(packet_for(conn, "card", card_id), verdicts))
+
+
 def pytest_configure(config: pytest.Config) -> None:
     config.addinivalue_line("markers", "review_gate: run with the real design-review gate")

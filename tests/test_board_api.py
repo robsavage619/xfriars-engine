@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+import re
 from datetime import date
 from pathlib import Path
 
@@ -9,10 +11,11 @@ import duckdb
 import pytest
 from fastapi.testclient import TestClient
 
-from padres_analytics.app import api
+from padres_analytics.app import api, results
 from padres_analytics.board import add_card, add_leads
 from padres_analytics.detect.angles import Stat, StoryAngle
 from padres_analytics.detect.leads import Lead
+from padres_analytics.review.models import LENSES
 from padres_analytics.storage.schemas import initialize
 
 
@@ -71,8 +74,23 @@ def test_card_image_served(client: TestClient) -> None:
     assert resp.content.startswith(b"\x89PNG")
 
 
-def test_card_status_flip_and_validation(client: TestClient) -> None:
-    cid = client.get("/api/board").json()["cards"][0]["card_id"]
+def test_card_status_flip_and_validation(client: TestClient, tmp_path: Path) -> None:
+    card = client.get("/api/board").json()["cards"][0]
+    cid = card["card_id"]
+    assert card["needs_review"] is True and card["referee"] is None
+    refused = client.post(f"/api/board/cards/{cid}/status", json={"status": "queued"})
+    assert refused.status_code == 409 and "referee" in refused.json()["detail"]
+
+    # The whole desk loop: copy the prompt, paste the panel's answer, queue.
+    prompt = client.get(f"/api/prompts/review-card/{cid}").json()["prompt"]
+    packet_hash = re.findall(r'"packet_hash": "([0-9a-f]{16})"', prompt)[0]
+    verdicts = [{"lens": x, "verdict": "PASS", "evidence": "ok"} for x in LENSES]
+    conn = duckdb.connect(str(api.DUCKDB_PATH))
+    raw = json.dumps({"packet_hash": packet_hash, "verdicts": verdicts})
+    landed = results.land(conn, raw, inbox=tmp_path, cards_dir=tmp_path)
+    conn.close()
+    assert landed.accepted, landed.summary
+    assert client.get("/api/board").json()["cards"][0]["referee"]["outcome"] == "cleared"
     assert (
         client.post(f"/api/board/cards/{cid}/status", json={"status": "queued"}).status_code == 200
     )

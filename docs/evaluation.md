@@ -145,12 +145,13 @@ wrong it must BLOCK and name the defect rather than fix it.
 | `editor` | Is it worth a reader's attention? |
 | `voice` | Does it read as written by a person? |
 
-Any single BLOCK blocks. A verdict returned as PASS but with confidence below
+Any single BLOCK blocks, and only all five lenses together can clear. A verdict returned as PASS but with confidence below
 0.6 blocks on the lenses where uncertainty is disqualifying. `block_rate_by_lens`
 tracks each lens, because a lens that never blocks is a rubber stamp, which is
 itself a defect.
 
-Approval is server-gated on referee clearance, and `packet_hash` ties a
+Approving a draft and queuing a story card on the Board are both server-gated on
+referee clearance (ADR-019), and `packet_hash` ties a
 clearance to exact content, so editing a caption marks the clearance stale
 rather than showing a green light the gate would refuse.
 

@@ -16,13 +16,14 @@ from __future__ import annotations
 import hashlib
 import json
 from datetime import date
-from typing import Literal
+from typing import Literal, get_args
 
 from pydantic import BaseModel, Field
 
 Verdict = Literal["PASS", "REVISE", "BLOCK"]
 
 LensName = Literal["statistician", "causal", "coverage", "editor", "voice"]
+LENSES: tuple[LensName, ...] = get_args(LensName)
 
 # Controlled vocabulary. A free-text reason can't be counted, so it can't be
 # learned from; these keys become features in the editorial prior (Phase 2) and
@@ -137,7 +138,7 @@ class ReviewPacket(BaseModel):
     silence.
     """
 
-    target_kind: Literal["draft", "candidate", "study"]
+    target_kind: Literal["draft", "candidate", "study", "card"]
     target_id: str
     as_of: date
 

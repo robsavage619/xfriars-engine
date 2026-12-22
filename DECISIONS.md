@@ -22,6 +22,7 @@
 | [ADR-016](#adr-016-the-luck-lenses-disclose-park-share-they-dont-silently-recompute-the-verdict) | The luck lenses disclose park share; they don't silently recompute the verdict | 2026-08-16 | Decided |
 | [ADR-017](#adr-017-the-research-worker-stays-fake-only) | The research worker stays fake-only | 2026-12-14 | Decided |
 | [ADR-018](#adr-018-no-detector-leads-until-it-passes-a-noise-test) | No detector leads until it passes a noise test | 2026-12-21 | Decided |
+| [ADR-019](#adr-019-a-claim-needs-whole-numbers-and-a-full-panel) | A claim needs whole numbers and a full panel | 2026-12-21 | Decided |
 
 Newest first is the bottom of the file. ADR-007, ADR-013 and ADR-015 are the
 multiplicity thread and read in that order; ADR-012 and ADR-016 are the two
@@ -337,3 +338,24 @@ FIP is a partial exception: unlike xwOBA it credits HR directly, and HR rate is 
 **Why not a stricter threshold:** a gate that held the streak detector to 5 percent false alarms found a true 200-point change about a quarter of the time. Fifteen games is too few.
 
 **Not changed:** detection thresholds, prediction logging, the cards already on the Board, and the other daily queues (leads and final-game cards).
+
+## ADR-019: A claim needs whole numbers and a full panel
+
+**Date:** 2026-12-21
+**Status:** Decided
+
+**Context:** The digit audit looked for a caption's digits anywhere in the facts text, so "one of 97 hitters" passed because 97 sits inside 0.9798. One voice vote at 0.1 confidence, with no packet hash, cleared a caption that claimed baseball history. Story cards on the Board could be queued with no review at all.
+
+**Decision:**
+
+- A caption number must equal a whole number in the facts. A stored share also matches its percent (0.233 as "23.3%" or "23%"). The month and day of a stored date count only where the caption writes a date.
+- Only a panel with all five lenses can clear. One lens can still block. A clearance stored from a smaller panel is refused.
+- Every review must carry the packet hash, in the Studio and in `pad review record`.
+- `season_story` and `live_moment` cards need a clearance before they can be queued. The card keeps the facts it was rendered from (`review_json`, schema v49) so the panel has something to judge. A card without them has to be rendered again.
+- Game and start cards queue without a panel. They restate a box score and have their own digit and scope audit.
+
+**Measured:** Wrong digits were put into the headlines of the 163 stored candidates. One-digit errors passed 95 percent of the time before and 14 percent after. Two-digit errors went from 19 to 4 percent. All 324 game and start cards from 2026 and the 7 stored drafts still pass.
+
+**What this does not catch:** Small numbers. A wrong single digit often equals some other true number in the same facts, and matching values cannot tell them apart. The seven false captions from the foundation audit still pass every automatic check, because their digits are right and their argument is wrong. A full panel blocked all seven. It also refused both true captions used as controls, one as trivial and one over a stale source.
+
+**Not changed:** the five lenses, their prompts, and the rule that a low-confidence PASS blocks only on causal and coverage.

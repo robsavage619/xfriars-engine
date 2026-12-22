@@ -5,6 +5,8 @@ from __future__ import annotations
 from datetime import date
 from typing import TYPE_CHECKING
 
+import pytest
+
 from padres_analytics.board import (
     add_card,
     add_leads,
@@ -15,6 +17,9 @@ from padres_analytics.board import (
 )
 from padres_analytics.detect.angles import Stat, StoryAngle
 from padres_analytics.detect.leads import Lead
+from padres_analytics.review.gate import NotClearedError
+
+from .conftest import clear_card
 
 if TYPE_CHECKING:
     import duckdb
@@ -59,6 +64,7 @@ def test_card_is_idempotent_on_identity(padres_db: duckdb.DuckDBPyConnection) ->
 def test_card_status_flip(padres_db: duckdb.DuckDBPyConnection) -> None:
     add_card(padres_db, _angle(), "/tmp/x.png", kind="season_story", reconciled=True)
     cid = list_cards(padres_db)[0]["card_id"]
+    clear_card(padres_db, cid)
     assert set_card_status(padres_db, cid, "queued")
     assert list_cards(padres_db, status="queued")[0]["card_id"] == cid
     assert not set_card_status(padres_db, cid, "bogus")
@@ -118,3 +124,29 @@ def test_scout_and_candidate_writers_do_not_overwrite_each_other(
 
     add_leads(padres_db, [scout_lead])
     assert {r["subject"] for r in list_leads(padres_db)} == {"Merrill", "Tatis Jr."}
+
+
+def test_a_story_card_cannot_queue_without_a_full_panel(
+    padres_db: duckdb.DuckDBPyConnection,
+) -> None:
+    cid = add_card(padres_db, _angle(), "/tmp/x.png", kind="season_story", reconciled=True)
+    with pytest.raises(NotClearedError, match="no referee adjudication"):
+        set_card_status(padres_db, cid, "queued")
+    assert set_card_status(padres_db, cid, "dismissed")
+
+    clear_card(padres_db, cid)
+    padres_db.execute("UPDATE board_cards SET caption = 'new words' WHERE card_id = ?", [cid])
+    with pytest.raises(NotClearedError, match="stale"):
+        set_card_status(padres_db, cid, "queued")
+
+
+def test_a_card_without_stored_facts_cannot_queue(padres_db: duckdb.DuckDBPyConnection) -> None:
+    cid = add_card(padres_db, _angle(), "/tmp/x.png", kind="season_story", reconciled=True)
+    padres_db.execute("UPDATE board_cards SET review_json = NULL WHERE card_id = ?", [cid])
+    with pytest.raises(NotClearedError, match="Render it again"):
+        set_card_status(padres_db, cid, "queued")
+
+
+def test_a_box_score_card_queues_without_a_panel(padres_db: duckdb.DuckDBPyConnection) -> None:
+    cid = add_card(padres_db, _angle(), "/tmp/x.png", kind="game_card", reconciled=True)
+    assert set_card_status(padres_db, cid, "queued")

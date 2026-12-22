@@ -15,6 +15,8 @@ export interface BoardCard {
   status: "new" | "queued" | "dismissed" | string;
   created_at: string;
   has_image: boolean;
+  needs_review: boolean;
+  referee: Referee | null;
 }
 
 export interface BoardLead {

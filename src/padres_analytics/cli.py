@@ -2891,12 +2891,19 @@ if __name__ == "__main__":
 # ── pad review ─────────────────────────────────────────────────────────────────
 
 
+def _review_kind(candidate: bool, card: bool) -> str:
+    if candidate and card:
+        raise typer.BadParameter("Pass --candidate or --card, not both.")
+    return "card" if card else "candidate" if candidate else "draft"
+
+
 @review_app.command("pack")
 def review_pack(
     target: str = typer.Argument(..., help="Draft id (preferred) or candidate id."),
     candidate: bool = typer.Option(
         False, "--candidate", help="Treat the target as a candidate id, not a draft id."
     ),
+    card: bool = typer.Option(False, "--card", help="Target is a Board card id."),
     out: str | None = typer.Option(None, "--out", help="Write the packet to this path."),
     briefs: bool = typer.Option(
         False, "--briefs", help="Also print the five lens prompts for the panel."
@@ -2907,18 +2914,15 @@ def review_pack(
     import contextlib
 
     from padres_analytics.review.lenses import PANEL, brief
-    from padres_analytics.review.packet import build_packet
+    from padres_analytics.review.packet import packet_for
     from padres_analytics.storage.db import TradesDbNotFoundError, attach_trades, connect
 
+    kind = _review_kind(candidate, card)
     with connect(read_only=True) as conn:
         with contextlib.suppress(TradesDbNotFoundError):
             attach_trades(conn)
         try:
-            packet = (
-                build_packet(conn, candidate_id=target)
-                if candidate
-                else build_packet(conn, draft_id=target)
-            )
+            packet = packet_for(conn, kind, target)
         except ValueError as exc:
             typer.echo(f"Error: {exc}", err=True)
             raise typer.Exit(ERR) from exc
@@ -2937,9 +2941,12 @@ def review_pack(
 
 @review_app.command("record")
 def review_record(
-    verdicts_file: str = typer.Argument(..., help="Path to a JSON array of ReviewVerdict objects."),
+    verdicts_file: str = typer.Argument(
+        ..., help="JSON with the packet_hash and the five verdicts."
+    ),
     target: str = typer.Option(..., "--target", help="Draft id (or candidate id)."),
     candidate: bool = typer.Option(False, "--candidate", help="Target is a candidate id."),
+    card: bool = typer.Option(False, "--card", help="Target is a Board card id."),
 ) -> None:
     """Record panel verdicts and adjudicate them into one outcome."""
     configure_logging()
@@ -2950,29 +2957,40 @@ def review_record(
     from padres_analytics.review import store as review_store
     from padres_analytics.review.gate import RefereeContractError, adjudicate
     from padres_analytics.review.models import ReviewVerdict
-    from padres_analytics.review.packet import build_packet
+    from padres_analytics.review.packet import packet_for
     from padres_analytics.storage.db import TradesDbNotFoundError, attach_trades, connect
 
     raw = json.loads(Path(verdicts_file).read_text())
-    if not isinstance(raw, list):
-        typer.echo("Error: verdicts file must be a JSON array.", err=True)
+    if not isinstance(raw, dict) or not raw.get("packet_hash"):
+        typer.echo(
+            'Error: expected {"packet_hash": "...", "verdicts": [...]}. '
+            "The hash says which wording the panel read.",
+            err=True,
+        )
         raise typer.Exit(ERR)
 
     try:
-        verdicts = [ReviewVerdict.model_validate(v) for v in raw]
+        verdicts = [ReviewVerdict.model_validate(v) for v in raw.get("verdicts") or []]
     except ValidationError as exc:
         typer.echo(f"Error: invalid verdict payload:\n{exc}", err=True)
         raise typer.Exit(ERR) from exc
 
-    kind = "candidate" if candidate else "draft"
+    kind = _review_kind(candidate, card)
     with connect() as conn:
         with contextlib.suppress(TradesDbNotFoundError):
             attach_trades(conn)
-        packet = (
-            build_packet(conn, candidate_id=target)
-            if candidate
-            else build_packet(conn, draft_id=target)
-        )
+        try:
+            packet = packet_for(conn, kind, target)
+        except ValueError as exc:
+            typer.echo(f"Error: {exc}", err=True)
+            raise typer.Exit(ERR) from exc
+        if raw["packet_hash"] != packet.packet_hash():
+            typer.echo(
+                f"Error: this review judged different content than the {kind} now holds. "
+                "Rebuild the packet and re-run the panel.",
+                err=True,
+            )
+            raise typer.Exit(ERR)
         try:
             adjudication = adjudicate(packet, verdicts)
         except RefereeContractError as exc:
@@ -2990,13 +3008,14 @@ def review_record(
 def review_show(
     target: str = typer.Argument(..., help="Draft id (or candidate id)."),
     candidate: bool = typer.Option(False, "--candidate", help="Target is a candidate id."),
+    card: bool = typer.Option(False, "--card", help="Target is a Board card id."),
 ) -> None:
     """Show the latest adjudication for a target."""
     configure_logging()
     from padres_analytics.review import store as review_store
     from padres_analytics.storage.db import connect
 
-    kind = "candidate" if candidate else "draft"
+    kind = _review_kind(candidate, card)
     with connect(read_only=True) as conn:
         adjudication = review_store.latest(conn, kind, target)
 

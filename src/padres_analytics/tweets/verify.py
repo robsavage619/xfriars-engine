@@ -421,14 +421,24 @@ _CLAIMS: dict[str, tuple[str, ...]] = {
     "pa": ("pa", "pas"),
 }
 _CLAIM_OF = {word: claim for claim, words in _CLAIMS.items() for word in words}
-_NUMBER = re.compile(r"\b\d+(?:\.\d+)?(?:st|nd|rd|th)?\b|\.\d+\b")
+# A unit may touch its number ("1.9x", "$4.25M"); "2B" is a word, not a two.
+_NUMBER = re.compile(r"\b\d+\.\d+|\b\d+(?:st|nd|rd|th|[xXmMkK])?\b|\.\d+")
+# A stored date's month and day are facts only where the caption writes a date.
+_ISO_DATE = re.compile(r"(?<!\d)(\d{4})-(\d\d)-(\d\d)")
+_DATE_LEAD = re.compile(
+    r"(?:\d[/-]|\b(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?"
+    r"|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\.? )$",
+    re.I,
+)
+_NOT_FACTS = re.compile(r'"(?:row_index|_no_rank)": \d+')  # layout and a flag
+_THOUSANDS = re.compile(r"(?<=\d),(?=\d{3}(?!\d))")
 _CLAUSE_BREAK = re.compile(r"[,;:!?()\[\]\u2014\u2013\n]|\.(?=\s|$)")
 _ITEM = re.compile(rf"{_NUMBER.pattern}|[a-z]+")
 
 
 def _value(tok: str) -> float | None:
     try:
-        return float(re.sub(r"(st|nd|rd|th)$", "", tok))
+        return float(re.sub(r"(st|nd|rd|th|[xmk])$", "", tok, flags=re.I))
     except ValueError:
         return None
 
@@ -506,11 +516,29 @@ def _claim_offenders(text: str, facts: Any) -> list[str]:
     return offenders
 
 
+def _fact_numbers(facts: Any) -> set[float]:
+    """Every whole number written anywhere in the facts, prose and keys included."""
+    # ensure_ascii would write a dash as \u2014 and make 2014 a fact.
+    raw = facts if isinstance(facts, str) else json.dumps(facts, default=str, ensure_ascii=False)
+    raw = _THOUSANDS.sub("", _ISO_DATE.sub(r"\1", _NOT_FACTS.sub(" ", raw)))
+    return {float(n) for n in re.findall(r"\d+(?:\.\d+)?|\.\d+", raw)}
+
+
+def _held(tok: str, percent: bool, known: set[float]) -> bool:
+    """Whether a caption number is one of the facts, or a stored share as a percent."""
+    val = float(tok)
+    if val in known:
+        return True
+    places = len(tok.partition(".")[2])
+    return percent and any(round(k * 100, places) == val for k in known if 0 < k < 1)
+
+
 def digit_audit(text: str, facts_json: dict | str) -> list[str]:
     """Check every number token in text against facts_json, and against its claim.
 
-    Two checks. Existence: every number, ordinals included, must appear in the raw
-    JSON string of facts_json. Claim: a number whose words name what it is must not
+    Two checks. Existence: every number, ordinals included, must equal a whole number in
+    facts_json, so 97 is not found inside 0.9798. A share such as 0.233 also matches its
+    percent, "23.3%" or "23%". Claim: a number whose words name what it is must not
     be held by the facts only under a different claim (see :func:`_claim_offenders`).
 
     Args:
@@ -520,29 +548,23 @@ def digit_audit(text: str, facts_json: dict | str) -> list[str]:
     Returns:
         List of offending tokens (empty = audit passed).
     """
-    facts_str = (
-        json.dumps(facts_json, sort_keys=True, default=str)
-        if isinstance(facts_json, dict)
-        else facts_json
-    )
-
-    offenders: list[str] = []
-    for match in _NUMBER.finditer(text):
-        tok = re.sub(r"(st|nd|rd|th)$", "", match.group(0))
-        # Normalize: "0.394" and ".394" should both match ".394" in facts
-        normalized = [tok]
-        if tok.startswith("0."):
-            normalized.append(tok[1:])  # "0.394" → ".394"
-        elif tok.startswith("."):
-            normalized.append("0" + tok)  # ".394" → "0.394"
-
-        if not any(n in facts_str for n in normalized):
-            offenders.append(tok)
-
-    if offenders:
-        return offenders
     try:
         facts = json.loads(facts_json) if isinstance(facts_json, str) else facts_json
     except json.JSONDecodeError:
+        facts = facts_json
+    known = _fact_numbers(facts)
+    raw = facts if isinstance(facts, str) else json.dumps(facts, default=str)
+    dates = {float(n) for ymd in _ISO_DATE.findall(raw) for n in ymd[1:]}
+    text = _THOUSANDS.sub("", text)
+
+    offenders: list[str] = []
+    for match in _NUMBER.finditer(text):
+        tok = match.group(0).rstrip("stndrhxXmMkK")
+        percent = re.match(r"\s?(?:%|percent\b)", text[match.end() :]) is not None
+        dated = _DATE_LEAD.search(text[: match.start()]) or re.match(r"[/-]\d", text[match.end() :])
+        if not _held(tok, percent, known) and not (dated and float(tok) in dates):
+            offenders.append(tok)
+
+    if offenders or isinstance(facts, str):
         return offenders
     return _claim_offenders(text, facts)

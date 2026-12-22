@@ -7,12 +7,14 @@ export type PromptRequest =
   | { kind: "dive"; id: string }
   | { kind: "draft"; id: string }
   | { kind: "review"; id: string }
+  | { kind: "review-card"; id: string }
   | { kind: "hypothesis" };
 
 const TITLES: Record<string, string> = {
   dive: "Deep dive",
   draft: "Write the post",
   review: "Referee panel",
+  "review-card": "Referee panel",
   hypothesis: "Propose hypotheses",
 };
 
@@ -20,6 +22,7 @@ const BLURBS: Record<string, string> = {
   dive: "Work the lead. Most should die here — that's the point.",
   draft: "Turn a verified finding into a post. Every number is already in the prompt.",
   review: "Five lenses on the argument, not the arithmetic. Any single BLOCK blocks.",
+  "review-card": "Five lenses on the argument, not the arithmetic. Any single BLOCK blocks.",
   hypothesis: "Propose metrics the registry doesn't cover. The scanner judges them, not you.",
 };
 
@@ -31,6 +34,8 @@ function load(req: PromptRequest): Promise<Prompt> {
       return api.draftPrompt(req.id);
     case "review":
       return api.reviewPrompt(req.id);
+    case "review-card":
+      return api.reviewCardPrompt(req.id);
     case "hypothesis":
       return api.hypothesisPrompt();
   }

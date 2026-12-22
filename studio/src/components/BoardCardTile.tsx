@@ -2,6 +2,8 @@ import { useState } from "react";
 import { api } from "../api.ts";
 import type { BoardCard } from "../types.ts";
 import { CopyButton } from "./common.tsx";
+import { PromptPanel } from "./PromptPanel.tsx";
+import { RefereePanel } from "./RefereePanel.tsx";
 
 /**
  * A rendered story card with its caption shown, not hidden behind a copy button.
@@ -10,10 +12,17 @@ import { CopyButton } from "./common.tsx";
  */
 export function BoardCardTile({ card, onChanged }: { card: BoardCard; onChanged: () => void }) {
   const [showCaption, setShowCaption] = useState(false);
+  const [reviewing, setReviewing] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   const setStatus = async (status: string) => {
-    await api.setCardStatus(card.card_id, status);
-    onChanged();
+    setError(null);
+    try {
+      await api.setCardStatus(card.card_id, status);
+      onChanged();
+    } catch (e) {
+      setError((e as Error).message);
+    }
   };
 
   return (
@@ -52,6 +61,11 @@ export function BoardCardTile({ card, onChanged }: { card: BoardCard; onChanged:
           </div>
         )}
 
+        {card.needs_review && card.status !== "queued" && (
+          <RefereePanel referee={card.referee} onReview={() => setReviewing(true)} />
+        )}
+        {error && <div className="empty empty--error">{error}</div>}
+
         <div className="card-actions">
           {card.status === "queued" ? (
             <button className="link" onClick={() => setStatus("new")}>
@@ -68,6 +82,12 @@ export function BoardCardTile({ card, onChanged }: { card: BoardCard; onChanged:
           </button>
         </div>
       </div>
+      {reviewing && (
+        <PromptPanel
+          request={{ kind: "review-card", id: card.card_id }}
+          onClose={() => setReviewing(false)}
+        />
+      )}
     </article>
   );
 }

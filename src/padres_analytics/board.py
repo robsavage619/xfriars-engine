@@ -21,6 +21,9 @@ if TYPE_CHECKING:
 
 _CARD_STATUSES = ("new", "queued", "dismissed")
 _LEAD_STATUSES = ("new", "exploring", "dismissed")
+# Cards that argue something. Game and start cards restate a box score and have
+# their own digit and scope audit, so they queue without a panel.
+ARGUED_KINDS = ("season_story", "live_moment")
 
 
 def _id(*parts: str) -> str:
@@ -54,8 +57,8 @@ def add_card(
     conn.execute("DELETE FROM board_cards WHERE card_id = ?", [cid])
     conn.execute(
         "INSERT INTO board_cards (card_id, kind, angle_key, subject, title, headline, rank_note, "
-        "confidence, reconciled, source, image_path, caption, status, created_at, call_json) "
-        "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        "confidence, reconciled, source, image_path, caption, status, created_at, call_json, "
+        "review_json) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
         [
             cid,
             kind,
@@ -72,9 +75,31 @@ def add_card(
             "new",
             now,
             _call_json(angle),
+            _review_json(angle),
         ],
     )
     return cid
+
+
+def _review_json(angle: StoryAngle) -> str:
+    """What the referee needs to judge the card's argument, as it stood when rendered."""
+    return json.dumps(
+        {
+            "as_of": angle.as_of.isoformat(),
+            "facts": {
+                "thesis": angle.thesis,
+                "direction": angle.direction,
+                "effect": angle.effect,
+                "stats": [
+                    {"key": s.key, "label": s.label, "value": s.value, "unit": s.unit, "n": s.n}
+                    for s in angle.stats
+                ],
+                "caveats": angle.caveats,
+            },
+            "searched": angle.searched,
+        },
+        default=str,
+    )
 
 
 def _call_json(angle: StoryAngle) -> str | None:
@@ -333,13 +358,35 @@ def list_leads(conn: duckdb.DuckDBPyConnection, status: str | None = None) -> li
 
 
 def set_card_status(conn: duckdb.DuckDBPyConnection, card_id: str, status: str) -> bool:
-    """Flip a card's status (queued/dismissed/new). Returns False on unknown status."""
+    """Flip a card's status (queued/dismissed/new). Returns False on unknown status.
+
+    Raises:
+        NotClearedError: If a card that argues something is queued without a current
+            clearance from the full referee panel.
+    """
     if status not in _CARD_STATUSES:
         return False
+    if status == "queued":
+        _require_card_clearance(conn, card_id)
     conn.execute("UPDATE board_cards SET status = ? WHERE card_id = ?", [status, card_id])
     if status == "queued":
         log_published_call(conn, card_id)
     return True
+
+
+def _require_card_clearance(conn: duckdb.DuckDBPyConnection, card_id: str) -> None:
+    from padres_analytics.review.gate import NotClearedError, require_clearance
+    from padres_analytics.review.packet import packet_for
+    from padres_analytics.review.store import latest
+
+    row = conn.execute("SELECT kind FROM board_cards WHERE card_id = ?", [card_id]).fetchone()
+    if row is None or row[0] not in ARGUED_KINDS:
+        return
+    try:
+        packet = packet_for(conn, "card", card_id)
+    except ValueError as exc:
+        raise NotClearedError(str(exc)) from exc
+    require_clearance(latest(conn, "card", card_id), packet)
 
 
 def set_lead_status(conn: duckdb.DuckDBPyConnection, lead_id: str, status: str) -> bool:

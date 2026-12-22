@@ -25,7 +25,7 @@ def record(
 
     Args:
         conn: Write-mode connection.
-        target_kind: draft | candidate | study.
+        target_kind: draft | candidate | study | card.
         target_id: The reviewed target.
         adjudication: The panel's decision.
     """
@@ -68,7 +68,7 @@ def latest(
 
     Args:
         conn: Read connection.
-        target_kind: draft | candidate | study.
+        target_kind: draft | candidate | study | card.
         target_id: The reviewed target.
 
     Returns:
@@ -77,9 +77,12 @@ def latest(
     # Group on packet_hash, not on the timestamp: the lenses of one review land
     # microseconds apart, so matching MAX(reviewed_at) returns a single verdict
     # and silently drops the rest of the panel.
+    # Within one packet_hash, each lens's newest verdict stands, and the newest
+    # adjudication's outcome with it: a later BLOCK must replace an earlier clearance.
     rows = conn.execute(
         """
-        SELECT packet_hash, lens, verdict, failure_mode, evidence, confidence, outcome
+        SELECT packet_hash, lens, verdict, failure_mode, evidence, confidence,
+               FIRST_VALUE(outcome) OVER (ORDER BY reviewed_at DESC)
         FROM review_verdicts
         WHERE target_kind = ? AND target_id = ?
           AND packet_hash = (
@@ -87,6 +90,7 @@ def latest(
               WHERE target_kind = ? AND target_id = ?
               ORDER BY reviewed_at DESC LIMIT 1
           )
+        QUALIFY ROW_NUMBER() OVER (PARTITION BY lens ORDER BY reviewed_at DESC) = 1
         ORDER BY lens
         """,
         [target_kind, target_id, target_kind, target_id],

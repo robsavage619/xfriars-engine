@@ -410,3 +410,16 @@ def test_a_pasted_draft_that_breaks_the_post_limits_is_flagged(
     gate = next(g for g in outcome.gates if g["name"] == "post_shape")
     assert outcome.accepted is True and gate["ok"] is False
     assert "#Padres" in gate["detail"] and "post shape" in outcome.summary
+
+
+def test_a_review_without_a_packet_hash_is_refused(
+    padres_db: duckdb.DuckDBPyConnection, tmp_path: Path
+) -> None:
+    draft_id = _verified_draft(padres_db)
+    with pytest.raises(results.ResultError, match="packet_hash"):
+        results.land(
+            padres_db,
+            json.dumps({"draft_id": draft_id, "verdicts": _panel()}),
+            inbox=tmp_path,
+            cards_dir=tmp_path,
+        )

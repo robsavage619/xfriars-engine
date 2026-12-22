@@ -84,6 +84,48 @@ def _not_checked(facts: dict, coverage: list[dict], population_size: int | None)
     return gaps
 
 
+def _card_packet(conn: duckdb.DuckDBPyConnection, card_id: str) -> ReviewPacket:
+    """The packet for a story card, from what was stored when it was rendered."""
+    from padres_analytics.detect.angles import NOISE_TESTED
+
+    row = conn.execute(
+        "SELECT angle_key, subject, headline, caption, source, review_json "
+        "FROM board_cards WHERE card_id = ?",
+        [card_id],
+    ).fetchone()
+    if row is None:
+        raise ValueError(f"Card {card_id!r} not found.")
+    key, subject, headline, caption, source, review = row
+    if not review:
+        raise ValueError(
+            f"Card {card_id} was rendered before cards stored their facts, so a panel has "
+            f"nothing to judge. Render it again with 'pad story --angle {key}'."
+        )
+    stored = json.loads(review)
+    gaps = [f"The engine searched {stored['searched']} subjects and kept the most extreme."]
+    if key not in NOISE_TESTED:
+        gaps.append(f"The {key} detector has not been tested against shuffled seasons.")
+    return ReviewPacket(
+        target_kind="card",
+        target_id=card_id,
+        as_of=date.fromisoformat(stored["as_of"]),
+        claim=headline or "",
+        caption=caption or "",
+        facts={"subject": subject, "source": source, **stored["facts"]},
+        detector=key or "",
+        not_checked=gaps,
+    )
+
+
+def packet_for(conn: duckdb.DuckDBPyConnection, kind: str, target_id: str) -> ReviewPacket:
+    """The packet for a target named the way ``review_verdicts`` names it."""
+    if kind == "card":
+        return _card_packet(conn, target_id)
+    if kind == "candidate":
+        return build_packet(conn, candidate_id=target_id)
+    return build_packet(conn, draft_id=target_id)
+
+
 def build_packet(
     conn: duckdb.DuckDBPyConnection,
     *,

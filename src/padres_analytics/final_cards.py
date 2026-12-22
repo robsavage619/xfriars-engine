@@ -77,6 +77,9 @@ class FinalCardsResult:
         )
 
 
+_AXIS_FEET = re.compile(r"\b[1-4] ft\b")
+
+
 def card_text(page: str) -> str:
     """The visible text of a card's HTML: text nodes only, styles and scripts dropped."""
     page = re.sub(r"(?is)<(style|script)\b.*?</\1>", " ", page)
@@ -85,8 +88,10 @@ def card_text(page: str) -> str:
 
 def audit_card(page: str, facts: dict[str, Any]) -> list[str]:
     """Run the digit audit and the scope guard on a card's visible text."""
-    text = card_text(page)
-    problems = [f"digit audit: {tok}" for tok in digit_audit(text, facts)]
+    # The start chart prints its own height scale and a count of the swings it draws.
+    text = _AXIS_FEET.sub(" ", card_text(page))
+    held = {**facts, "swings_drawn": len(facts.get("swings") or [])}
+    problems = [f"digit audit: {tok}" for tok in digit_audit(text, held)]
     return problems + check_scope_upgrade(SCOPE_FRAMING, text)
 
 

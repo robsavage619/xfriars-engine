@@ -50,6 +50,6 @@ Every page, caption or card that prints a number passes two checks before it is 
 ## Where to read first
 
 - [README.md](README.md): constraints, architecture, hard problems, known limitations
-- [DECISIONS.md](DECISIONS.md): 18 ADRs (scan engine, FDR scope, alpha-investing, the prompt desk)
+- [DECISIONS.md](DECISIONS.md): 19 ADRs (scan engine, FDR scope, alpha-investing, the prompt desk)
 - [VOICE.md](VOICE.md): editorial voice and banned AI tells, with separate tweet and long-form sections. The registers differ; don't blend them.
 - [docs/README.md](docs/README.md): index. architecture, evaluation, data-model, METHODOLOGY, GLOSSARY, VISUAL_LIBRARY, CAPTIONS

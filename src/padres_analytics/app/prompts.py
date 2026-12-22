@@ -460,11 +460,13 @@ real candidate_id cannot be verified and will be rejected.
     return PromptSpec("dive", lead["subject"], lead_id, prompt)
 
 
-def review_prompt(conn: duckdb.DuckDBPyConnection, draft_id: str) -> PromptSpec:
-    """Prompt for the referee panel — the reasoning gate before approval."""
-    from padres_analytics.review.packet import build_packet
+def review_prompt(
+    conn: duckdb.DuckDBPyConnection, target_id: str, *, card: bool = False
+) -> PromptSpec:
+    """Prompt for the referee panel on a draft or a Board card, the gate before approval."""
+    from padres_analytics.review.packet import packet_for
 
-    packet = build_packet(conn, draft_id=draft_id)
+    packet = packet_for(conn, "card" if card else "draft", target_id)
     packet_json = packet.model_dump(mode="json")
 
     contract = {
@@ -541,7 +543,7 @@ Return exactly this shape, with one entry per lens (five total):
 
 {_RETURN_PATH}"""
 
-    return PromptSpec("review", packet.claim or draft_id, draft_id, prompt)
+    return PromptSpec("review", packet.claim or target_id, target_id, prompt)
 
 
 def hypothesis_prompt(conn: duckdb.DuckDBPyConnection, as_of: date | None = None) -> PromptSpec:

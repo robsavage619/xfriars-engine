@@ -295,7 +295,7 @@ prompted to *refute* rather than approve:
 | Editor | the "so what?": trivial, tautological, or filter-artifact findings |
 | Voice | jargon left ungloss'd, register drift, the banned AI tells |
 
-**Any single BLOCK stops the card.** This is not a majority vote, because one
+**Any single BLOCK stops the card, and only a full panel of five can clear one.** This is not a majority vote, because one
 sound refutation is enough. Two or more revisions send it back. When a reviewer
 is unsure, the causal and coverage lenses default to blocking and the others
 default to their stated verdict: a wrong "first ever" costs more than a missed

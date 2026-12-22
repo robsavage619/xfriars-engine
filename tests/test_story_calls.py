@@ -23,6 +23,8 @@ from padres_analytics.detect.angles import Stat, StoryAngle
 from padres_analytics.predict import log_predictions
 from padres_analytics.storage.schemas import initialize
 
+from .conftest import clear_card
+
 _IN_SEASON = date(2026, 6, 20)
 _OFFSEASON = date(2026, 12, 20)
 
@@ -99,6 +101,7 @@ def test_approving_the_card_logs_the_call_it_printed(
 def test_the_status_flip_is_the_seam(padres_db: duckdb.DuckDBPyConnection) -> None:
     cid = _card(padres_db, _pitcher())
 
+    clear_card(padres_db, cid)
     assert set_card_status(padres_db, cid, "queued")
 
     assert len(_predictions(padres_db)) == 1
@@ -189,6 +192,7 @@ def test_the_boards_approve_button_logs_the_call(
     conn = duckdb.connect(str(db_path))
     initialize(conn)
     cid = _card(conn, _pitcher())
+    clear_card(conn, cid)
     conn.close()
     monkeypatch.setattr(api, "DUCKDB_PATH", db_path)
 

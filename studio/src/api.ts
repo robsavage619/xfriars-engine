@@ -115,6 +115,9 @@ export const api = {
   reviewPrompt: (draftId: string): Promise<Prompt> =>
     fetch(`${BASE}/prompts/review/${draftId}`).then((r) => _json<Prompt>(r)),
 
+  reviewCardPrompt: (cardId: string): Promise<Prompt> =>
+    fetch(`${BASE}/prompts/review-card/${cardId}`).then((r) => _json<Prompt>(r)),
+
   hypothesisPrompt: (): Promise<Prompt> =>
     fetch(`${BASE}/prompts/hypothesis`).then((r) => _json<Prompt>(r)),
 
