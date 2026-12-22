@@ -223,6 +223,8 @@ It is also very likely an artifact, and checking took one query. Hitters carryin
 
 So the node now runs the control by default and reports the net effect. On current data it returns `quiet` with: *"the gap is worth +0.002, so this rebound is ordinary regression, not owed luck."* It fires only when the net effect clears 0.010, and returns `insufficient` when no control cohort exists, because without one a rebound cannot be separated from mean regression at all.
 
+**Correction (2026-12-21):** the +0.002 above does not reproduce. The gap group was matched on gap only and the control on wOBA only, so the two started at different levels. Compared at the same starting wOBA, a point of gap goes with about .38 to .40 points of wOBA the next year (2,836 returning seasons). The node now compares at the same starting wOBA, counts hitters who never came back, and says "cannot tell" when fewer than 20 hitters match.
+
 **Consequences:** This is the same league-control principle the engine already applies to short-window player changes, applied to a longitudinal claim. It deflates a story this account would otherwise be inclined to tell, which is the point of building the control rather than the reason to skip it. Scope note recorded in METHODOLOGY: this measures the *next-season* horizon; the in-season luck detectors make a shorter-horizon claim that this does not directly test.
 
 ## ADR-013: Family-wise FDR, and the league cohort that woke career baselines
@@ -359,3 +361,22 @@ FIP is a partial exception: unlike xwOBA it credits HR directly, and HR rate is 
 **What this does not catch:** Small numbers. A wrong single digit often equals some other true number in the same facts, and matching values cannot tell them apart. The seven false captions from the foundation audit still pass every automatic check, because their digits are right and their argument is wrong. A full panel blocked all seven. It also refused both true captions used as controls, one as trivial and one over a stale source.
 
 **Not changed:** the five lenses, their prompts, and the rule that a low-confidence PASS blocks only on causal and coverage.
+
+## ADR-020: A sentence is checked for what it says, and "unclear" is a verdict
+
+**Date:** 2026-12-21
+**Status:** Proposed (local review branch)
+
+**Context:** The seven false captions from the foundation audit had correct digits and passed every automatic check. The chase page called a change "about as often" because a test failed to find one.
+
+**Decision:**
+
+- `tweets/claims.py` gives each sentence one of four verdicts. `contradicted` and `unlicensed` sentences are refused. `unverified` ones go to the panel, which sees them listed as not checked.
+- Saying that something caused, changed, stayed the same, shows skill or will happen needs that word in the facts' `supports` list. Only the code that ran the test sets it. A headline is not evidence.
+- A split comparison has four outcomes: `less`, `more`, `same` and `unclear`. `same` needs both 95% ranges inside a stated margin. Fewer than 10 games on a side is refused.
+- The site build stops on a record that no export sealed.
+- Writers refuse a database behind the code's schema. `pad init` migrates it.
+
+**What this does not catch:** "Unverified" says nothing about whether a sentence is true. A small wrong number that equals another true one can still pass. A wrong export that is then sealed still prints.
+
+**Not changed:** the five lenses, their prompts, packet hashes and human approval.

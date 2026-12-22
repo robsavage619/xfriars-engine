@@ -262,16 +262,15 @@ a trap. Hitters carrying a large positive gap have, by construction, just had a
 luck had anything to do with it. So "72% of hitters with this gap improved the
 next year" can be entirely mean regression wearing a luck story.
 
-The comparison is therefore against a **control**: hitters who posted a similar
-wOBA with no meaningful gap. What the gap is worth is the difference between the
+The comparison is therefore against a **control**: hitters who started from the
+same wOBA with no meaningful gap. What the gap is worth is the difference between the
 two cohorts, not the treated cohort's raw rebound.
 
-On our data that difference is close to zero. Hitters carrying a +.037 gap gained
-about +.024 in wOBA the following season; hitters with the same wOBA and no gap
-gained about +.022. The gap is worth roughly +.002, so at a season-to-season
-horizon it does not predict a rebound beyond what any struggling hitter gets.
-The study reports that, and it deflates a story this account would otherwise be
-inclined to tell.
+Matching the starting wOBA changes the answer. An earlier version matched the gap
+group on gap alone, compared two groups that started at different levels, and
+called the gap worth +.002. That does not reproduce. Across 2,836 returning
+seasons, a point of gap goes with about .38 to .40 points of wOBA the next year.
+A hitter with fewer than 20 comparable seasons gets "cannot tell".
 
 One scope note: this tests the *next-season* horizon. The in-season luck
 detectors make a shorter-horizon claim (rest-of-season regression toward the
