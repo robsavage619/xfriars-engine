@@ -15,8 +15,10 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
+import unicodedata
 from datetime import date
-from typing import Literal, get_args
+from typing import Any, Literal, get_args
 
 from pydantic import BaseModel, Field
 
@@ -133,6 +135,49 @@ class Adjudication(BaseModel):
         return [v.lens for v in self.verdicts if v.effective_verdict() == "BLOCK"]
 
 
+_DASHES = str.maketrans(dict.fromkeys("\u2010\u2011\u2012\u2013\u2014\u2212", "-"))
+_KEPT = re.compile(
+    r"(?:(?<![\w.])[-+])?(?:\d|(?<!\w)\.\d)(?:[\d.]*\d)?|[^\W\d_]+|[%?$<>=]",
+)
+
+
+# Cyrillic and Greek letters that print the same as Latin ones.
+_LOOKALIKES = str.maketrans(
+    "\u0430\u0435\u043e\u0440\u0441\u0443\u0445\u0456\u0458\u0455\u0501\u03b1\u03bf\u03c1\u03bd\u03b9",
+    "aeopcyxijsdaopvi",
+)
+
+
+def _wording(value: Any) -> Any:
+    """What a text says, without how it is set out.
+
+    Letters, digits, signs, decimal points, percent signs and question marks count. Spaces,
+    case, accents and other punctuation do not.
+    """
+    if isinstance(value, dict):
+        return {str(k): _wording(v) for k, v in value.items()}
+    if isinstance(value, list | tuple):
+        return [_wording(v) for v in value]
+    if not isinstance(value, str):
+        return value
+    plain = unicodedata.normalize("NFKD", value).casefold().translate(_DASHES)
+    plain = "".join(c for c in plain if unicodedata.category(c) not in {"Mn", "Cf"})
+    plain = re.sub(r"(?<=\d),(?=\d{3}(?!\d))", "", plain)
+    plain = plain.translate(_LOOKALIKES)
+    # 56.30 and 56.3 say the same thing.
+    plain = re.sub(r"(\.\d*?[1-9])0+(?!\d)|\.0+(?!\d)", r"\1", plain)
+    out = ""
+    for token in _KEPT.findall(plain):
+        # Two numbers side by side stay two numbers.
+        out += (" " if out[-1:].isdigit() and token[0] in ".0123456789" else "") + token
+    return out
+
+
+def same_content(a: str, b: str) -> bool:
+    """Whether two packet hashes cover identical content. Older ones have no wording part."""
+    return a.split("-")[0] == b.split("-")[0]
+
+
 class ReviewPacket(BaseModel):
     """Everything a referee needs to judge the reasoning — not just the digits.
 
@@ -172,6 +217,9 @@ class ReviewPacket(BaseModel):
 
         Re-rendering or re-captioning changes this, which invalidates any prior
         clearance — an approval must never ride along on content it never saw.
+
+        The part after the dash covers the wording alone, so a refusal follows the claim
+        through a change of commas or capitals (see ``store.latest``).
         """
         material = {
             "target_id": self.target_id,
@@ -181,8 +229,12 @@ class ReviewPacket(BaseModel):
             "facts": self.facts,
             "claim_scope": self.claim_scope,
         }
-        blob = json.dumps(material, sort_keys=True, separators=(",", ":"), default=str)
-        return hashlib.sha256(blob.encode("utf-8")).hexdigest()[:16]
+
+        def digest(content: Any, size: int) -> str:
+            blob = json.dumps(content, sort_keys=True, separators=(",", ":"), default=str)
+            return hashlib.sha256(blob.encode("utf-8")).hexdigest()[:size]
+
+        return f"{digest(material, 16)}-{digest(_wording(material), 12)}"
 
 
 def lens_owns(lens: LensName, mode: FailureMode) -> bool:

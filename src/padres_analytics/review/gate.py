@@ -10,6 +10,7 @@ BLOCK with the defect named — the fix is a detector change and a re-run.
 from __future__ import annotations
 
 import logging
+import re
 
 from padres_analytics.review.models import (
     CLAIM_REFUSED,
@@ -19,6 +20,7 @@ from padres_analytics.review.models import (
     ReviewPacket,
     ReviewVerdict,
     lens_owns,
+    same_content,
 )
 
 logger = logging.getLogger(__name__)
@@ -35,6 +37,9 @@ class NotClearedError(ValueError):
 # A single REVISE on prose is a copy edit; two lenses asking for changes means
 # the card itself needs rework.
 _REVISE_QUORUM = 2
+
+# Fewer words than this cannot say what a lens looked at.
+_EVIDENCE_WORDS = 3
 
 
 def adjudicate(packet: ReviewPacket, verdicts: list[ReviewVerdict]) -> Adjudication:
@@ -77,7 +82,7 @@ def adjudicate(packet: ReviewPacket, verdicts: list[ReviewVerdict]) -> Adjudicat
             raise RefereeContractError(
                 f"Lens {v.lens!r} passed and named {v.failure_mode!r}. It is one or the other."
             )
-        if not v.evidence.strip():
+        if len(re.findall(r"[^\W_]{2,}", v.evidence)) < _EVIDENCE_WORDS:
             raise RefereeContractError(f"Lens {v.lens!r} gave no evidence for its {v.verdict}.")
         if v.verdict == "PASS" and "confidence" not in v.model_fields_set:
             raise RefereeContractError(f"Lens {v.lens!r} passed without stating its confidence.")
@@ -214,7 +219,7 @@ def require_clearance(adjudication: Adjudication | None, packet: ReviewPacket) -
     if refused := [g for g in packet.not_checked if g.startswith(CLAIM_REFUSED)]:
         raise NotClearedError(f"{packet.target_kind} {packet.target_id}: {'; '.join(refused)}")
     current = packet.packet_hash()
-    if adjudication.packet_hash != current:
+    if not same_content(adjudication.packet_hash, current):
         raise NotClearedError(
             f"Clearance is stale: it was made against packet {adjudication.packet_hash}, "
             f"but the content now hashes to {current}. Re-review after any re-render "

@@ -2968,7 +2968,7 @@ def review_record(
 
     from padres_analytics.review import store as review_store
     from padres_analytics.review.gate import RefereeContractError, adjudicate
-    from padres_analytics.review.models import ReviewVerdict
+    from padres_analytics.review.models import ReviewVerdict, same_content
     from padres_analytics.review.packet import packet_for
     from padres_analytics.storage.db import TradesDbNotFoundError, attach_trades, connect
 
@@ -2996,7 +2996,7 @@ def review_record(
         except ValueError as exc:
             typer.echo(f"Error: {exc}", err=True)
             raise typer.Exit(ERR) from exc
-        if raw["packet_hash"] != packet.packet_hash():
+        if not same_content(str(raw["packet_hash"]), packet.packet_hash()):
             typer.echo(
                 f"Error: this review judged different content than the {kind} now holds. "
                 "Rebuild the packet and re-run the panel.",

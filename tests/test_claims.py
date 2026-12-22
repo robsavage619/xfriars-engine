@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from typing import Any
 
 import pytest
@@ -69,6 +70,67 @@ def _split(**extra: Any) -> dict[str, Any]:
     }
 
 
+def _home() -> dict[str, Any]:
+    return {
+        "columns": [
+            {"key": "split", "label": "Split"},
+            {"key": "obp", "label": "OBP", "higher_is_better": True},
+        ],
+        "rows": [["at home", 0.341], ["on the road", 0.318]],
+        "headline": "Test Katsura has a .341 OBP at home and .318 on the road",
+        "claim_scope": "2026",
+        "facts": {"season": 2026, "player_name": "Test Katsura", "gap": 0.023},
+    }
+
+
+def _ranks() -> dict[str, Any]:
+    return {
+        "columns": [{"key": "metric", "label": "Metric"}, {"key": "percentile", "label": "Pctl"}],
+        "rows": [["xwOBA", 59.0], ["Exit Velo", 35.0], ["Barrel %", 45.0]],
+        "headline": "Test Katsura is in the 59th percentile in xwOBA, avg percentile 45",
+        "claim_scope": "2026",
+        "facts": {"season": 2026, "player_name": "Test Katsura"},
+    }
+
+
+def _months() -> dict[str, Any]:
+    return {
+        "columns": [{"key": "month"}, {"key": "avg", "label": "AVG"}, {"key": "pa", "label": "PA"}],
+        "rows": [["April", 0.281, 112], ["May", 0.344, 121], ["June", 0.302, 108]],
+        "headline": "Test Katsura hit .344 in May, his best month of 2026",
+        "claim_scope": "2026",
+        "facts": {"season": 2026, "player_name": "Test Katsura"},
+    }
+
+
+def _turn() -> dict[str, Any]:
+    return {
+        "columns": [{"key": "stat"}, {"key": "before"}, {"key": "after"}],
+        "rows": [["ERA", 4.61, 2.88], ["Walk rate %", 9.9, 8.4]],
+        "headline": "Test Katsura's ERA went from 4.61 to 2.88 after July 4",
+        "claim_scope": "2026",
+        "facts": {"season": 2026, "player_name": "Test Katsura"},
+    }
+
+
+def _chase() -> dict[str, Any]:
+    return {
+        "headline": "Test Katsura is 3 HR from 250 career home runs as a Padre",
+        "claim_scope": "franchise_1969",
+        "facts": {"player_name": "Test Katsura", "career_total": 247, "milestone": 250, "gap": 3},
+    }
+
+
+def _west() -> dict[str, Any]:
+    return {
+        "columns": [{"key": "team", "label": "Team"}, {"key": "wins", "label": "W"}, "record"],
+        "rows": [["LAD", 93, "93-69"], ["SD", 90, "90-72"], ["SF", 80, "80-82"]],
+        "headline": "The Padres finished 90-72, second in the NL West",
+        "claim_scope": "2026",
+        "facts": {"season": 2026},
+    }
+
+
 @pytest.mark.parametrize(
     ("facts", "text"),
     [
@@ -82,6 +144,17 @@ def _split(**extra: Any) -> dict[str, Any]:
         (_hr(), "Manny Machado leads the Padres with 224 homers, and ranks 1st."),
         (_hr(losses=50, wins=48), "The Padres have lost 50 and won 48."),
         (_split(share_change=-0.052), "Padres hitters were down 5.2 points."),
+        (_home(), "Test Katsura is better at home than on the road."),
+        (_home(), "Away from home, Test Katsura has a .318 OBP."),
+        (_home(), "Test Katsura reaches base at a .341 clip at home."),
+        (_home(), "Test Katsura's OBP is .023 higher at home."),
+        (_west(), "The Padres are behind the Dodgers."),
+        (_west(), "The Padres have won 90 games."),
+        (_west(), "The Giants went 80-82."),
+        (_ranks(), "Test Katsura is in the 59th percentile in xwOBA, avg percentile 45."),
+        (_months(), "Test Katsura hit .281 in April and .302 in June."),
+        (_turn(), "The walk rate went from 9.9% to 8.4%."),
+        (_chase(), "Test Katsura has 247 career home runs."),
     ],
 )
 def test_true_sentences_are_supported(facts: dict[str, Any], text: str) -> None:
@@ -128,6 +201,46 @@ def test_true_digits_in_a_false_sentence_are_refused(
 ) -> None:
     assert [c.status for c in check_claims(text, facts)] == [status]
     assert refusals(check_claims(text, facts))
+
+
+@pytest.mark.parametrize(
+    ("facts", "text", "refused"),
+    [
+        # No rule objects to these, and that is not evidence for them.
+        (_home(), "Test Katsura is worse at home than on the road.", True),
+        (_home(), "Test Katsura is better at home than anyone.", False),
+        (_home(), "Test Katsura is much better at home than on the road.", False),
+        (_home(), "Test Katsura has been better at home every year.", False),
+        (_home(), "Test Katsura has not been better at home than on the road.", False),
+        (_home(), "Test Katsura homers more at home than on the road.", False),
+        (_home(), "Test Katsura has a .341 OBP.", False),
+        (_home(), "The Padres have a .341 OBP at home.", False),
+        (_split(), "Chase rate fell 1.3% after June 24.", True),
+        (_west(), "The Padres are ahead of the Dodgers.", True),
+        (_west(), "The Padres have the second-best record in baseball.", False),
+        (_ranks(), "Test Katsura is in the 59th percentile in Exit Velo.", True),
+        # A word on the card belongs to one number, not to every number.
+        (_months(), "Test Katsura hit .344 in June.", True),
+        (_months(), "Test Katsura hit .344 since May.", False),
+        (_months(), "Test Katsura hit .344 in 2026.", False),
+        (_months(), "Test Katsura had 121 hits in May.", False),
+        (_months(), "June was the best month for Test Katsura.", False),
+        (_months(), "Test Katsura has added 121 plate appearances a week.", False),
+        (_turn(), "Test Katsura had a 2.88 ERA before July 4.", True),
+        (_turn(), "Test Katsura has a 2.88 ERA in 2026.", False),
+        (_turn(), "The walk rate went from 8.4% to 9.9%.", True),
+        (_chase(), "Test Katsura has 250 career homers.", False),
+        (_chase(), "Test Katsura hit 247 homers this season.", False),
+        # A denial is true when its content is false, so it is neither shown nor refused.
+        (_home(), "Test Katsura does not have a .341 OBP on the road.", False),
+    ],
+)
+def test_a_sentence_no_check_shows_is_never_supported(
+    facts: dict[str, Any], text: str, refused: bool
+) -> None:
+    claims = check_claims(text, facts)
+    assert claims[0].status != SUPPORTED, claims
+    assert bool(refusals(claims)) is refused, claims
 
 
 @pytest.mark.parametrize(
@@ -269,3 +382,81 @@ def test_seasons_places_and_comparisons_are_checked(
 ) -> None:
     (claim,) = check_claims(text, facts)
     assert claim.status == status or (not status and not refusals([claim])), claim
+
+
+def _home_road(**extra: Any) -> dict[str, Any]:
+    return {
+        "kind": "dataset",
+        "title": "MANNY MACHADO",
+        "subtitle": "2026, swing rate at home against on the road",
+        "as_of": "2026-09-28",
+        "columns": [
+            {"key": "split", "label": "Split"},
+            {"key": "value", "label": "Swing Rate", "unit": "%"},
+            {"key": "n", "label": "Pitches"},
+        ],
+        "rows": [["at home", 31.4, 614], ["on the road", 56.1, 567]],
+        "population_label": "Manny Machado, 2026",
+        "headline": "Manny Machado's swing rate is 31.4% at home against 56.1% on the road",
+        "claim_scope": "2026",
+        "facts": {"player_name": "Manny Machado", "season": 2026, **extra},
+    }
+
+
+@pytest.mark.parametrize(
+    ("text", "status"),
+    [
+        ("On the road, Manny Machado swings 31.4% of the time.", CONTRADICTED),
+        ("Away from Petco, Manny Machado swings 31.4% of the time.", CONTRADICTED),
+        ("Manny Machado swings 56.1% of the time in home games.", CONTRADICTED),
+        ("At home Machado swings 56.1% of the time, against 31.4% on the road.", CONTRADICTED),
+        ("Manny Machado's swing rate is 31.4%.", UNVERIFIED),  # true only at home
+        ("Manny Machado's swing rate is 31.4% against lefties.", UNVERIFIED),
+        ("On the road, Manny Machado swings 56.1% of the time.", SUPPORTED),
+        ("Manny Machado swings 31.4% of the time at home and 56.1% away from it.", SUPPORTED),
+        ("At home, Machado swings 31.4% of the time. It is 56.1% on the road.", SUPPORTED),
+    ],
+)
+def test_a_split_rate_answers_only_to_its_own_split(text: str, status: str) -> None:
+    """The number and the player can both be right and the place wrong (A5-04)."""
+    assert check_claims(text, _home_road())[0].status == status
+
+
+def test_the_zone_split_survives_being_pointed_at() -> None:
+    facts = _home_road()
+    raw = json.dumps(facts).replace("at home", "out of the zone")
+    facts = json.loads(raw.replace("on the road", "in the zone"))
+    text = "Machado swings at 56.1% of pitches in the zone and 31.4% out of it."
+    assert not refusals(check_claims(text, facts))
+    swapped = "Machado swings at 31.4% of pitches in the zone and 56.1% out of it."
+    assert refusals(check_claims(swapped, facts))
+
+
+def test_a_date_and_a_gap_between_sides_belong_to_no_side() -> None:
+    facts = {
+        "entity": "Manny Machado",
+        "headline": "Manny Machado swings at 56.1% of pitches in the zone and 31.4% out of the zone"
+        " since June 24",
+        "gap_note": "a 24.7-point gap in the zone",
+    }
+    for text in (
+        "Since June 24, Manny Machado swings at 31.4% of pitches out of the zone.",
+        "Manny Machado swings at 31.4% of pitches out of the zone, a 24.7-point gap.",
+    ):
+        assert not refusals(check_claims(text, facts))
+        assert all("kept only" not in c.reason for c in check_claims(text, facts))
+
+
+@pytest.mark.parametrize(
+    ("text", "ok"),
+    [
+        ("Manny Machado has two hundred twenty-four homers.", True),
+        ("Nate Colbert has one hundred sixty-three.", True),
+        ("Manny Machado has forty homers.", False),
+        ("Nate Colbert has 163% more.", False),
+        ("Nate Colbert is top 2 in franchise history with 163.", False),
+        ("Nate Colbert is top 3 in franchise history with 163.", True),
+    ],
+)
+def test_spelled_counts_percent_signs_and_top_places_are_read(text: str, ok: bool) -> None:
+    assert (not refusals(check_claims(text, _hr()))) == ok
