@@ -886,6 +886,18 @@ def _build(
     )
 
 
+_COMPOSITION_METHOD = (
+    "same_hitters is the change in each hitter's own wOBA, weighted by his average share"
+    " of plate appearances, for hitters who batted in both periods; playing_time is the"
+    " shift of plate appearances among them; arrivals and departures are hitters seen in"
+    " one period only, valued against the average of the team's two rates. Intervals"
+    " resample games. Results, not talent: a hitter dropped after a bad month leaves with"
+    " a rate lower than his true one. The intervals treat the split date as given."
+    " It says who batted, not why: an easier park or schedule, or a rise across the league,"
+    " lifts every hitter and lands mostly in same_hitters, so it is not proof they improved."
+)
+
+
 def _composition(
     conn: duckdb.DuckDBPyConnection,
     game_pks: list[int],
@@ -914,14 +926,7 @@ def _composition(
     both = (den[before].sum(0) > 0) & (den[~before].sum(0) > 0)
     return Composition(
         **{k: _band(v, 3) for k, v in compose(n0, d0, n1, d1, both).items()},
-        method=(
-            "same_hitters is the change in each hitter's own wOBA, weighted by his average share"
-            " of plate appearances, for hitters who batted in both periods; playing_time is the"
-            " shift of plate appearances among them; arrivals and departures are hitters seen in"
-            " one period only, valued against the average of the team's two rates. Intervals"
-            " resample games. Results, not talent: a hitter dropped after a bad month leaves with"
-            " a rate lower than his true one. The intervals treat the split date as given."
-        ),
+        method=_COMPOSITION_METHOD,
     )
 
 
