@@ -421,8 +421,13 @@ _CLAIMS: dict[str, tuple[str, ...]] = {
     "pa": ("pa", "pas"),
 }
 _CLAIM_OF = {word: claim for claim, words in _CLAIMS.items() for word in words}
-# A unit may touch its number ("1.9x", "$4.25M"); "2B" is a word, not a two.
-_NUMBER = re.compile(r"\b\d+\.\d+|\b\d+(?:st|nd|rd|th|[xXmMkK])?\b|\.\d+")
+# A unit may touch its number ("1.9x", "$4.25M", "104mph"); "2B" is a word, not a two, and
+# "1980s" is a decade.
+_NUMBER = re.compile(
+    r"\b\d+\.\d+|\b\d+(?:st|nd|rd|th|[xXmMkK])?\b|\b\d+(?=(?![BbSs]\b)[A-Za-z])|\.\d+"
+)
+_SCALED = re.compile(r"\$(\d+(?:\.\d+)?)\s?(k|m|b|thousand|million|billion)\b", re.I)
+_CLOCK = re.compile(r"(?<!\d)\d{1,2}:\d{2}(?::\d{2}(?:\.\d+)?)?")
 # A stored date's month and day are facts only where the caption writes a date.
 _ISO_DATE = re.compile(r"(?<!\d)(\d{4})-(\d\d)-(\d\d)")
 _DATE_LEAD = re.compile(
@@ -430,7 +435,9 @@ _DATE_LEAD = re.compile(
     r"|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\.? )$",
     re.I,
 )
-_NOT_FACTS = re.compile(r'"(?:row_index|_no_rank)": \d+')  # layout and a flag
+# Layout, a flag, and ids: none is a fact about a player.
+_NOT_FACTS = re.compile(r'"(?:row_index|_no_rank|(?:\w+_)?id|game_pk)": \d+')
+_MONTHS = ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
 _THOUSANDS = re.compile(r"(?<=\d),(?=\d{3}(?!\d))")
 _CLAUSE_BREAK = re.compile(r"[,;:!?()\[\]\u2014\u2013\n]|\.(?=\s|$)")
 _ITEM = re.compile(rf"{_NUMBER.pattern}|[a-z]+")
@@ -520,7 +527,8 @@ def _fact_numbers(facts: Any) -> set[float]:
     """Every whole number written anywhere in the facts, prose and keys included."""
     # ensure_ascii would write a dash as \u2014 and make 2014 a fact.
     raw = facts if isinstance(facts, str) else json.dumps(facts, default=str, ensure_ascii=False)
-    raw = _THOUSANDS.sub("", _ISO_DATE.sub(r"\1", _NOT_FACTS.sub(" ", raw)))
+    raw = _CLOCK.sub(" ", _ISO_DATE.sub(r"\1", _NOT_FACTS.sub(" ", raw)))
+    raw = _THOUSANDS.sub("", raw)
     return {float(n) for n in re.findall(r"\d+(?:\.\d+)?|\.\d+", raw)}
 
 
@@ -531,6 +539,21 @@ def _held(tok: str, percent: bool, known: set[float]) -> bool:
         return True
     places = len(tok.partition(".")[2])
     return percent and any(round(k * 100, places) == val for k in known if 0 < k < 1)
+
+
+def _is_date(text: str, match: re.Match[str], days: set[tuple[int, int]]) -> bool:
+    """Whether a number sits in a written date the facts hold, its month and day together."""
+    val = float(match.group(0)) if match.group(0).isdigit() else None
+    lead = _DATE_LEAD.search(text[: match.start()])
+    if lead and (month := lead.group(0)[:3].lower()) in _MONTHS:
+        return (_MONTHS.index(month) + 1, val) in days
+    slashed = lead or re.match(r"[/-]\d", text[match.end() :])
+    return bool(slashed) and val in {n for day in days for n in day}
+
+
+def _scales(text: str) -> set[tuple[str, str]]:
+    """Dollar amounts with their scale, so $193.7K is not $193.7M."""
+    return {(n, unit[0].lower()) for n, unit in _SCALED.findall(text)}
 
 
 def digit_audit(text: str, facts_json: dict | str) -> list[str]:
@@ -554,18 +577,24 @@ def digit_audit(text: str, facts_json: dict | str) -> list[str]:
         facts = facts_json
     known = _fact_numbers(facts)
     raw = facts if isinstance(facts, str) else json.dumps(facts, default=str)
-    dates = {float(n) for ymd in _ISO_DATE.findall(raw) for n in ymd[1:]}
+    days = {(int(m), int(d)) for _, m, d in _ISO_DATE.findall(raw)}
     text = _THOUSANDS.sub("", text)
-
-    offenders: list[str] = []
+    held = _scales(raw)
+    offenders = [
+        f"${n}{unit}"
+        for n, unit in sorted(_scales(text) - held)
+        if any(n == other for other, _ in held)
+    ]
+    for clock in set(_CLOCK.findall(text)):
+        if clock in raw:
+            text = text.replace(clock, " ")
     for match in _NUMBER.finditer(text):
         tok = match.group(0).rstrip("stndrhxXmMkK")
         percent = (
             re.match(r"\s?(?:%|percent\b|(?:percentage )?points?\b)", text[match.end() :])
             is not None
         )
-        dated = _DATE_LEAD.search(text[: match.start()]) or re.match(r"[/-]\d", text[match.end() :])
-        if not _held(tok, percent, known) and not (dated and float(tok) in dates):
+        if not _held(tok, percent, known) and not _is_date(text, match, days):
             offenders.append(tok)
 
     if offenders or isinstance(facts, str):

@@ -160,3 +160,36 @@ def test_digit_audit_ignores_the_highlighted_row_index() -> None:
     assert digit_audit("One of 7 in 19 games.", facts) == ["7", "19"]
     assert digit_audit("THROUGH JULY 19", facts) == []
     assert digit_audit("Marte 7 for 19.", facts) == ["7", "19"]
+
+
+@pytest.mark.parametrize(
+    ("text", "ok"),
+    [
+        ("He hit one 98mph.", True),
+        ("He hit one 104mph.", False),
+        ("He has 38HR.", True),
+        ("He has 44HR.", False),
+        ("He played 2B in the 1980s.", True),
+        ("They paid $193.7M.", True),
+        ("They paid $193.7 million.", True),
+        ("They paid $193.7K.", False),
+        ("They paid $193.7 billion.", False),
+        ("It was September 27.", True),
+        ("It was June 9.", False),
+        ("It was June 24, and it is 9/27 now.", True),
+        ("First pitch was 7:35.", True),
+        ("He saw 35 pitches.", False),
+        ("He has 592,518 fans.", False),
+    ],
+)
+def test_units_scales_dates_clocks_and_ids(text: str, ok: bool) -> None:
+    facts = {
+        "player_id": 592518,
+        "exit_velocity": 98,
+        "hr": 38,
+        "payroll": "$193.7M",
+        "played": "2026-09-27",
+        "split": "2026-06-24",
+        "first_pitch": "7:35",
+    }
+    assert (digit_audit(text, facts) == []) is ok

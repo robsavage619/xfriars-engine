@@ -84,7 +84,7 @@ def test_card_status_flip_and_validation(client: TestClient, tmp_path: Path) -> 
     # The whole desk loop: copy the prompt, paste the panel's answer, queue.
     prompt = client.get(f"/api/prompts/review-card/{cid}").json()["prompt"]
     packet_hash = re.findall(r'"packet_hash": "([0-9a-f]{16})"', prompt)[0]
-    verdicts = [{"lens": x, "verdict": "PASS", "evidence": "ok"} for x in LENSES]
+    verdicts = [{"lens": x, "verdict": "PASS", "evidence": "ok", "confidence": 0.9} for x in LENSES]
     conn = duckdb.connect(str(api.DUCKDB_PATH))
     raw = json.dumps({"packet_hash": packet_hash, "verdicts": verdicts})
     landed = results.land(conn, raw, inbox=tmp_path, cards_dir=tmp_path)

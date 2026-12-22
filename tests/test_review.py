@@ -228,3 +228,35 @@ def test_a_re_review_of_the_same_content_replaces_the_first(
     store.record(padres_db, "draft", "d1", blocked)
     latest = store.latest(padres_db, "draft", "d1")
     assert latest is not None and latest.outcome == "blocked" and len(latest.verdicts) == 5
+
+
+@pytest.mark.parametrize(
+    ("change", "message"),
+    [
+        ({"failure_mode": "cherry_picked_window"}, "one or the other"),
+        ({"evidence": " "}, "gave no evidence"),
+        ({"confidence": None}, "without stating its confidence"),
+    ],
+)
+def test_a_pass_must_be_whole(change: dict, message: str) -> None:
+    raw = {"lens": "statistician", "verdict": "PASS", "evidence": "ok", "confidence": 0.9}
+    raw = {k: v for k, v in (raw | change).items() if k == "failure_mode" or v is not None}
+    panel = [_v(x, "PASS") for x in LENSES if x != "statistician"]
+    with pytest.raises(RefereeContractError, match=message):
+        adjudicate(_packet(), [ReviewVerdict.model_validate(raw), *panel])
+
+
+def test_a_block_is_not_outvoted_on_the_same_words(padres_db: duckdb.DuckDBPyConnection) -> None:
+    from padres_analytics.review import store
+
+    packet = _packet()
+    full = [_v(x, "PASS") for x in LENSES]
+    blocked = [_v("causal", "BLOCK", "causal_no_control")]
+    store.record(padres_db, "draft", "d1", adjudicate(packet, blocked))
+    store.record(padres_db, "draft", "d1", adjudicate(packet, full))
+    with pytest.raises(NotClearedError, match="blocked"):
+        require_clearance(store.latest(padres_db, "draft", "d1"), packet)
+
+    reworded = _packet(caption="Machado has hit into some bad luck.")
+    store.record(padres_db, "draft", "d1", adjudicate(reworded, full))
+    require_clearance(store.latest(padres_db, "draft", "d1"), reworded)
