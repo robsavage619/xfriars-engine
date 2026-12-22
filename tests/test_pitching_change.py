@@ -5,6 +5,7 @@ from __future__ import annotations
 import subprocess
 import sys
 from datetime import date, timedelta
+from random import Random
 
 import duckdb
 import pandas as pd
@@ -17,7 +18,7 @@ from padres_analytics.detect.pitching_change import (
     FastballVeloChangeDetector,
     NewPitchDetector,
     PitchMixChangeDetector,
-    permutation_p,
+    strongest_split,
 )
 from padres_analytics.ingest.pitch_staff import ingest_league_sample, staff_pitcher_ids
 from padres_analytics.storage.schemas import initialize
@@ -89,21 +90,45 @@ def _season(c, pid: int, velos: list[float], mixes: list[dict[str, int]]) -> Non
 
 
 BASE_MIX = {"FF": 30, "SL": 20, "CH": 10}
+NEW_MIX = [BASE_MIX] * 12 + [{"FF": 12, "SL": 20, "CH": 28}] * 12
 
 
-def test_permutation_p_resolution() -> None:
-    assert permutation_p([1, 2, 3, 4, 5], [9, 9, 9]) == pytest.approx(1 / 56)
+def test_a_split_is_found_where_it_happened() -> None:
+    split = strongest_split([1.0, 2, 1, 2, 1, 2, 9, 9, 9, 9, 9], [1.0] * 11, 0.25, 1.0)
+    assert split is not None and split[0] == 6 and split[1] > 0
+    assert strongest_split([1.0] * 9, [1.0] * 9, 0.25, 1.0) is None  # five outings a side
+
+
+def _looks(seed: int, jump: float) -> bool:
+    """A 15-man staff looked at after every outing: does anyone's velocity ever stand out?"""
+    rng = Random(seed)
+    for pid in range(15):
+        velos = [94 + rng.gauss(0, 0.56) + jump * (i >= 15 and pid == 0) for i in range(30)]
+        games = [
+            pc._Game(i, date(2026, 4, 1) + timedelta(days=5 * i), {"FF": 40}, {"FF": v})
+            for i, v in enumerate(velos)
+        ]
+        if any(FastballVeloChangeDetector._test(pid, "P", games[:m], AS_OF) for m in range(8, 31)):
+            return True
+    return False
+
+
+def test_a_season_of_daily_looks_rarely_finds_velocity_that_did_not_move() -> None:
+    """Each look used to be tested as if it were the only one of the year (A3-08)."""
+    assert sum(_looks(seed, 0.0) for seed in range(30)) <= 3
+    assert sum(_looks(seed, 1.8) for seed in range(30)) >= 20
 
 
 def test_velo_change_fires_with_evidence_and_family(conn) -> None:
     _roster(conn, [1])
-    velos = [95.0, 95.2, 94.8, 95.1, 95.0, 94.9, 95.2, 93.0, 92.8, 93.1]
-    _season(conn, 1, velos, [BASE_MIX] * 10)
+    velos = [95.0, 95.2, 94.8, 95.1, 95.0, 94.9, 95.2, 93.0, 92.8, 93.1, 92.9, 93.0]
+    _season(conn, 1, velos, [BASE_MIX] * 12)
     out = FastballVeloChangeDetector().run(conn, AS_OF)
     assert len(out) == 1
     c = out[0]
     f = c.facts_json["facts"]
-    assert f["direction"] == "down" and f["delta_mph"] >= 1.0
+    assert f["direction"] == "down" and f["delta_mph"] == 2.0 and f["recent_games"] == 5
+    assert 0 < f["delta_margin"] < f["delta_mph"] and c.facts_json["supports"] == ["change"]
     assert c.rarity_evidence is not None and c.rarity_evidence.tail() is not None
     assert c.claim_scope == "since_2015"
     assert f["fdr_family"] == metric_family("fastball_velo_change") == "velocity"
@@ -117,7 +142,7 @@ def test_velo_steady_pitcher_is_silent(conn) -> None:
 
 def test_pre_statcast_and_postseason_rows_excluded(conn) -> None:
     _roster(conn, [1])
-    for i, v in enumerate([95.0] * 5 + [90.0] * 3):
+    for i, v in enumerate([95.0] * 7 + [90.0] * 6):
         _add_game(conn, 1, i, BASE_MIX, v, game_type="P")
     assert FastballVeloChangeDetector().run(conn, AS_OF) == []
 
@@ -125,14 +150,13 @@ def test_pre_statcast_and_postseason_rows_excluded(conn) -> None:
 def test_unavailable_pitcher_not_featured(conn) -> None:
     _roster(conn, [1])
     conn.execute("UPDATE team_rosters SET status = 'Injured 60-Day'")
-    _season(conn, 1, [95.0] * 7 + [92.0] * 3, [BASE_MIX] * 10)
+    _season(conn, 1, [95.0] * 7 + [92.0] * 6, [BASE_MIX] * 13)
     assert FastballVeloChangeDetector().run(conn, AS_OF) == []
 
 
 def test_mix_change_fires(conn) -> None:
     _roster(conn, [2])
-    mixes = [{"FF": 30, "SL": 20, "CH": 10}] * 7 + [{"FF": 20, "SL": 20, "CH": 20}] * 3
-    _season(conn, 2, [95.0] * 10, mixes)
+    _season(conn, 2, [95.0] * 24, NEW_MIX)
     out = PitchMixChangeDetector().run(conn, AS_OF)
     assert len(out) == 1
     f = out[0].facts_json["facts"]
@@ -143,29 +167,13 @@ def test_mix_change_fires(conn) -> None:
 
 def test_new_pitch_fires_and_known_pitch_does_not(conn) -> None:
     _roster(conn, [3, 4])
-    _season(conn, 3, [95.0] * 10, [BASE_MIX] * 7 + [{"FF": 30, "SL": 20, "CH": 10, "KC": 8}] * 3)
-    _season(conn, 4, [95.0] * 10, [BASE_MIX] * 10)
+    _season(conn, 3, [95.0] * 22, [BASE_MIX] * 11 + [{"FF": 30, "SL": 20, "CH": 10, "KC": 8}] * 11)
+    _season(conn, 4, [95.0] * 22, [BASE_MIX] * 22)
     out = NewPitchDetector().run(conn, AS_OF)
     assert [c.facts_json["facts"]["padre_player_id"] for c in out] == [3]
     assert out[0].facts_json["facts"]["pitch_type"] == "KC"
     assert out[0].rarity_evidence is not None
     assert metric_family("new_pitch") == metric_family("pitch_mix_change")
-
-
-def test_strict_bh_drops_marginal_tests(conn, monkeypatch) -> None:
-    """Red-green: advisory keeps a marginal move, strict BH over a big family drops it."""
-    marginal = [95.0, 96.0, 94.0, 95.5, 94.5, 95.2, 94.8, 93.9, 94.1, 94.0]
-    for pid in range(10, 40):
-        _season(
-            conn, pid, [95.0, 95.4, 94.6, 95.2, 94.8, 95.1, 94.9, 95.0, 95.3, 94.8], [BASE_MIX] * 10
-        )
-    _season(conn, 9, marginal, [BASE_MIX] * 10)
-    _roster(conn, [9, *range(10, 40)])
-    monkeypatch.setattr(pc, "_fdr_config", lambda: (0.05, "advisory"))
-    adv = FastballVeloChangeDetector().run(conn, AS_OF)
-    monkeypatch.setattr(pc, "_fdr_config", lambda: (0.05, "strict"))
-    strict = FastballVeloChangeDetector().run(conn, AS_OF)
-    assert len(adv) >= 1 and len(strict) < len(adv)
 
 
 def test_staff_includes_non_active_and_season_line(conn) -> None:
@@ -240,21 +248,20 @@ def test_cli_loads_the_pitching_change_detectors() -> None:
 
 def _mix_candidate(conn, as_of: date):
     _roster(conn, [2])
-    mixes = [{"FF": 30, "SL": 20, "CH": 10}] * 7 + [{"FF": 20, "SL": 21, "CH": 19}] * 3
-    _season(conn, 2, [95.0] * 10, mixes)
+    _season(conn, 2, [95.0] * 24, NEW_MIX)
     (cand,) = PitchMixChangeDetector().run(conn, as_of)
     return cand.facts_json
 
 
 def test_headline_is_past_tense_once_the_season_is_over(conn) -> None:
-    headline = _mix_candidate(conn, AS_OF)["headline"]
+    headline = _mix_candidate(conn, date(2026, 9, 1))["headline"]
 
     assert " threw his " in headline and "of the season" in headline
     assert "is throwing" not in headline
 
 
 def test_headline_is_present_while_games_are_recent(conn) -> None:
-    headline = _mix_candidate(conn, date(2026, 5, 20))["headline"]
+    headline = _mix_candidate(conn, date(2026, 7, 28))["headline"]
 
     assert " is throwing his " in headline and "of the season" not in headline
 
@@ -270,22 +277,12 @@ def test_mix_gap_is_the_difference_of_the_shares_shown(conn) -> None:
 
 def test_mix_shares_are_pooled_not_averaged_per_outing(conn) -> None:
     _roster(conn, [2])
-    base = [{"FF": 30, "SL": 20, "CH": 10}] * 7
-    recent = [
-        {"FF": 10, "SL": 40, "CH": 10},
-        {"FF": 50, "SL": 10, "CH": 10},
-        {"FF": 50, "SL": 10, "CH": 10},
-    ]
-    _season(conn, 2, [95.0] * 10, base + recent)
-    games_by, names = pc._subjects(conn, 2026, AS_OF)
-
-    result = PitchMixChangeDetector._test(2, names[2], games_by[2], AS_OF)
-
-    assert result is not None
-    f = result[0].facts
-    ptype = str(f["pitch_type"])
-    last = games_by[2][-3:]
-    pooled = 100 * sum(g.counts.get(ptype, 0) for g in last) / sum(g.total for g in last)
-    outing_mean = sum(100 * g.counts.get(ptype, 0) / g.total for g in last) / 3
+    recent = [{"FF": 6, "SL": 40, "CH": 40}, {"FF": 3, "SL": 10, "CH": 10}] * 6
+    _season(conn, 2, [95.0] * 24, [BASE_MIX] * 12 + recent)
+    (cand,) = PitchMixChangeDetector().run(conn, AS_OF)
+    f = cand.facts_json["facts"]
+    kind, last = str(f["pitch_type"]), recent[-f["recent_games"] :]
+    pooled = 100 * sum(g[kind] for g in last) / sum(sum(g.values()) for g in last)
+    outing_mean = sum(100 * g[kind] / sum(g.values()) for g in last) / len(last)
     assert round(pooled, 1) != round(outing_mean, 1)
     assert f["recent_share_pct"] == round(pooled, 1)

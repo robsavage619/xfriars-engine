@@ -109,6 +109,7 @@ class ChartDataset(BaseModel):
     claim_scope: str
     card_hint: str | None = None  # selector override ("slider", "beeswarm", ...)
     facts: dict[str, str | int | float] = {}  # flat audited scalars
+    supports: list[str] = []  # kinds of claim a test backs (tweets/claims.py LICENSES)
 
 
 class SpatialPoint(BaseModel):
@@ -268,7 +269,7 @@ class StatCandidate(BaseModel):
 #
 # ``metric_year`` deliberately stays in the hash — a 2025 mark and a 2026 mark
 # are genuinely different claims.
-_VOLATILE_RENDER_FIELDS = ("as_of", "subtitle")
+_VOLATILE_RENDER_FIELDS = ("as_of", "subtitle", "supports")
 
 
 def make_candidate_id(detector: str, subject: str | None, facts: dict) -> str:

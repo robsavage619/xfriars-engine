@@ -1,19 +1,16 @@
 """Pitching-change detectors: fastball velocity, pitch mix, and new pitches.
 
-Each asks whether a pitcher's last three outings differ from his own earlier
-outings this season. The unit of observation is the game (one mean or usage
-share per outing), so game-to-game noise sets the yardstick rather than pooled
-pitches. The test is an exact permutation test over game labels: with three
-recent games its smallest possible p is 1/C(n, 3), so the resolution limit is
-honest instead of assumed away. Small samples are handled by that test and by
-minimum-games floors rather than a shrinkage prior, because there is no league
-cohort of per-window changes to shrink toward.
+Each compares a pitcher's latest outings with all his earlier ones this season, at the split
+where they differ most. The outing is the unit (one mean or usage share each).
 
-Every detector runs one test per pitcher and then applies Benjamini-Hochberg
-within its metric family (``metric_family``): fastball velocity is the
-``velocity`` family, the mix and new-pitch detectors share ``pitch_mix``. Each
-candidate carries :class:`RarityEvidence` (``tail_p`` is the adjusted p,
-``search_space`` the number of tests in the family run).
+A detector that runs every day and stops at the first small p finds something in most
+seasons of shuffled outings. So each has one bar, set on shuffled seasons of a 15-man staff
+looked at after every outing, from every split and every pitch type. Outings were shuffled
+in blocks of three, because neighboring outings are alike; fully shuffled they reach the
+bars less often. ``*_P`` is the share of staff-seasons that do. Velocity's rests on 22
+pitcher-seasons and was .01 on the half used to set the bar, .08 on the half held out.
+
+A pitcher's own spread rests on few outings, so it is pulled toward a typical pitcher's.
 
 Coverage: Statcast, 2015 onward, enforced in SQL. Claims are scoped
 ``since_2015`` and about the pitcher, not about his time with the Padres.
@@ -23,10 +20,12 @@ from __future__ import annotations
 
 import logging
 import math
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date
-from itertools import combinations
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
+
+import numpy as np
 
 from padres_analytics.detect.base import register
 from padres_analytics.detect.candidates import (
@@ -37,7 +36,6 @@ from padres_analytics.detect.candidates import (
     make_candidate_id,
 )
 from padres_analytics.detect.conjunction import metric_family
-from padres_analytics.detect.lenses import bh_surviving_indices
 from padres_analytics.detect.sql import available_padre_ids, fmt_name
 
 if TYPE_CHECKING:
@@ -46,18 +44,23 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 STATCAST_FIRST_YEAR = 2015
-RECENT_GAMES = 3
+MIN_RECENT_GAMES = 5
 MIN_BASELINE_GAMES = 5
-MAX_BASELINE_GAMES = 20
 MIN_FB_PER_GAME = 10
 MIN_PITCHES_PER_GAME = 15
 VELO_GATE_MPH = 1.0
 MIX_GATE_POINTS = 10
 MIX_MIN_SHARE = 0.05
-P_FLOOR = 0.10
 NEW_PITCH_MAX_BASELINE_SHARE = 0.01
 NEW_PITCH_MIN_RECENT = 15
-NEW_PITCH_MIN_GAMES = 2
+NEW_PITCH_MIN_USE = 3  # fewer in an outing is as likely a misread pitch as a real one
+# Bars and the share of shuffled staff-seasons that reach them.
+VELO_BAR, VELO_P = 5.4, 0.05
+MIX_BAR, MIX_P = 9.2, 0.02
+NEW_PITCH_BAR, NEW_PITCH_P = 1e-5, 0.01
+TYPICAL_VELO_SD = 0.56  # mph, outing to outing
+TYPICAL_MIX_SPREAD = 2.04  # times what coin flips would give
+PRIOR_OUTINGS = 12
 FASTBALLS = ("FF", "SI")
 
 PITCH_NAMES = {
@@ -87,18 +90,6 @@ class _Game:
     @property
     def total(self) -> int:
         return sum(self.counts.values())
-
-
-def _fdr_config() -> tuple[float, str]:
-    """``(alpha, mode)`` from the scan registry; advisory 0.05 if it cannot load."""
-    try:
-        from padres_analytics.detect.registry import load_registry
-
-        cfg = load_registry().scan
-        return cfg.fdr_alpha, cfg.fdr_mode
-    except Exception as exc:
-        logger.warning("pitching_change: scan config unavailable, using advisory 0.05: %s", exc)
-        return 0.05, "advisory"
 
 
 def load_games(
@@ -137,26 +128,35 @@ def load_games(
     return out, names
 
 
-def permutation_p(baseline: list[float], recent: list[float]) -> float:
-    """Exact two-sided permutation p for recent-minus-baseline mean difference."""
-    k, n = len(recent), len(baseline) + len(recent)
-    allv = baseline + recent
-    total = sum(allv)
-    observed = abs(sum(recent) / k - sum(baseline) / (n - k))
-    hits = count = 0
-    for idx in combinations(range(n), k):
-        s = sum(allv[i] for i in idx)
-        stat = abs(s / k - (total - s) / (n - k))
-        count += 1
-        if stat >= observed - 1e-9:
-            hits += 1
-    return hits / count
+def strongest_split(
+    values: list[float], weights: list[float], typical_var: float, gate: float
+) -> tuple[int, float, float] | None:
+    """Where a pitcher's latest outings differ most from all his earlier ones.
 
+    Args:
+        values: One value per outing, oldest first.
+        weights: Weight per outing (pitches for a share, 1 for a mean velocity).
+        typical_var: Variance of one unit of weight for a typical pitcher.
+        gate: Smallest difference worth reporting; smaller ones are not candidates.
 
-def _split(games: list[_Game]) -> tuple[list[_Game], list[_Game]] | None:
-    if len(games) < RECENT_GAMES + MIN_BASELINE_GAMES:
+    Returns:
+        Outings before the split, the standardized difference and its standard error, or
+        None when the season is too short or no split passes the gate.
+    """
+    y, w = np.array(values), np.array(weights, dtype=float)
+    n = len(y)
+    if n < MIN_BASELINE_GAMES + MIN_RECENT_GAMES:
         return None
-    return games[-(RECENT_GAMES + MAX_BASELINE_GAMES) : -RECENT_GAMES], games[-RECENT_GAMES:]
+    k = np.arange(MIN_BASELINE_GAMES, n - MIN_RECENT_GAMES + 1)
+    cw, cy = np.cumsum(w), np.cumsum(w * y)
+    w0, w1 = cw[k - 1], cw[-1] - cw[k - 1]
+    before, recent = cy[k - 1] / w0, (cy[-1] - cy[k - 1]) / w1
+    within = np.maximum((w * y * y).sum() - w0 * before**2 - w1 * recent**2, 0)
+    var = (PRIOR_OUTINGS * typical_var + within) / (PRIOR_OUTINGS + n - 2)
+    se = np.sqrt(var * (1 / w0 + 1 / w1))
+    z = np.where(np.abs(recent - before) >= gate, (recent - before) / se, 0.0)
+    i = int(np.abs(z).argmax())
+    return (int(k[i]), float(z[i]), float(se[i])) if z[i] else None
 
 
 @dataclass
@@ -164,7 +164,7 @@ class _Test:
     pid: int
     name: str
     p: float
-    facts: dict[str, str | int | float]
+    facts: dict[str, Any]
     headline: str
     series: list[tuple[str, float]]
     value_label: str
@@ -181,25 +181,6 @@ def _tense(last: _Game, as_of: date, now: str, then: str) -> tuple[str, str]:
     if (as_of - last.game_date).days <= CURRENT_DAYS:
         return now, ""
     return then, " of the season"
-
-
-def _bh_filter(tests: list[_Test], family: str) -> list[_Test]:
-    """Benjamini-Hochberg within the family, honoring the registry's fdr_mode."""
-    alpha, mode = _fdr_config()
-    if mode == "off" or not tests:
-        return tests
-    keep = bh_surviving_indices([1.0 - t.p for t in tests], alpha)
-    logger.info(
-        "pitching_change: BH family=%s mode=%s alpha=%.3f tested=%d survivors=%d",
-        family,
-        mode,
-        alpha,
-        len(tests),
-        len(keep),
-    )
-    if mode == "advisory":
-        return tests
-    return [t for i, t in enumerate(tests) if i in keep]
 
 
 def _candidate(
@@ -236,6 +217,7 @@ def _candidate(
         headline=t.headline,
         claim_scope="since_2015",
         facts=facts,
+        supports=["change"],
     )
     subject = f"SDP|{detector}|{t.pid}|{season}"
     cid = make_candidate_id(detector, subject, dataset.model_dump(mode="json"))
@@ -252,7 +234,11 @@ def _candidate(
         claim_scope="since_2015",
         novelty_score=0.0,
         rarity_evidence=RarityEvidence(
-            kind="contrast", tail_p=t.p, population=tested, search_space=max(1, tested)
+            # t.p already covers the staff, the splits, the pitch types and the season of looks.
+            kind="contrast",
+            tail_p=t.p,
+            population=tested,
+            search_space=1,
         ),
     )
 
@@ -264,42 +250,43 @@ def _subjects(
     return load_games(conn, season, as_of, ids)
 
 
+def _run(
+    conn: duckdb.DuckDBPyConnection,
+    as_of: date,
+    name: str,
+    test: Callable[[int, str, list[_Game], date], _Test | None],
+) -> list[StatCandidate]:
+    games_by, names = _subjects(conn, as_of.year, as_of)
+    found = [test(pid, names[pid], games, as_of) for pid, games in games_by.items()]
+    return [
+        _candidate(name, name, t, as_of.year, as_of, len(games_by)) for t in found if t is not None
+    ]
+
+
 class FastballVeloChangeDetector:
     """A pitcher's last three outings against his own earlier fastball velocity."""
 
     name = "fastball_velo_change"
 
     def run(self, conn: duckdb.DuckDBPyConnection, as_of: date) -> list[StatCandidate]:
-        """Emit velocity moves of at least 1 mph that survive the family correction."""
-        season = as_of.year
-        games_by, names = _subjects(conn, season, as_of)
-        tests: list[tuple[_Test, float]] = []
-        for pid, games in games_by.items():
-            test = self._test(pid, names[pid], games, as_of)
-            if test is not None:
-                tests.append(test)
-        only = [t for t, _ in tests]
-        kept = {id(t) for t in _bh_filter(only, metric_family("fastball_velo_change"))}
-        return [
-            _candidate(self.name, "fastball_velo_change", t, season, as_of, len(only))
-            for t, delta in tests
-            if id(t) in kept and abs(delta) >= VELO_GATE_MPH and t.p <= P_FLOOR
-        ]
+        """Emit velocity moves of at least 1 mph that clear a season's worth of looking."""
+        return _run(conn, as_of, self.name, self._test)
 
     @staticmethod
-    def _test(pid: int, name: str, games: list[_Game], as_of: date) -> tuple[_Test, float] | None:
+    def _test(pid: int, name: str, games: list[_Game], as_of: date) -> _Test | None:
         kind_counts = {k: sum(g.counts.get(k, 0) for g in games) for k in FASTBALLS}
         ptype = max(kind_counts, key=lambda k: kind_counts[k])
         valid = [g for g in games if g.counts.get(ptype, 0) >= MIN_FB_PER_GAME and ptype in g.velo]
-        split = _split(valid)
-        if split is None:
+        split = strongest_split(
+            [g.velo[ptype] for g in valid], [1.0] * len(valid), TYPICAL_VELO_SD**2, VELO_GATE_MPH
+        )
+        if split is None or abs(split[1]) < VELO_BAR:
             return None
-        base, recent = split
+        base, recent = valid[: split[0]], valid[split[0] :]
         bv = [g.velo[ptype] for g in base]
         rv = [g.velo[ptype] for g in recent]
         b_mean, r_mean = sum(bv) / len(bv), sum(rv) / len(rv)
         delta = round(round(r_mean, 1) - round(b_mean, 1), 1)
-        p = permutation_p(bv, rv)
         pn = PITCH_NAMES[ptype]
         word = "up" if delta > 0 else "down"
         verb, span = _tense(recent[-1], as_of, "is", "was")
@@ -308,20 +295,21 @@ class FastballVeloChangeDetector:
             f"outings{span}: {r_mean:.1f} mph against {b_mean:.1f} mph across his "
             f"previous {len(bv)}."
         )
-        facts: dict[str, str | int | float] = {
+        facts: dict[str, Any] = {
             "pitch_type": ptype,
             "recent_velo": round(r_mean, 1),
             "baseline_velo": round(b_mean, 1),
             "delta_mph": abs(delta),
+            "delta_margin": round(VELO_BAR * split[2], 1),
             "direction": word,
             "recent_games": len(rv),
             "baseline_games": len(bv),
         }
         series = [(str(g.game_date), g.velo[ptype]) for g in base + recent]
-        test = _Test(
+        return _Test(
             pid,
             name,
-            p,
+            VELO_P,
             facts,
             headline,
             series,
@@ -330,7 +318,6 @@ class FastballVeloChangeDetector:
             f"{abs(delta):.1f}",
             f"mph {word}",
         )
-        return test, delta
 
 
 class PitchMixChangeDetector:
@@ -339,29 +326,14 @@ class PitchMixChangeDetector:
     name = "pitch_mix_change"
 
     def run(self, conn: duckdb.DuckDBPyConnection, as_of: date) -> list[StatCandidate]:
-        """Emit usage moves of at least 10 points that survive the family correction."""
-        season = as_of.year
-        games_by, names = _subjects(conn, season, as_of)
-        tests: list[tuple[_Test, float]] = []
-        for pid, games in games_by.items():
-            test = self._test(pid, names[pid], games, as_of)
-            if test is not None:
-                tests.append(test)
-        only = [t for t, _ in tests]
-        kept = {id(t) for t in _bh_filter(only, metric_family("pitch_mix_change"))}
-        return [
-            _candidate(self.name, "pitch_mix_change", t, season, as_of, len(only))
-            for t, delta in tests
-            if id(t) in kept and abs(delta) >= MIX_GATE_POINTS and t.p <= P_FLOOR
-        ]
+        """Emit usage moves of at least 10 points that clear a season's worth of looking."""
+        return _run(conn, as_of, self.name, self._test)
 
     @staticmethod
-    def _test(pid: int, name: str, games: list[_Game], as_of: date) -> tuple[_Test, float] | None:
-        split = _split([g for g in games if g.total >= MIN_PITCHES_PER_GAME])
-        if split is None:
+    def _test(pid: int, name: str, games: list[_Game], as_of: date) -> _Test | None:
+        window = [g for g in games if g.total >= MIN_PITCHES_PER_GAME]
+        if not window:
             return None
-        base, recent = split
-        window = base + recent
         grand = sum(g.total for g in window)
         types = {
             t
@@ -375,42 +347,47 @@ class PitchMixChangeDetector:
         def pooled(gs: list[_Game], t: str) -> float:
             return 100.0 * sum(g.counts.get(t, 0) for g in gs) / sum(g.total for g in gs)
 
-        best: tuple[float, str] | None = None
+        best: tuple[float, float, str, int] | None = None
         for t in sorted(types):
-            d = pooled(recent, t) - pooled(base, t)
-            if best is None or abs(d) > abs(best[0]):
-                best = (d, t)
-        if best is None:
+            share = pooled(window, t) / 100
+            split = strongest_split(
+                [100.0 * g.counts.get(t, 0) / g.total for g in window],
+                [float(g.total) for g in window],
+                100**2 * TYPICAL_MIX_SPREAD * share * (1 - share),
+                MIX_GATE_POINTS,
+            )
+            if split is not None and (best is None or abs(split[1]) > best[0]):
+                best = (abs(split[1]), split[2], t, split[0])
+        if best is None or best[0] < MIX_BAR:
             return None
-        _, ptype = best
-        bs = [100.0 * g.counts.get(ptype, 0) / g.total for g in base]
-        rs = [100.0 * g.counts.get(ptype, 0) / g.total for g in recent]
+        _, se, ptype, k = best
+        base, recent = window[:k], window[k:]
         b_share, r_share = round(pooled(base, ptype), 1), round(pooled(recent, ptype), 1)
         delta = round(r_share - b_share, 1)
-        p = min(1.0, permutation_p(bs, rs) * len(types))
         pn = PITCH_NAMES.get(ptype, ptype)
         word = "up" if delta > 0 else "down"
         verb, span = _tense(recent[-1], as_of, "is throwing", "threw")
         headline = (
-            f"{name} {verb} his {pn} {r_share:.1f}% of the time over his last {len(rs)} "
+            f"{name} {verb} his {pn} {r_share:.1f}% of the time over his last {len(recent)} "
             f"outings{span}, {word} {abs(delta):.1f} points from {b_share:.1f}% across his "
-            f"previous {len(bs)}."
+            f"previous {len(base)}."
         )
-        facts: dict[str, str | int | float] = {
+        facts: dict[str, Any] = {
             "pitch_type": ptype,
             "recent_share_pct": r_share,
             "baseline_share_pct": b_share,
             "delta_points": abs(delta),
+            "delta_margin": round(MIX_BAR * se, 1),
             "direction": word,
-            "recent_games": len(rs),
-            "baseline_games": len(bs),
+            "recent_games": len(recent),
+            "baseline_games": len(base),
             "pitch_types_considered": len(types),
         }
         series = [(str(g.game_date), 100.0 * g.counts.get(ptype, 0) / g.total) for g in window]
-        test = _Test(
+        return _Test(
             pid,
             name,
-            p,
+            MIX_P,
             facts,
             headline,
             series,
@@ -419,60 +396,42 @@ class PitchMixChangeDetector:
             f"{abs(delta):.1f}",
             f"points {word}",
         )
-        return test, float(delta)
-
-
-def binom_sf(k: int, n: int, p: float) -> float:
-    """P(X >= k) for X ~ Binomial(n, p), exact."""
-    return min(1.0, sum(math.comb(n, i) * p**i * (1 - p) ** (n - i) for i in range(k, n + 1)))
 
 
 class NewPitchDetector:
-    """A pitch type absent from his earlier outings that shows up in the last three."""
+    """A pitch type absent from his earlier outings and used in the ones since."""
 
     name = "new_pitch"
 
     def run(self, conn: duckdb.DuckDBPyConnection, as_of: date) -> list[StatCandidate]:
-        """Emit new pitch types that clear the usage floor and the family correction."""
-        season = as_of.year
-        games_by, names = _subjects(conn, season, as_of)
-        tests: list[_Test] = []
-        for pid, games in games_by.items():
-            test = self._test(pid, names[pid], games, as_of)
-            if test is not None:
-                tests.append(test)
-        kept = {id(t) for t in _bh_filter(tests, metric_family("new_pitch"))}
-        return [
-            _candidate(self.name, "new_pitch", t, season, as_of, len(tests))
-            for t in tests
-            if id(t) in kept and t.p <= P_FLOOR
-        ]
+        """Emit new pitch types that clear the usage floor and a season's worth of looking."""
+        return _run(conn, as_of, self.name, self._test)
 
     @staticmethod
     def _test(pid: int, name: str, games: list[_Game], as_of: date) -> _Test | None:
         games = [g for g in games if g.total >= MIN_PITCHES_PER_GAME]
-        if len(games) < RECENT_GAMES + MIN_BASELINE_GAMES:
-            return None
-        base, recent = games[:-RECENT_GAMES], games[-RECENT_GAMES:]
-        b_total = sum(g.total for g in base)
-        r_total = sum(g.total for g in recent)
-        best: tuple[float, str, int, int, int] | None = None
-        for t in {t for g in recent for t in g.counts}:
-            b = sum(g.counts.get(t, 0) for g in base)
-            r = sum(g.counts.get(t, 0) for g in recent)
-            used = sum(1 for g in recent if g.counts.get(t, 0) > 0)
-            if (
-                b / b_total >= NEW_PITCH_MAX_BASELINE_SHARE
-                or r < NEW_PITCH_MIN_RECENT
-                or used < NEW_PITCH_MIN_GAMES
-            ):
+        n = len(games)
+        best: tuple[float, str, int, int] | None = None
+        for t in {t for g in games for t in g.counts}:
+            uses = [i for i, g in enumerate(games) if g.counts.get(t, 0) >= NEW_PITCH_MIN_USE]
+            if not uses or uses[0] < MIN_BASELINE_GAMES:
                 continue
-            p = binom_sf(r, r_total, (b + 1) / (b_total + 2))
+            first = uses[0]
+            b = sum(g.counts.get(t, 0) for g in games[:first])
+            r = sum(g.counts.get(t, 0) for g in games[first:])
+            thrown = sum(g.total for g in games[:first])
+            if b / thrown >= NEW_PITCH_MAX_BASELINE_SHARE or r < NEW_PITCH_MIN_RECENT:
+                continue
+            # Chance that every outing with the pitch falls this late in a shuffled season.
+            p = math.comb(n - first, len(uses)) / math.comb(n, len(uses))
             if best is None or p < best[0]:
-                best = (p, t, b, r, used)
-        if best is None:
+                best = (p, t, first, len(uses))
+        if best is None or best[0] > NEW_PITCH_BAR:
             return None
-        p, ptype, b, r, used = best
+        _, ptype, first, used = best
+        base, recent = games[:first], games[first:]
+        b, r = (sum(g.counts.get(ptype, 0) for g in part) for part in (base, recent))
+        b_total, r_total = (sum(g.total for g in part) for part in (base, recent))
         pn = PITCH_NAMES.get(ptype, ptype)
         verb, span = _tense(recent[-1], as_of, "has started throwing", "started throwing")
         span = " late in the season" if span else ""
@@ -480,18 +439,27 @@ class NewPitchDetector:
             f"{name} {verb} a {pn}{span}: {r} of his last {r_total} pitches "
             f"across {used} outings, after {b} in his previous {b_total}."
         )
-        facts: dict[str, str | int | float] = {
+        facts: dict[str, Any] = {
             "pitch_type": ptype,
             "recent_count": r,
             "recent_total": r_total,
             "baseline_count": b,
             "baseline_total": b_total,
             "recent_games_used": used,
-            "recent_games": RECENT_GAMES,
+            "recent_games": len(recent),
         }
         series = [(str(g.game_date), float(g.counts.get(ptype, 0))) for g in base[-10:] + recent]
         return _Test(
-            pid, name, p, facts, headline, series, f"{pn} thrown", "pitches", str(r), "pitches"
+            pid,
+            name,
+            NEW_PITCH_P,
+            facts,
+            headline,
+            series,
+            f"{pn} thrown",
+            "pitches",
+            str(r),
+            "pitches",
         )
 
 
