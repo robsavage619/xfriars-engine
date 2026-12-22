@@ -141,6 +141,13 @@ _KEPT = re.compile(
 )
 
 
+# Cyrillic and Greek letters that print the same as Latin ones.
+_LOOKALIKES = str.maketrans(
+    "\u0430\u0435\u043e\u0440\u0441\u0443\u0445\u0456\u0458\u0455\u0501\u03b1\u03bf\u03c1\u03bd\u03b9",
+    "aeopcyxijsdaopvi",
+)
+
+
 def _wording(value: Any) -> Any:
     """What a text says, without how it is set out.
 
@@ -156,6 +163,9 @@ def _wording(value: Any) -> Any:
     plain = unicodedata.normalize("NFKD", value).casefold().translate(_DASHES)
     plain = "".join(c for c in plain if unicodedata.category(c) not in {"Mn", "Cf"})
     plain = re.sub(r"(?<=\d),(?=\d{3}(?!\d))", "", plain)
+    plain = plain.translate(_LOOKALIKES)
+    # 56.30 and 56.3 say the same thing.
+    plain = re.sub(r"(\.\d*?[1-9])0+(?!\d)|\.0+(?!\d)", r"\1", plain)
     out = ""
     for token in _KEPT.findall(plain):
         # Two numbers side by side stay two numbers.

@@ -15,7 +15,13 @@ from padres_analytics.review.gate import (
     assert_no_fact_mutation,
     require_clearance,
 )
-from padres_analytics.review.models import LENSES, Adjudication, ReviewPacket, ReviewVerdict
+from padres_analytics.review.models import (
+    LENSES,
+    Adjudication,
+    ReviewPacket,
+    ReviewVerdict,
+    _wording,
+)
 
 if TYPE_CHECKING:
     import duckdb
@@ -336,6 +342,13 @@ def test_a_corrected_claim_gets_a_new_review(
     fixed = _packet(caption=caption)
     record(padres_db, "draft", "d1", adjudicate(fixed, [*panel, _v("causal", "PASS")]))
     require_clearance(latest(padres_db, "draft", "d1"), fixed)
+
+
+def test_a_block_survives_a_lookalike_letter_or_a_trailing_zero() -> None:
+    told = _wording("Tatis has a hard-hit rate of 56.3.")
+    assert _wording("T\u0430tis has a hard-hit rate of 56.30.") == told
+    assert _wording("Tatis has a hard-hit rate of 50.3.") != told
+    assert _wording("He has 100 homers.") != _wording("He has 1 homers.")
 
 
 def test_a_clearance_stored_before_the_wording_part_still_counts() -> None:

@@ -19,11 +19,13 @@ A dataset licenses the stronger kinds through ``facts["supports"]``, a list draw
 
 from __future__ import annotations
 
+import calendar
 import json
 import re
 import unicodedata
 from dataclasses import dataclass, field
 from functools import cached_property
+from itertools import pairwise
 from typing import Any
 
 from padres_analytics.tweets.verify import _claims_in
@@ -105,6 +107,11 @@ _CLUBS = {
     "phi": "phillies",
     "pit": "pirates",
     "sd": "padres",
+    "sdp": "padres",
+    "sfg": "giants",
+    "tbr": "rays",
+    "kcr": "royals",
+    "wsn": "nationals",
     "sf": "giants",
     "sea": "mariners",
     "stl": "cardinals",
@@ -158,7 +165,9 @@ _CHANGED = re.compile(
     r"(?:has|have|had) (?:fallen|risen|dropped|jumped|climbed|slipped|improved|declined|"
     r"cooled|heated|changed|become|gotten|collapsed|surged|(?:lost|found)(?! \d))|"
     r"fell out|fallen out|dropped out|no longer|not the (?:same )?\w+ he was|"
-    r"(?:is|are|getting) (?:better|worse) (?:than|now)|a different (?:hitter|pitcher|team|club)|"
+    r""
+    r"(?:is|are|getting) (?:better|worse) (?:than(?! (?:most|average|the league|other))|now)|"
+    r"a different (?:hitter|pitcher|team|club)|"
     r"(?:twice|double|triple|half) the \w+ he was|adjusted to)\b"
 )
 _SKILL = re.compile(
@@ -244,7 +253,7 @@ _NEUTRAL = frozenset(
         pitcher pitchers plate player players points point san diego team teams percent mark
         career franchise history record records counted fans remember anyone starts start
         innings that's it's he's they're there's here's often took takes get percentage pitches owns
-        played rose risen clip
+        played rose risen clip averages
         """,
     )
 )
@@ -521,6 +530,9 @@ def _binding(
     entities = _entities(facts)
     prose = _THOUSANDS.sub("", " \n ".join(_prose(facts)))
     known = _fold(prose)
+    known += " ".join(
+        _CLUBS[w].replace("-", " ") for w in set(re.findall(r"[a-z]{2,3}", known)) & _CLUBS.keys()
+    )
     keyed = _keyed(facts)
     neutral = {
         abs(v) for k, v in _keyed({k: v for k, v in _scalars(facts).items() if k != "rows"})
@@ -635,11 +647,20 @@ def _binding(
             bound = True
             continue
         for word in [] if ordinal or year or unit else _near_words(sentence, m.start(), m.end()):
-            if word in {"clip", "mark", "figure", "pace"}:
+            if word in {"clip", "mark", "figure", "pace"} or (
+                word in {"<hit", "<hitting", "<batting"} and size < 1
+            ):
                 continue
             if word in counted and size not in counted[word]:
                 bare = word.lstrip("<")
                 claims = _claims_in(bare)
+                kin = _alike({bare, f"{bare}s"})
+                # "season_total: 41" doesn't say of what, so it can't contradict "41 saves".
+                if any(
+                    abs(v) == size and (kin & _tokens(k) or re.search(r"total|value|count", k))
+                    for k, v in keyed
+                ):
+                    continue
                 named = {abs(v) for k, v in keyed if bare in k or claims & _claims_in(k)}
                 if size not in named:
                     return f"no fact holds {m.group(0)} with '{bare}'", bound
@@ -1196,6 +1217,10 @@ def _number_words(sentence: str, facts: dict[str, Any]) -> tuple[str, str] | Non
     for m in re.finditer(rf"\b({'|'.join(_WORDS)})\b(?=((?:[\s-]\w+){{0,3}}))", low):
         if _WORDS[m.group(1)] in known:
             continue
+        # "two strikes" is what the row is called, not a count of anything.
+        after = m.group(2).split()
+        if after and f"{m.group(1)} {after[0].rstrip('.,')}" in _fold(" ".join(_prose(facts))):
+            continue
         run = re.search(r"straight|consecutive|in a row|seasons?|years?|times", m.group(2))
         return (UNLICENSED if run else UNVERIFIED), f"no fact holds '{m.group(0)}'"
     if m := re.search(
@@ -1218,8 +1243,14 @@ _SAME_STAT = tuple(
         "whiff whiffs whiffed whiffing miss misses missed missing",
         "contact connects connect connected connecting",
         "pa plate appearances trips",
+        "ab at-bat at-bats bat bats batted",
         "runs run scored scores score averaged averages rpg",
         "velo velocity",
+        "sv save saves saved",
+        "ip inning innings threw pitched",
+        "usage use uses used throw throws thrown",
+        "hit hits",
+        "starts started starter",
         "leader lead leads trail trails trailed trailing back behind ahead",
         "first_half second_half half break all-star",
         "left-handers left-hander lefties lefty left-handed vs_l lhp southpaws",
@@ -1350,7 +1381,7 @@ def _crossed_measure(sentence: str, facts: dict[str, Any]) -> str | None:
 
 
 _AHEAD = re.compile(
-    r"\b(?:leads?|led|ahead of|in front of|tops?|above|(trails?|trailed|behind|back of|below))\b"
+    r"\b(?:leads?|led|ahead of|in front of|tops|(trails?|trailed|behind|back of))\b"
 )
 
 
@@ -1376,7 +1407,7 @@ def _standing(sentence: str, mentions: list[tuple[int, _Entity]]) -> tuple[bool,
 
 
 def _unearned(
-    sentence: str, facts: dict[str, Any], mentions: list[tuple[int, _Entity]]
+    sentence: str, facts: dict[str, Any], mentions: list[tuple[int, _Entity]], before: str
 ) -> tuple[str, str] | None:
     """Why a sentence no check objected to still isn't shown by the facts.
 
@@ -1416,7 +1447,12 @@ def _unearned(
     of_club = {abs(float(m.group(0))) for m in _reals(sentence)} & clubs
     if club and scalars.get("player_name") and not his and not of_club:
         return UNVERIFIED, f"the facts are about {scalars['player_name']}, not the club"
+    if astray := _misplaced(sentence, facts, mentions, before):
+        return UNVERIFIED, astray
     compared = _compare_sides(sentence, facts) or _standing(sentence, mentions)
+    unproven = _own_proof(sentence, facts, _homes(facts)[1], before)
+    if unproven and not compared:
+        return unproven
     if compared:
         return None if compared[0] else (CONTRADICTED, compared[1])
     counted = [
@@ -1430,6 +1466,7 @@ def _unearned(
         or _DECISION.search(low)
         or (any(e.rank for _, e in mentions) and (_LEADS.search(low) or _SECOND.search(low)))
         or _THAN.search(low)
+        or _BEST.search(low)  # settled just above
         or re.search(rf"\b(?:{'|'.join(_WORDS)})\b", low)
     )
     if m := (_GRADED.search(low) and not counted and _PAST_THE_PAIR.search(low)):
@@ -1440,6 +1477,361 @@ def _unearned(
     return None
 
 
+_TOKEN = re.compile(r"[a-z][a-z'-]*|(?<![\d.])(?:18|19|20)\d\d(?!\d|\.\d)")
+_BREAK = re.compile(r"[,;:()]\s|\s[\u2014\u2013-]\s|[.!?](?:\s|$)| (?:while|but|and|then) ")
+# A number to be reached, not one that was.
+_AIMED_AT = re.compile(r"milestone|goal|threshold|next_|_next|would_be")
+# The distance between two rows belongs to both of them.
+_BETWEEN = re.compile(rf"{_ACROSS_KEY.pattern}|back|behind|margin")
+_AMONG = re.compile(
+    r"\b(?:among|of all|than (?:most|all|any)|every|leads? (?:all )?)\s?(?:other )?"
+    r"(hitters?|pitchers?|relievers?|starters?|catchers?|outfielders?|infielders?|rookies?)\b"
+)
+_AIMS = re.compile(
+    r"\b(?:from|to|reach\w*|away|short|shy|needs?|toward|pass(?:es|ing)?|chas\w+|until|next|mark|"
+    r"milestone|would|club)\b"
+)
+_HANDLES = frozenset(
+    re.findall(
+        r"[a-z]+",
+        """
+        a after and before best change count current first game games high
+        in last low name number of padre padres per player rank sd
+        season stat team teams the to total value year
+        """,
+    )
+)
+
+
+def _tokens(text: str) -> set[str]:
+    words = {w.removesuffix("'s").strip("'-") for w in _TOKEN.findall(_fold(text))}
+    words |= {p for w in words for p in w.split("-")}
+    words |= {p for w in words if w in _CLUBS for p in _CLUBS[w].split("-")}
+    words |= {w.rstrip("s") for w in words}
+    return {
+        w for w in words if len(w) > 1 and w not in _STOP - {"after", "before", "since", "until"}
+    }
+
+
+def _alike(words: set[str]) -> set[str]:
+    return words.union(*(row for row in _SAME_STAT if row & words))
+
+
+def _segments(text: str) -> list[tuple[int, int]]:
+    cuts = [0, *(m.end() for m in _BREAK.finditer(text)), len(text)]
+    return [(a, b) for a, b in pairwise(cuts) if text[a:b].strip()]
+
+
+def _homes(facts: dict[str, Any]) -> tuple[dict[float, list[tuple[str, set[str]]]], set[str]]:
+    """Where each stored number lives, and the words that tell one place from another.
+
+    A home is a table cell (its row and column labels), a named field, or the clause of the
+    engine's own sentence. Words every row shares tell nothing apart, so they are left out.
+    """
+    homes: dict[float, list[tuple[str, set[str]]]] = {}
+
+    def keep(value: float, key: str, words: set[str]) -> None:
+        for v in {abs(value), round(abs(value) * 100, 1)} if 0 < abs(value) < 1 else {abs(value)}:
+            homes.setdefault(v, []).append((key, _alike(words)))
+
+    apart: set[str] = set()
+    rows, cols = facts.get("rows"), facts.get("columns")
+    if isinstance(rows, list) and isinstance(cols, list):
+        heads = [
+            f"{c.get('key', '')} {c.get('label', '')}" if isinstance(c, dict) else str(c)
+            for c in cols
+        ]
+        heads = [h.replace("_", " ") for h in heads]
+        labels = [
+            _tokens(" ".join(str(c) for c in row if isinstance(c, str) and not _values_in(c)))
+            | _tokens(str(row[0]))
+            for row in rows
+            if isinstance(row, list) and row
+        ]
+        shared = set.intersection(*labels) if len(labels) > 1 else set()
+        if len(labels) > 1:
+            apart |= set().union(*labels) - shared
+        if len(heads) > 2:
+            apart |= set().union(*(_tokens(h) for h in heads[1:])) - _HANDLES
+        kept = [r for r in rows if isinstance(r, list) and r]
+        for i, (row, label) in enumerate(zip(kept, labels, strict=True)):
+            for head, cell in zip(heads, row, strict=False):
+                for v in _values_in(str(cell)) if cell is not None else []:
+                    keep(v, f"row {i}", label | _tokens(head))
+    names = {k: v for k, v in _scalars(facts).items() if isinstance(v, str) and k.endswith("_name")}
+    if len(names) > 1:
+        each = [_tokens(n) for n in names.values()]
+        apart |= set().union(*each) - set.intersection(*each)
+    # A field with no owner in its name is the card's own subject's.
+    own = _tokens(" ".join(str(_scalars(facts).get(k) or "") for k in ("player_name", "level")))
+    for k, v in _keyed({k: v for k, v in _scalars(facts).items() if k not in {"rows", "games"}}):
+        words = _tokens(k.replace("_", " "))
+        apart |= words - _HANDLES
+        owner = [n for key, n in names.items() if k.strip().startswith(f"{key[:-5]}_")]
+        keep(v, k.strip(), words | (_tokens(" ".join(owner)) if owner else own))
+    for text in _prose({k: v for k, v in facts.items() if k not in {"rows", "columns"}}):
+        text = _THOUSANDS.sub("", text)
+        lead: set[str] = set()
+        for a, b in _segments(text):
+            held = _reals(text[a:b])
+            for m in held:
+                keep(float(m.group(0)), "prose", _tokens(text[a:b]) | lead)
+            # "Raking at AA: .301 AVG, 10 HR" says where once, for every number that follows.
+            lead = lead if held else lead | _tokens(text[a:b])
+            if re.search(r"[.!?;]\s*$", text[a:b]):
+                lead = set()
+    wide = _alike(
+        _tokens(
+            " ".join(
+                str(facts.get(k) or "")
+                for k in ("title", "subtitle", "population_label", "entity", "date_label")
+            )
+        )
+    )
+    rowed = set().union(*labels) - shared if apart and isinstance(rows, list) and cols else set()
+    return homes, _alike(apart) - (wide - rowed)
+
+
+_BEST = re.compile(r"\b(?:best|worst|most|least|fewest|highest|lowest|biggest|largest|longest)\b")
+_ON_DAY = re.compile(
+    r"\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.? (\d{1,2})(?:st|nd|rd|th)?\b"
+)
+
+
+_WHEN = frozenset({"before", "after", "pre", "post", "then", "now", "home", "road", "previous"})
+_EACH = re.compile(r"\b(?:a|per|each|every) (year|season|month|week|game|start|night|day|inning)\b")
+
+
+def _by_column(sentence: str, facts: dict[str, Any], before: str) -> tuple[str, str] | None:
+    """The same questions for a table that puts its two times or places in columns."""
+    rows, cols = facts.get("rows"), facts.get("columns")
+    low = _fold(sentence)
+    texts = _fold(" ".join(_prose(facts)))
+    m = _EACH.search(low)
+    fields = f"{texts} {' '.join(_scalars(facts))}"
+    if m and _reals(sentence) and not re.search(rf"(?:per|a|each|every)[ _]{m.group(1)}", fields):
+        return UNVERIFIED, f"the facts give no rate '{m.group(0)}'"
+    if not isinstance(rows, list) or not isinstance(cols, list):
+        return None
+    heads = [
+        _tokens(" ".join(map(str, c.values()))) if isinstance(c, dict) else _tokens(str(c))
+        for c in cols
+    ]
+    when = {i: h & _WHEN for i, h in enumerate(heads) if i and h & _WHEN}
+    if len(when) < 2:
+        return None
+    cells = [
+        (r, i, {abs(v) for v in _values_in(str(row[i]))})
+        for r, row in enumerate(rows)
+        if isinstance(row, list)
+        for i in when
+        if i < len(row)
+    ]
+
+    def at(size: float) -> set[tuple[int, int]]:
+        return {(r, i) for r, i, held in cells if size in held}
+
+    said = _tokens(f"{before} {sentence}") & _WHEN
+    moved = re.search(r"\bfrom [$]?([\d.]*\d)\S* to [$]?([\d.]*\d)", low)
+    if moved:
+        start, end = at(float(moved.group(1))), at(float(moved.group(2)))
+        same = [(a, b) for a in start for b in end if a[0] == b[0]]
+        if same and all(a[1] > b[1] for a, b in same):
+            return CONTRADICTED, f"the facts go from {moved.group(2)} to {moved.group(1)}"
+        return None
+    for a, b in _segments(sentence):
+        part = sentence[a:b]
+        for m in _reals(part):
+            spots = at(abs(float(m.group(0))))
+            near = _tokens(part) & _WHEN or said
+            if not spots or re.search(r"\b(?:from|than) $", _fold(part[: m.start()])):
+                continue
+            if not near:
+                return UNVERIFIED, f"{m.group(0)} covers only part of the card"
+            if not any(near & when[i] for _, i in spots):
+                return (
+                    CONTRADICTED,
+                    f"{m.group(0)} is kept for '{' '.join(when[next(iter(spots))[1]])}'",
+                )
+    return None
+
+
+def _other_row(sentence: str, facts: dict[str, Any]) -> str | None:
+    """One number, one row named, and the number is kept in a different row only."""
+    rows = [r for r in facts.get("rows") or [] if isinstance(r, list) and r]
+    each = [_tokens(str(r[0])) for r in rows]
+    if len(each) < 2 or _OTHER_SIDE.search(_fold(sentence)):
+        return None
+    shared = set.intersection(*each)
+    said = _tokens(sentence)
+    named = [i for i, w in enumerate(each) if w - shared and w - shared <= said]
+    sizes = [
+        abs(float(m.group(0)))
+        for m in _reals(sentence)
+        if not _MONTH_BEFORE.search(sentence[: m.start()])
+    ]
+    sizes = [v for v in sizes if not 1870 < v < 2100]
+    if len(named) != 1 or len(sizes) != 1:
+        return None
+    homes = {k for k, _ in _homes(facts)[0].get(sizes[0], []) if k != "prose"}
+    if homes and all(k.startswith("row ") for k in homes) and f"row {named[0]}" not in homes:
+        return f"{sizes[0]:g} is kept for {rows[int(min(homes)[4:])][0]}, not {rows[named[0]][0]}"
+    return None
+
+
+def _own_proof(
+    sentence: str, facts: dict[str, Any], apart: set[str], before: str
+) -> tuple[str, str] | None:
+    """A date, a result, a record or a superlative, each of which needs its own evidence."""
+    low = _fold(sentence)
+    if found := _by_column(sentence, facts, before):
+        return found
+    texts = [_fold(t) for t in _prose(facts)]
+    days = {(m.group(1), int(m.group(2))) for t in texts for m in _ON_DAY.finditer(t)}
+    for t in texts:
+        for _, month, day in re.findall(r"(\d{4})-(\d\d)-(\d\d)", t):
+            if 1 <= int(month) <= 12:
+                days.add((calendar.month_abbr[int(month)].lower(), int(day)))
+    for m in _ON_DAY.finditer(low):
+        if (m.group(1), int(m.group(2))) not in days:
+            return UNVERIFIED, f"the facts hold no such day ('{m.group(0)}')"
+    won, lost = (_scalars(facts).get(k, facts.get(k)) for k in ("wins", "losses"))
+    turned = won != lost and re.search(rf"(?<![\d-]){lost}-{won}(?![\d-])", low)
+    if turned and isinstance(won, int) and isinstance(lost, int):
+        return CONTRADICTED, f"the record in the facts is {won}-{lost}"
+    m = _OUTCOME.search(low)
+    if m and not _told_result(sentence, facts) and not re.match(r" (?:by )?\d", low[m.end() :]):
+        return UNVERIFIED, f"no check settles this result ('{m.group(0)}')"
+    if m := _BEST.search(low):
+        here = _alike(_tokens(sentence)) & apart
+        if not here and not _reals(sentence):
+            return UNVERIFIED, f"no check settles '{m.group(0)}'"
+        if not any(m.group(0) in t and here <= _alike(_tokens(t)) for t in texts):
+            return UNVERIFIED, f"no check settles '{m.group(0)}'"
+        if any(
+            len(set(re.findall(r"\b(?:18|19|20)\d\d\b", t))) > 1 for t in texts if m.group(0) in t
+        ):
+            years = set(re.findall(r"\b(?:18|19|20)\d\d\b", low))
+            keyed = {str(int(v)) for k, v in _keyed(_scalars(facts)) if m.group(0) in k}
+            if years and not years <= keyed:
+                return UNVERIFIED, f"no check settles the year of the '{m.group(0)}'"
+    return None
+
+
+def _misplaced(
+    sentence: str, facts: dict[str, Any], mentions: list[tuple[int, _Entity]], before: str
+) -> str | None:
+    """A word beside a number that belongs to some other number on the card."""
+    low = _fold(sentence)
+    homes, apart = _homes(facts)
+    scalars = _scalars(facts)
+    # What each row's label says that its neighbors' do not.
+    kept = [r for r in facts.get("rows") or [] if isinstance(r, list) and r]
+    each = [_tokens(str(row[0])) for row in kept]
+    shared = set.intersection(*each) if len(each) > 1 else set().union(*each)
+    labels = {f"row {i}": (words - shared) or words for i, words in enumerate(each)}
+    sided = {f"row {i}": {k[2:4] for k in _side_marks(str(row[0]))} for i, row in enumerate(kept)}
+    told_sides = {k[2:4] for k in _side_marks(f"{before} {sentence}")}
+    turned = bool(_OTHER_SIDE.search(low))
+    if (m := _AMONG.search(low)) and not re.search(
+        rf"\b{m.group(1).rstrip('s')}", _fold(json.dumps(facts, default=str))
+    ):
+        return f"the facts don't say who the place is among ('{m.group(1)}')"
+    # Each clause with its numbers; a clause with none belongs to the one on either side.
+    clauses: list[tuple[str, set[str], list[re.Match[str]]]] = []
+    for a, b in _segments(sentence):
+        part = re.sub(r"(?<=%) of (?:(?:his|her|their|the|all) )?\w+", "", sentence[a:b])
+        found = [
+            m
+            for m in _reals(part)
+            if not (1870 < float(m.group(0)) < 2100) and not _MONTH_BEFORE.search(part[: m.start()])
+        ]
+        clauses.append((part, _tokens(part) & apart, found))
+    for i, (part, words, found) in enumerate(clauses):
+        if not found:
+            continue
+        places = [homes.get(abs(float(m.group(0))), []) for m in found]
+        if any(_BETWEEN.search(k) for hs in places for k, _ in hs):
+            continue
+        for m, hs in zip(found, places, strict=True):
+            keys = [k for k, _ in hs if k != "prose"]
+            aimed = keys and all(_AIMED_AT.search(k) for k in keys)
+            if aimed and not _AIMS.search(_fold(part)) and part[m.end() : m.end() + 1] != "+":
+                return f"{m.group(0)} is a mark to reach in the facts, not one reached"
+        spare = [c[1] for c in clauses[max(i - 1, 0) : i] if not c[2]]
+        spare = [w for w in spare if w and not (i > 1 and clauses[i - 2][2])]
+        words = words.union(*spare)
+        named = _alike(_tokens(f"{before} {sentence}"))
+        for m, hs in zip(found, places, strict=True):
+            only = [k for k, _ in hs if k in labels]
+            # Any other field holding the number may be the whole-season figure.
+            elsewhere = any(k not in labels and k != "prose" for k, _ in hs)
+            aside = re.search(
+                r"\b(?:from|than|vs\.?|versus|against|avg|average|mean|median)(?: \w+)? ?[$]?$",
+                _fold(part[: m.start()]),
+            )
+            if not only or elsewhere or aside or turned:
+                continue
+            if not any(_alike(labels[k]) & named or sided[k] & told_sides for k in only):
+                where = " ".join(sorted(min((labels[k] for k in only), key=len))[:3])
+                return f"{m.group(0)} covers only part of the card ('{where}')"
+        rows = [{k for k, _ in hs if k in labels} for hs in places]
+        told_of = sum(bool(_alike(label) & named) for label in labels.values() if label)
+        apart_rows = len(rows) > 1 and all(rows) and not set.intersection(*rows)
+        aside = re.search(r"\b(?:from|than|vs|versus)\b", _fold(part))
+        if apart_rows and told_of < 2 and not aside and not turned:
+            return "these numbers come from different rows"
+        for m in found:
+            noun = re.match(r"[\s-]+([a-z]+)", _fold(part[m.end() :]))
+            size = abs(float(m.group(0)))
+            word = noun.group(1) if noun and size == int(size) else ""
+            measure = next((row for row in _SAME_STAT if word in row and "ahead" not in row), None)
+            if measure and homes.get(size) and not any(measure & h for _, h in homes[size]):
+                return f"the facts don't count {m.group(0)} in '{word}'"
+        since = re.search(r"\bsince\b|\buntil\b", _fold(part))
+        windows = _fold(f"{facts.get('claim_scope')} {facts.get('coverage')}")
+        placed = since and any(since.group(0) in home for hs in places for _, home in hs)
+        if since and not placed and since.group(0) not in windows:
+            return f"the facts don't say '{since.group(0)}' of {found[0].group(0)}"
+        single = [home for _, home in places[0]] if len(found) == 1 else []
+        single = single or [set().union(*(home for hs in places for _, home in hs))]
+        if not all(places) or any(words <= home for home in single):
+            continue
+        astray = min((words - home for home in single), key=len)
+        return f"the facts don't put '{', '.join(sorted(astray))}' with {found[0].group(0)}"
+    stated = " ".join(str(facts.get(k) or "") for k in ("claim_scope", "title", "subtitle"))
+    one_year = any(re.search(r"(?:^|_)(?:season|year)$", k) for k in scalars) or re.fullmatch(
+        r"\s*(?:season_)?(?:18|19|20)\d\d\s*", str(facts.get("claim_scope") or "")
+    )
+    career = re.search(r"career|franchise|all-?_?time", _fold(f"{stated} {' '.join(scalars)}"))
+    if re.search(r"\bthis (?:season|year)\b", low) and (career or not one_year):
+        return "the facts don't say this number is from one season"
+    told = _fold(" ".join(_prose({k: v for k, v in facts.items() if k != "rows"})))
+    if m := _LEADS.search(low):
+        first = any(e.rank == 1 for _, e in mentions)
+        if (
+            not first
+            and not _LEADS.search(told)
+            and not re.search(r"leader|_first", " ".join(scalars))
+        ):
+            return f"the facts don't say who is first ('{m.group(0)}')"
+    for m in _reals(sentence):
+        if not _ORDINAL.match(sentence, m.end()) or "percentile" in low:
+            continue
+        size = abs(float(m.group(0)))
+        keys = [k for k, _ in homes.get(size, []) if "rank" in k or "nth" in k]
+        if keys and all(_AIMED_AT.search(k) for k in keys) and not _AIMS.search(low):
+            return f"{m.group(0)} is a place to reach in the facts, not one held"
+    m = _AHEAD.search(low)
+    beside = m and any(p > m.end() for p, _ in mentions) and not _standing(sentence, mentions)
+    if m and beside and not re.search(r"behind|ahead|lead|trail|back", told):
+        return f"no check settles '{m.group(0)}'"
+    return None
+
+
+_MONTHS = tuple(m.lower() for m in calendar.month_name if m)
+
+
 def _vocabulary(facts: dict[str, Any]) -> set[str]:
     raw = json.dumps(facts, default=str, ensure_ascii=False)
     held = set(re.findall(r"[a-z_']+", _fold(raw)))
@@ -1447,6 +1839,7 @@ def _vocabulary(facts: dict[str, Any]) -> set[str]:
     held |= {w.rstrip("s") for w in held}
     held |= {w for h in held if h in _CLUBS for w in _CLUBS[h].split("-")}
     held |= set(re.findall(r"(?:left|right)-\w+", _fold(raw)))
+    held |= {full for full in _MONTHS if held & {full[:3], full[:4]}}
     held |= {"pct"} if "%" in raw else set()
     held |= {"petco", "home"} if re.search(r"\bhome\b|home_(?!r)", _fold(raw)) else set()
     return held.union(*(row for row in _SAME_STAT if row & held))
@@ -1475,6 +1868,7 @@ def check_claims(text: str, facts: dict[str, Any] | str) -> list[Claim]:
         sentence = _digits_for_counts(_digits_for_places(_years_for_seasons(stated, data)))
         # The "home" in "away from home" must not name the home row.
         sentence = re.sub(r"\b([Aa])way from home\b", r"\1way from Petco", sentence)
+        sentence = re.sub(r"\b([Hh])ome runs?\b", r"\1omers", sentence)
         if not re.search(r"\w", sentence):
             continue
         found = _license(sentence, data)
@@ -1493,7 +1887,7 @@ def check_claims(text: str, facts: dict[str, Any] | str) -> list[Claim]:
         said += f" {sentence}"
         if side and side[0] == CONTRADICTED:
             wrong = wrong or side[1]
-        wrong = wrong or _crossed_measure(sentence, data)
+        wrong = wrong or _crossed_measure(sentence, data) or _other_row(sentence, data)
         here = _mentions(sentence, entities)
         settles = _compare_sides(sentence, data) or _standing(sentence, here)
         if settles and not settles[0]:
@@ -1543,7 +1937,7 @@ def check_claims(text: str, facts: dict[str, Any] | str) -> list[Claim]:
                 else open_claim or "no fact bound"
             )
             out.append(Claim(stated, UNVERIFIED, why))
-        elif gap := _unearned(sentence, data, _mentions(sentence, entities)):
+        elif gap := _unearned(sentence, data, here, said):
             out.append(Claim(stated, *gap))
         else:
             out.append(Claim(stated, SUPPORTED))

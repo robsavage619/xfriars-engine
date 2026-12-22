@@ -93,6 +93,34 @@ def _ranks() -> dict[str, Any]:
     }
 
 
+def _months() -> dict[str, Any]:
+    return {
+        "columns": [{"key": "month"}, {"key": "avg", "label": "AVG"}, {"key": "pa", "label": "PA"}],
+        "rows": [["April", 0.281, 112], ["May", 0.344, 121], ["June", 0.302, 108]],
+        "headline": "Test Katsura hit .344 in May, his best month of 2026",
+        "claim_scope": "2026",
+        "facts": {"season": 2026, "player_name": "Test Katsura"},
+    }
+
+
+def _turn() -> dict[str, Any]:
+    return {
+        "columns": [{"key": "stat"}, {"key": "before"}, {"key": "after"}],
+        "rows": [["ERA", 4.61, 2.88], ["Walk rate %", 9.9, 8.4]],
+        "headline": "Test Katsura's ERA went from 4.61 to 2.88 after July 4",
+        "claim_scope": "2026",
+        "facts": {"season": 2026, "player_name": "Test Katsura"},
+    }
+
+
+def _chase() -> dict[str, Any]:
+    return {
+        "headline": "Test Katsura is 3 HR from 250 career home runs as a Padre",
+        "claim_scope": "franchise_1969",
+        "facts": {"player_name": "Test Katsura", "career_total": 247, "milestone": 250, "gap": 3},
+    }
+
+
 def _west() -> dict[str, Any]:
     return {
         "columns": [{"key": "team", "label": "Team"}, {"key": "wins", "label": "W"}, "record"],
@@ -124,6 +152,9 @@ def _west() -> dict[str, Any]:
         (_west(), "The Padres have won 90 games."),
         (_west(), "The Giants went 80-82."),
         (_ranks(), "Test Katsura is in the 59th percentile in xwOBA, avg percentile 45."),
+        (_months(), "Test Katsura hit .281 in April and .302 in June."),
+        (_turn(), "The walk rate went from 9.9% to 8.4%."),
+        (_chase(), "Test Katsura has 247 career home runs."),
     ],
 )
 def test_true_sentences_are_supported(facts: dict[str, Any], text: str) -> None:
@@ -188,6 +219,18 @@ def test_true_digits_in_a_false_sentence_are_refused(
         (_west(), "The Padres are ahead of the Dodgers.", True),
         (_west(), "The Padres have the second-best record in baseball.", False),
         (_ranks(), "Test Katsura is in the 59th percentile in Exit Velo.", True),
+        # A word on the card belongs to one number, not to every number.
+        (_months(), "Test Katsura hit .344 in June.", True),
+        (_months(), "Test Katsura hit .344 since May.", False),
+        (_months(), "Test Katsura hit .344 in 2026.", False),
+        (_months(), "Test Katsura had 121 hits in May.", False),
+        (_months(), "June was the best month for Test Katsura.", False),
+        (_months(), "Test Katsura has added 121 plate appearances a week.", False),
+        (_turn(), "Test Katsura had a 2.88 ERA before July 4.", True),
+        (_turn(), "Test Katsura has a 2.88 ERA in 2026.", False),
+        (_turn(), "The walk rate went from 8.4% to 9.9%.", True),
+        (_chase(), "Test Katsura has 250 career homers.", False),
+        (_chase(), "Test Katsura hit 247 homers this season.", False),
         # A denial is true when its content is false, so it is neither shown nor refused.
         (_home(), "Test Katsura does not have a .341 OBP on the road.", False),
     ],
