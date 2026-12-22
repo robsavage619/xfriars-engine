@@ -15,6 +15,7 @@ by looking is tested by ``search_test``, which repeats the whole search on shuff
 
 from __future__ import annotations
 
+import math
 import sys
 from collections.abc import Callable
 from datetime import date, timedelta
@@ -34,8 +35,13 @@ if TYPE_CHECKING:
 SEED = 2026
 REPS = 2000
 BREAK_REPS = 1000
-SEARCH_REPS = 1999
+SEARCH_REPS = 19_999
 MIN_SIDE_PA = 50
+# The 2026 season as published has 99.4% of official plate appearances, and its thinnest month
+# lacks a result or an expected value on 0.6% of batted balls. A ball in play with no result is
+# counted as a sacrifice bunt and leaves every rate, so a missing month raises no other error.
+MIN_PA_SHARE = 0.98
+MAX_BIP_SHORT = 0.02
 MIN_SIDE_GAMES = 20
 NEAR_DAYS = 7
 _PA = "_turn_pa"
@@ -251,11 +257,16 @@ class Profile(_Strict):
     break_high: date
     share_near_chosen: float
     best_change: Band
-    """Change at the best split, its interval widened for having searched dates and measures."""
+    """Change at the split that stands out most for its position, its interval widened for the
+    dates and measures searched. ``best`` is the split explaining most variation, often another."""
+    best_change_last_before: date
+    """Last game day before the split ``best_change`` is measured at."""
     p_best_date: float
     """Share of shuffled seasons whose best split on this measure is at least as strong."""
     p_any_measure: float
     """The same, against the best split on any measure in ``profiles``."""
+    p_error: float
+    """Standard error of ``p_any_measure`` from using a finite number of shuffles."""
     supports: list[Literal["change", "cannot_tell"]]
     method: str
 
@@ -450,8 +461,37 @@ def compose(
     }
 
 
+def _search_measures(m: np.ndarray) -> list[tuple[str, np.ndarray, np.ndarray, int]]:
+    """Name, per-game value, weight and places of each measure in the date search.
+
+    These are all the measures ``change`` compares: leaving one out would report the best of
+    eight looks as the best of fewer.
+    """
+    g = {c: m[:, i] for i, c in enumerate((*_COLS, "rf", "ra", "tg"))}
+
+    def per_game(num: str, den: str, k: float = 1.0) -> np.ndarray:
+        return k * np.divide(g[num], g[den], out=np.zeros(len(m)), where=g[den] > 0)
+
+    woba, xwoba = per_game("num", "den"), per_game("xnum", "xden")
+    return [
+        ("runs_per_game", g["rf"], g["tg"], 2),
+        ("woba", woba, g["den"], 3),
+        ("xwoba", xwoba, g["xden"], 3),
+        ("k_pct", per_game("k", "pa", 100), g["pa"], 1),
+        ("bb_pct", per_game("bb", "pa", 100), g["pa"], 1),
+        ("babip", per_game("hits", "babip_den"), g["babip_den"], 3),
+        ("xwoba_contact", per_game("xnum_bip", "xbip"), g["xbip"], 3),
+        ("woba_minus_xwoba", woba - xwoba, g["den"], 3),
+    ]
+
+
 def search_test(
-    y: np.ndarray, w: np.ndarray, cuts: np.ndarray, block: np.ndarray, rng: np.random.Generator
+    y: np.ndarray,
+    w: np.ndarray,
+    cuts: np.ndarray,
+    block: np.ndarray,
+    rng: np.random.Generator,
+    reps: int = SEARCH_REPS,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
     """Test each measure's best split against the best split of shuffled seasons.
 
@@ -465,6 +505,7 @@ def search_test(
         cuts: Games before each candidate split.
         block: Series label per game.
         rng: Seeded generator.
+        reps: Shuffled seasons.
 
     Returns:
         Change at every cut and its half-width after the search (measures by cuts), then per
@@ -472,8 +513,8 @@ def search_test(
     """
     n = y.shape[1]
     series = [np.flatnonzero(block == b) for b in np.unique(block)]
-    diffs = np.empty((SEARCH_REPS + 1, y.shape[0], len(cuts)))
-    for i in range(SEARCH_REPS + 1):
+    diffs = np.empty((reps + 1, y.shape[0], len(cuts)))
+    for i in range(reps + 1):
         o = np.concatenate([series[j] for j in rng.permutation(len(series))]) if i else np.arange(n)
         cw, cs = np.cumsum(w[:, o], 1), np.cumsum((w * y)[:, o], 1)
         w1, s1 = cw[:, cuts - 1], cs[:, cuts - 1]
@@ -482,8 +523,8 @@ def search_test(
     t = np.abs(diffs) / se
     peak = t.max(2)
     family = peak[1:].max(1)
-    p_date = (1 + (peak[1:] >= peak[0] - 1e-12).sum(0)) / (SEARCH_REPS + 1)
-    p_any = (1 + (family[:, None] >= peak[0] - 1e-12).sum(0)) / (SEARCH_REPS + 1)
+    p_date = (1 + (peak[1:] >= peak[0] - 1e-12).sum(0)) / (reps + 1)
+    p_any = (1 + (family[:, None] >= peak[0] - 1e-12).sum(0)) / (reps + 1)
     return diffs[0], np.quantile(family, 0.95) * se, t[0].argmax(1), p_date, p_any
 
 
@@ -533,10 +574,11 @@ def _profile(
     rng: np.random.Generator,
     places: int,
     cuts: np.ndarray,
-    searched: tuple[float, float, float, float],
+    searched: tuple[int, float, float, float, float],
 ) -> Profile:
     n = len(days)
-    change, half, p_date, p_any = searched
+    at, change, half, p_date, p_any = searched
+    error = math.sqrt(p_any * (1 - p_any) / SEARCH_REPS)
     best, m1, m2, fit = best_break(y, w, cuts)
     rank = int(np.sum(fit > fit[[days[c - 1] for c in cuts].index(chosen)])) + 1
     picks = []
@@ -569,9 +611,12 @@ def _profile(
             lo=round(change - half, places),
             hi=round(change + half, places),
         ),
+        best_change_last_before=days[at - 1],
         p_best_date=round(p_date, 4),
         p_any_measure=round(p_any, 4),
-        supports=["change"] if p_any <= 0.05 else ["cannot_tell"],
+        p_error=round(error, 4),
+        # A p this close to the line could land on either side of it with another seed.
+        supports=["change"] if p_any + 3 * error <= 0.05 else ["cannot_tell"],
         method=(
             f"Every game day with {MIN_SIDE_GAMES} or more games on each side is a candidate;"
             " fit is the share of game-to-game variation two means explain. The break range is"
@@ -580,7 +625,9 @@ def _profile(
             " of the chosen date. best_change is the change at the split that stands out most"
             f" for its position; its p-values repeat the whole date search on {SEARCH_REPS}"
             " seasons with the order of series shuffled, and its interval covers every date and"
-            " measure searched."
+            " all of the measures the record compares. Series stay whole because games against"
+            " one opponent share its pitchers and park; shuffling single games would treat them"
+            " as unrelated and make chance look rarer than it is."
         ),
     )
 
@@ -604,12 +651,13 @@ def export_turnaround(
     """Write ``turnaround-<season>.json``: the Padres offense before and after a split date.
 
     Raises:
-        ExportError: If the Padres filter cannot be proven, the wOBA fit fails, or the split
-            leaves too few games on a side.
+        ExportError: If the Padres filter cannot be proven, Padres hitting is missing from the
+            store, the wOBA fit fails, or the split leaves too few games on a side.
     """
     try:
         proof = prove_padres_filter(conn, season)
         build_outcomes(conn, season)
+        refuse_missing(conn, season)
         rec = _build(conn, season, last_before, proof)
     finally:
         conn.execute(f"DROP TABLE IF EXISTS {_LAB}")
@@ -773,16 +821,7 @@ def _build(
         )
         for r, m in zip(pad, pm, strict=True)
     ]
-    ones = np.ones(len(pad))
-    with np.errstate(divide="ignore", invalid="ignore"):
-        gw = np.nan_to_num(pm[:, ci["num"]] / pm[:, ci["den"]])
-        gx = np.nan_to_num(pm[:, ci["xnum"]] / pm[:, ci["xden"]])
-    measures = [
-        ("runs_per_game", pm[:, -3], ones, 2),
-        ("woba", gw, pm[:, ci["den"]], 3),
-        ("xwoba", gx, pm[:, ci["xden"]], 3),
-        ("k_pct", 100 * pm[:, ci["k"]] / pm[:, ci["pa"]], pm[:, ci["pa"]], 1),
-    ]
+    measures = _search_measures(pm)
     n = len(pdays)
     cuts = np.array(
         [k for k in range(MIN_SIDE_GAMES, n - MIN_SIDE_GAMES + 1) if pdays[k - 1] != pdays[k]]
@@ -798,9 +837,9 @@ def _build(
     profiles = [
         _profile(
             name, y, w, pdays, last_before, rng, places, cuts,
-            (float(diff[i, top[i]]), float(half[i, top[i]]), float(p_date[i]), float(p_any[i])),
+            (int(cuts[k]), float(diff[i, k]), float(half[i, k]), float(p_date[i]), float(p_any[i])),
         )
-        for i, (name, y, w, places) in enumerate(measures)
+        for i, ((name, y, w, places), k) in enumerate(zip(measures, top, strict=True))
     ]  # fmt: skip
     first_after = next(d for d in pdays if d > last_before)
     return TurnaroundCase(
@@ -923,6 +962,46 @@ def _hitters(
             out[3].append(h)
     key: Callable[[Hitter], int] = lambda h: -(h.before.pa + h.after.pa)  # noqa: E731
     return tuple(sorted(lst, key=key) for lst in out)  # type: ignore[return-value]
+
+
+def refuse_missing(conn: duckdb.DuckDBPyConnection, season: int) -> None:
+    """Stop when Padres plate appearances or batted-ball values are missing from the store.
+
+    Every game can have pitches while one hitter, or one month's batted balls, is absent; the
+    before and after then compare different hitters. Needs :func:`build_outcomes` to have run.
+
+    Raises:
+        ExportError: Naming the hitters or the months that are short.
+    """
+    rows = conn.execute(
+        f"""WITH f AS (SELECT batter_id, count(*) FILTER (WHERE outcome IS NOT NULL) AS n
+          FROM {_PA} JOIN {_LAB} l USING (game_pk, batter_id) WHERE l.side = 'P' GROUP BY 1)
+        SELECT any_value(s.player_name), sum(s.pa), coalesce(any_value(f.n), 0)
+        FROM player_season_batting s LEFT JOIN f ON f.batter_id = s.player_id
+        WHERE s.season = ? AND s.team_id = ? GROUP BY s.player_id
+        ORDER BY sum(s.pa) - coalesce(any_value(f.n), 0) DESC""",
+        [season, PADRES_TEAM_ID],
+    ).fetchall()
+    official, found = sum(r[1] for r in rows), sum(r[2] for r in rows)
+    if not official:
+        raise ExportError(f"no official Padres plate appearances for {season}")
+    if found < MIN_PA_SHARE * official:
+        worst = ", ".join(f"{n} {int(f)} of {int(o)}" for n, o, f in rows[:3] if f < o)
+        raise ExportError(
+            f"pitch data holds {int(found)} of {int(official)} official Padres plate appearances;"
+            f" shortest: {worst}"
+        )
+    months = conn.execute(
+        f"""SELECT month(p.game_date), count(*),
+          count(*) FILTER (WHERE events IS NULL OR x IS NULL) AS short
+        FROM {_PA} p JOIN {_LAB} l USING (game_pk, batter_id)
+        WHERE l.side = 'P' AND outcome = 'bip' AND events IS DISTINCT FROM 'sac_bunt'
+        GROUP BY 1 HAVING short > ? * count(*) ORDER BY 1""",
+        [MAX_BIP_SHORT],
+    ).fetchall()
+    if months:
+        said = ", ".join(f"month {m}: {miss} of {n}" for m, n, miss in months)
+        raise ExportError(f"Padres batted balls without a result or expected value: {said}")
 
 
 def _coverage(conn: duckdb.DuckDBPyConnection, season: int, proof: FilterProof) -> Coverage:

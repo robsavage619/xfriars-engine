@@ -2,14 +2,20 @@ from __future__ import annotations
 
 import duckdb
 import numpy as np
+import pytest
 
+from padres_analytics.export import ExportError
+from padres_analytics.export.chase import _LAB
 from padres_analytics.export.turnaround import (
     _COLS,
     _PA,
+    _metrics,
+    _search_measures,
     best_break,
     build_outcomes,
     compose,
     decompose,
+    refuse_missing,
     search_test,
 )
 
@@ -95,7 +101,9 @@ def test_the_best_date_of_a_level_season_is_not_a_change() -> None:
     for seed in range(40):
         for jump in (0.0, 2.0):
             y, series = _season(seed, jump)
-            diff, half, top, p, _ = search_test(y, w, cuts, series, np.random.default_rng(seed))
+            diff, half, top, p, _ = search_test(
+                y, w, cuts, series, np.random.default_rng(seed), 1999
+            )
             apart = abs(diff[0, top[0]]) > half[0, top[0]]
             assert apart == (p[0] <= 0.05) or abs(p[0] - 0.05) < 0.01
             if jump:
@@ -104,6 +112,19 @@ def test_the_best_date_of_a_level_season_is_not_a_change() -> None:
                 level += apart
     assert level <= 6
     assert jumped >= 28
+
+
+def test_the_date_search_covers_every_measure_the_record_compares() -> None:
+    """Showing eight measures and searching four makes the best one look rarer than it is."""
+    rng = np.random.default_rng(3)
+    m = rng.integers(20, 40, (30, len(_COLS) + 3)).astype(float)
+    m[:, _COLS.index("xden")] = m[:, _COLS.index("den")]
+    m[:, -1] = 1
+    sums = {c: m[:, i].sum(keepdims=True) for i, c in enumerate((*_COLS, "rf", "ra", "tg"))}
+    compared = {k: v[0] for k, v in _metrics(sums).items() if k != "runs_against_per_game"}
+    searched = {name: np.average(y, weights=w) for name, y, w, _ in _search_measures(m)}
+    assert searched.keys() == compared.keys()
+    assert all(abs(searched[k] - compared[k]) < 1e-9 for k in compared)
 
 
 def test_new_hitters_are_not_counted_as_the_same_hitters_improving() -> None:
@@ -119,3 +140,36 @@ def test_new_hitters_are_not_counted_as_the_same_hitters_improving() -> None:
     better = compose(rate * den0, den0, (rate + 0.03) * den0, den0, den0[0] > 0)
     assert abs(better["same_hitters"][0] - 0.03) < 1e-12
     assert abs(better["playing_time"][0]) < 1e-12
+
+
+def _stored(conn: duckdb.DuckDBPyConnection) -> None:
+    """Two Padres hitters, 100 plate appearances each, half of them balls in play."""
+    conn.execute(
+        "CREATE OR REPLACE TEMP TABLE _turn_pa AS SELECT 1 AS game_pk, 7 + i // 100 AS batter_id, "
+        "make_date(2026, 7 + (i % 100) // 50, 1) AS game_date, "
+        "if(i % 2 = 0, 'bip', 'k') AS outcome, "
+        "'single' AS events, 0.3 AS x FROM range(200) t(i)"
+    )
+    conn.execute(
+        f"CREATE OR REPLACE TEMP TABLE {_LAB} AS SELECT 1 AS game_pk, unnest([7, 8]) AS batter_id, "
+        "'P' AS side"
+    )
+    conn.execute(
+        "CREATE OR REPLACE TEMP TABLE player_season_batting AS SELECT 2026 AS season, "
+        "135 AS team_id, "
+        "p AS player_id, 'Hitter ' || p AS player_name, 101 AS pa FROM (SELECT unnest([7, 8]) AS p)"
+    )
+
+
+def test_a_missing_hitter_or_month_stops_the_export() -> None:
+    conn = duckdb.connect()
+    _stored(conn)
+    refuse_missing(conn, 2026)  # 200 of 202: the usual few automatic walks
+    conn.execute("DELETE FROM _turn_pa WHERE batter_id = 8 AND month(game_date) = 8")
+    with pytest.raises(ExportError, match=r"150 of 202 .*Hitter 8 50 of 101"):
+        refuse_missing(conn, 2026)
+    for column in ("events", "x"):
+        _stored(conn)
+        conn.execute(f"UPDATE _turn_pa SET {column} = NULL WHERE month(game_date) = 8")
+        with pytest.raises(ExportError, match="month 8: 50 of 50"):
+            refuse_missing(conn, 2026)

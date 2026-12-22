@@ -120,7 +120,7 @@ def _shift(
 def plate_shifts(
     conn: duckdb.DuckDBPyConnection, player_id: int, season: int, as_of: date
 ) -> list[Shift]:
-    """On-base, walk and strikeout shifts from games up to ``as_of``."""
+    """On-base, walk and strikeout shifts in his games through ``as_of``."""
     log = conn.execute(
         """
         SELECT game_date, hits + bb + hbp, ab + bb + hbp, bb FROM player_game_batting

@@ -978,7 +978,7 @@ def _windows(s: Shift) -> tuple[tuple[float, int], tuple[float, int], list[float
 def _change_windows(
     ctx: _Ctx, pid: int
 ) -> tuple[tuple[float, int], tuple[float, int], list[float], tuple[str, str]] | None:
-    """The change card's two stretches for one hitter, re-derived from games up to ``as_of``.
+    """The change card's two stretches for one hitter, re-derived for games through ``as_of``.
 
     Returns ``((sum_before, pa_before), (sum_recent, pa_recent), rolling_rates,
     (first_recent_date, last_date))`` for his strongest measure, or None without two
