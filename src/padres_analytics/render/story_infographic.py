@@ -527,10 +527,14 @@ def compose(angle: StoryAngle) -> str:
 
     # confidence + caveat strip
     c.line(_ML, y - _GAP + 6, _W - _MR, y - _GAP + 6, _HAIR)
-    conf_col = {"high": SLATE, "moderate": BROWN_DIM, "low": HOT}[angle.confidence]
-    c.text(_ML, y, f"CONFIDENCE: {angle.confidence.upper()}", 8.5, conf_col, w=700, ls=0.8)
+    # "high" grades the sample or split test, not whether the claim is true: never print it.
+    cautious = angle.confidence != "high"
+    if cautious:
+        conf_col = {"moderate": BROWN_DIM, "low": HOT}[angle.confidence]
+        c.text(_ML, y, f"CONFIDENCE: {angle.confidence.upper()}", 8.5, conf_col, w=700, ls=0.8)
     if angle.caveats:
-        c.text(_ML + 118, y, "· " + " · ".join(angle.caveats), 8.5, _MUTED)
+        strip = " · ".join(angle.caveats)
+        c.text(_ML + 118 if cautious else _ML, y, f"· {strip}" if cautious else strip, 8.5, _MUTED)
     y += 18
 
     # footer

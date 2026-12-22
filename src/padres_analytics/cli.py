@@ -1747,11 +1747,11 @@ def story_infographic_cmd(
 ) -> None:
     """Render the strongest defensible analytical infographic (or a forced angle).
 
-    Discovers candidate stories across lenses, picks the highest-interest one,
-    audits that every claimed number is on the card, then renders it.
+    Without --angle, only detectors that passed a noise test are eligible (ADR-018).
+    Audits that every claimed number is on the card, then renders it.
     """
     configure_logging()
-    from padres_analytics.detect.angles import discover
+    from padres_analytics.detect.angles import NOISE_TESTED, discover
     from padres_analytics.detect.reconcile import ReconcileError, verify_angle
     from padres_analytics.render.cards import RenderError
     from padres_analytics.render.story_infographic import card_stem, render_angle
@@ -1765,12 +1765,11 @@ def story_infographic_cmd(
         for note in refused:
             typer.echo(note, err=True)
 
-        if angle:
-            angles = [a for a in angles if a.key == angle]
+        angles = [a for a in angles if (a.key == angle if angle else a.key in NOISE_TESTED)]
         if not angles:
             typer.echo(
-                "No story to render (nothing cleared the gates, or unknown --angle). "
-                "Try 'pad discover' to see candidates.",
+                "No story to render (no noise-tested detector cleared the gates, or unknown "
+                "--angle). Run 'pad discover', then choose one with --angle.",
                 err=True,
             )
             raise typer.Exit(ERR)

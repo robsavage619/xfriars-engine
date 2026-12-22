@@ -21,6 +21,7 @@
 | [ADR-015](#adr-015-alpha-investing-the-search-pays-across-the-whole-season) | Alpha-investing: the search pays, across the whole season | 2026-08-16 | Decided (advisory) |
 | [ADR-016](#adr-016-the-luck-lenses-disclose-park-share-they-dont-silently-recompute-the-verdict) | The luck lenses disclose park share; they don't silently recompute the verdict | 2026-08-16 | Decided |
 | [ADR-017](#adr-017-the-research-worker-stays-fake-only) | The research worker stays fake-only | 2026-12-14 | Decided |
+| [ADR-018](#adr-018-no-detector-leads-until-it-passes-a-noise-test) | No detector leads until it passes a noise test | 2026-12-21 | Decided |
 
 Newest first is the bottom of the file. ADR-007, ADR-013 and ADR-015 are the
 multiplicity thread and read in that order; ADR-012 and ADR-016 are the two
@@ -321,3 +322,18 @@ FIP is a partial exception: unlike xwOBA it credits HR directly, and HR rate is 
 **What reopens it:** a new ADR that supersedes this one, written when there is a measured case where the paste loop cannot do the job, with a budget cap, a key handling plan and an egress allowlist entry stated up front. The worker core already holds the halt flag, the cost reservation and the outbox, so a later client would plug into the existing interface and change nothing else.
 
 **Not changed:** the worker core, its tables and its tests. Only the decision about a real client is closed.
+
+## ADR-018: No detector leads until it passes a noise test
+
+**Date:** 2026-12-21
+**Status:** Decided
+
+**Context:** `pad daily` queued whichever story ranked first. In 1,000 seasons with each hitter's games shuffled, the streak detector still found a "change" in 936. It takes the largest swing on the roster and tests it as if it were the only one examined. No other story detector had been run against noise, so barring the three streak detectors would only have moved an untested one to the front.
+
+**Decision:** `NOISE_TESTED` in `detect/angles.py` names the detectors whose stories can be picked without a person choosing them. It starts empty. `pad daily` names what it held and queues no story card. `pad story` needs `--angle`. `pad discover` still lists everything. Cards no longer print "CONFIDENCE: HIGH", because that label grades the sample or the split test and readers take it as odds that the claim is true.
+
+**To add a detector:** shuffle seasons in a way that removes the effect it claims, run them through the full `discover()`, and show it leads with that claim in at most 5 percent. Record how often it finds a real effect of the size it reports, and show it cannot lead with a stretch that ended more than 14 days ago.
+
+**Why not a stricter threshold:** a gate that held the streak detector to 5 percent false alarms found a true 200-point change about a quarter of the time. Fifteen games is too few.
+
+**Not changed:** detection thresholds, prediction logging, the cards already on the Board, and the other daily queues (leads and final-game cards).

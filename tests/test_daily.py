@@ -45,20 +45,40 @@ def _league(conn: duckdb.DuckDBPyConnection) -> None:
         )
 
 
-def test_run_briefing_queues_a_verified_story(padres_db: duckdb.DuckDBPyConnection) -> None:
-    """A clear change surfaces, verifies, gets an engagement-shaped post, lands on Board."""
-    _league(padres_db)
-    padres_db.execute("INSERT INTO team_rosters VALUES (1, 'Sheets, Gavin')")
+def _cold_stretch(conn: duckdb.DuckDBPyConnection) -> None:
+    """One hitter: fifteen hot games (.500), then fifteen cold ones (.000)."""
+    _league(conn)
+    conn.execute("INSERT INTO team_rosters VALUES (1, 'Sheets, Gavin')")
     _game = (
         "INSERT INTO player_game_batting (player_id, player_name, season, game_date, game_pk, "
         "ab, hits, bb, hbp, source, ingested_at) "
         "VALUES (1,'Sheets, Gavin',2026,?,?,4,?,0,0,'t',?)"
     )
-    for i in range(15):  # prior window: hot (.500), then recent window: cold (.000)
-        padres_db.execute(_game, [f"2026-06-{i + 1:02d}", i, 2, _NOW])
     for i in range(15):
-        padres_db.execute(_game, [f"2026-06-{i + 16:02d}", 100 + i, 0, _NOW])
+        conn.execute(_game, [f"2026-06-{i + 1:02d}", i, 2, _NOW])
+    for i in range(15):
+        conn.execute(_game, [f"2026-06-{i + 16:02d}", 100 + i, 0, _NOW])
 
+
+def test_run_briefing_holds_a_detector_with_no_noise_test(
+    padres_db: duckdb.DuckDBPyConnection,
+) -> None:
+    """The largest streak on the roster is what noise looks like, so it never queues itself."""
+    _cold_stretch(padres_db)
+    b = run_briefing(
+        padres_db, 2026, as_of=date(2026, 7, 5), out_dir=Path("/tmp"), render_fn=_stub_render
+    )
+    assert b.story is None and b.caption is None and b.image_path is None
+    assert any("Held" in n and "change (Gavin Sheets)" in n for n in b.notes)
+    assert not list_cards(padres_db)
+
+
+def test_run_briefing_queues_a_verified_story(
+    padres_db: duckdb.DuckDBPyConnection, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A noise-tested angle verifies, gets an engagement-shaped post, lands on Board."""
+    monkeypatch.setattr("padres_analytics.daily.NOISE_TESTED", frozenset({"change"}))
+    _cold_stretch(padres_db)
     b = run_briefing(
         padres_db, 2026, as_of=date(2026, 7, 5), out_dir=Path("/tmp"), render_fn=_stub_render
     )
@@ -136,6 +156,7 @@ def test_a_caption_number_with_no_stat_behind_it_is_never_queued(
         as_of=date(2026, 7, 5),
         stats=[Stat("chg_delta", 176, "pts", "points of OBP change", 60)],
     )
+    monkeypatch.setattr("padres_analytics.daily.NOISE_TESTED", frozenset({"change"}))
     monkeypatch.setattr("padres_analytics.daily.discover", lambda *_, **__: [angle])
     monkeypatch.setattr("padres_analytics.daily.verify_angle", lambda *_: None)
     monkeypatch.setattr("padres_analytics.daily.check_coherence", lambda *_: [])

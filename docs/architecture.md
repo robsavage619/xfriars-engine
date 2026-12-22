@@ -143,7 +143,8 @@ pad draft approve / pad post --live
 ```
 
 `pad daily` chains grade, discover, verify, render, caption, log, and queue to
-the Board, stopping at the human gate.
+the Board, stopping at the human gate. Only detectors in `NOISE_TESTED` can queue
+a story card, and that list is empty until one passes (ADR-018).
 
 ## Cards
 

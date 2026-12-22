@@ -20,7 +20,7 @@ from typing import TYPE_CHECKING, Any
 
 from padres_analytics.board import add_card
 from padres_analytics.caption import build_caption, caption_audit, first_reply
-from padres_analytics.detect.angles import StoryAngle, _stat_tokens, discover
+from padres_analytics.detect.angles import NOISE_TESTED, StoryAngle, _stat_tokens, discover
 from padres_analytics.detect.reconcile import ReconcileError, check_coherence, verify_angle
 from padres_analytics.ingest.runs import record_run
 from padres_analytics.predict import (
@@ -329,7 +329,15 @@ def _briefing(
         notes.append("No story cleared the significance gates today.")
         return Briefing(None, None, None, None, logged, graded, card, [], notes, skips)
 
-    chosen = angles[0]
+    held = [a for a in angles if a.key not in NOISE_TESTED]
+    if held:
+        names = ", ".join(f"{a.key} ({a.subject})" for a in held)
+        notes.append(f"Held, no noise test passed: {names}. 'pad discover' lists them.")
+    ready = [a for a in angles if a.key in NOISE_TESTED]
+    if not ready:
+        return Briefing(None, None, None, None, logged, graded, card, [], notes, skips)
+
+    chosen = ready[0]
     try:
         verify_angle(conn, chosen)
     except ReconcileError as exc:

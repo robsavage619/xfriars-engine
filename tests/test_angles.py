@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import date, datetime
 from typing import TYPE_CHECKING
 
@@ -156,6 +157,7 @@ def test_approach_outlier_uses_the_swing_decision_prior_not_wobas(
     assert ao.reliability == reliability(250, k=_APPROACH_PA_PRIOR)
     assert ao.reliability != reliability(250)  # != the stale wOBA-prior value
     assert _APPROACH_PA_PRIOR < REGRESSION_PA_PRIOR
+    assert "luck" not in ao.headline and "Pitchers" not in ao.thesis
 
 
 def test_no_story_below_threshold(padres_db: duckdb.DuckDBPyConnection) -> None:
@@ -169,6 +171,14 @@ def test_no_story_below_threshold(padres_db: duckdb.DuckDBPyConnection) -> None:
         _expected(padres_db, pid, f"P, {pid}", 300, 0.321, 0.321)
     angles = discover(padres_db, 2026, as_of=date(2026, 6, 20))
     assert not any(a.key in ("team_luck", "player_luck") for a in angles)
+
+
+def test_cards_never_print_high_confidence(padres_db: duckdb.DuckDBPyConnection) -> None:
+    """The label grades sample size, and a reader takes it as odds the claim is true."""
+    _seed(padres_db)
+    angle = discover(padres_db, 2026, as_of=date(2026, 6, 20))[0]
+    assert "CONFIDENCE" not in compose(replace(angle, confidence="high"))
+    assert "CONFIDENCE: LOW" in compose(replace(angle, confidence="low"))
 
 
 def test_render_audit_passes_for_real_angle(padres_db: duckdb.DuckDBPyConnection) -> None:
@@ -253,7 +263,8 @@ def test_change_fires_on_a_separable_split(padres_db: duckdb.DuckDBPyConnection)
     chg = next((a for a in angles if a.key == "change"), None)
     assert chg is not None
     assert chg.direction == "up"
-    assert chg.title == "FLIPPED A SWITCH"
+    assert chg.title == "ON-BASE UP"
+    assert "switch" not in chg.headline and "real" not in chg.thesis
     assert chg.reliability >= 0.80  # p_real gate
     assert not audit_angle(chg)
 

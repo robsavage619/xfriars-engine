@@ -839,13 +839,12 @@ def detect_approach_outlier(ctx: _Ctx) -> StoryAngle | None:
     weak = chase <= 50  # low percentile = chases a lot = a hole
     r = reliability(pa, k=_APPROACH_PA_PRIOR)
     headline = (
-        f"{full} is chasing at a {int(chase)}th-percentile rate — this one's real, not luck."
+        f"{full} is chasing at a {int(chase)}th-percentile rate."
         if weak
         else f"{full} runs a {int(chase)}th-percentile chase rate."
     )
     thesis = (
-        "Pitchers have found the edge of the zone and he's expanding. Fixable, "
-        "but it won't regress on its own."
+        "He goes after more pitches off the plate than most hitters do."
         if weak
         else "Elite plate discipline — a repeatable strength to build the lineup around."
     )
@@ -1034,14 +1033,12 @@ def detect_change(ctx: _Ctx) -> StoryAngle | None:
     up = delta > 0
     full = _full(name)
     headline = (
-        f"{full} has flipped a switch: {abs(delta)} points of on-base over his recent stretch."
-        if up
-        else f"{full} has cooled hard — {abs(delta)} points of on-base off his prior form."
+        f"{full}'s on-base is {'up' if up else 'down'} {abs(delta)} points over his recent stretch."
     )
-    swung = "stepped up" if up else "fallen off"
     thesis = (
-        f"The on-base line has {swung} sharply over his recent games — a split the "
-        "two-window test calls real. Whether it's a new level or variance needs more games."
+        f"His last {_CHANGE_WINDOW_GAMES} games against the {_CHANGE_WINDOW_GAMES} before. "
+        f"By chance alone, someone on a roster usually moves {_CHANGE_GATE_PTS} points or more, "
+        "so this doesn't show he changed."
     )
     # prior/recent/P(real) are provenance until the dedicated before/after panel
     # draws them; the headline delta is the one shown, audited claim for now.
@@ -1078,7 +1075,7 @@ def detect_change(ctx: _Ctx) -> StoryAngle | None:
     return StoryAngle(
         key="change",
         subject=full,
-        title="FLIPPED A SWITCH" if up else "HIT A WALL",
+        title="ON-BASE UP" if up else "ON-BASE DOWN",
         headline=headline,
         thesis=thesis,
         direction="up" if up else "down",
@@ -1542,6 +1539,11 @@ def _names(ctx: _Ctx) -> list[str]:
     lookup = {int(pid): name for pid, name in rows}
     return [lookup.get(int(pid), "") for pid in ctx.ids]
 
+
+# Detectors whose top story may be picked without a person choosing it. A key joins
+# once shuffled seasons run through discover() lead with its claim at most 5% of the
+# time; none has yet (ADR-018).
+NOISE_TESTED: frozenset[str] = frozenset()
 
 _DETECTORS = (
     detect_team_luck,

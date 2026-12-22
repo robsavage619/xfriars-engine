@@ -34,7 +34,9 @@ export function BoardCardTile({ card, onChanged }: { card: BoardCard; onChanged:
           ) : (
             <span className="badge badge-live">live · unofficial</span>
           )}
-          <span className="badge badge-dim">{card.confidence}</span>
+          {card.confidence !== "high" && (
+            <span className="badge badge-dim">{card.confidence}</span>
+          )}
           {card.status === "queued" && <span className="badge badge-queued">queued</span>}
         </div>
         <h3 className="card-title">{card.title}</h3>

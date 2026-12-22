@@ -174,15 +174,19 @@ def compose_manager(angle: StoryAngle) -> str:
     p.append(
         f'<line x1="{_ML}" y1="{y - 12:.1f}" x2="{_W - _MR}" y2="{y - 12:.1f}" stroke="{_HAIR}"/>'
     )
-    conf_col = {"high": SLATE, "moderate": BROWN_DIM, "low": NEGATIVE}[angle.confidence]
-    p.append(
-        f'<text x="{_ML}" y="{y:.1f}" font-size="8.5" fill="{conf_col}" font-weight="700" '
-        f'letter-spacing="0.8">CONFIDENCE: {angle.confidence.upper()}</text>'
-    )
-    if angle.caveats:
+    # "high" grades the sample or split test, not whether the claim is true: never print it.
+    cautious = angle.confidence != "high"
+    if cautious:
+        conf_col = {"moderate": BROWN_DIM, "low": NEGATIVE}[angle.confidence]
         p.append(
-            f'<text x="{_ML + 118}" y="{y:.1f}" font-size="8.5" fill="{TEXT_MUTED}">'
-            f"· {_esc(' · '.join(angle.caveats))}</text>"
+            f'<text x="{_ML}" y="{y:.1f}" font-size="8.5" fill="{conf_col}" font-weight="700" '
+            f'letter-spacing="0.8">CONFIDENCE: {angle.confidence.upper()}</text>'
+        )
+    if angle.caveats:
+        strip = _esc(" · ".join(angle.caveats))
+        p.append(
+            f'<text x="{_ML + 118 if cautious else _ML}" y="{y:.1f}" font-size="8.5" '
+            f'fill="{TEXT_MUTED}">{f"· {strip}" if cautious else strip}</text>'
         )
     y += 18
 

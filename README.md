@@ -250,7 +250,7 @@ Beyond that you build your own database: `uv run pad init` creates `padres.db`, 
 | [docs/ART_DIRECTION.md](docs/ART_DIRECTION.md) | Start here for new visual work, creative choices, eras and motion |
 | [docs/VISUAL_LIBRARY.md](docs/VISUAL_LIBRARY.md) | Card families and panel specs |
 | [docs/CAPTIONS.md](docs/CAPTIONS.md) | Caption structure and engagement |
-| [DECISIONS.md](DECISIONS.md) | 17 ADRs, the reasoning behind all of it |
+| [DECISIONS.md](DECISIONS.md) | 18 ADRs, the reasoning behind all of it |
 | [VOICE.md](VOICE.md) | Editorial voice, tweet and long-form, and the banned tells |
 
 Full index: [docs/README.md](docs/README.md).
