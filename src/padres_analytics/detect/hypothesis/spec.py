@@ -19,6 +19,8 @@ ALLOWED_LENSES: frozenset[str] = frozenset(
 class HypothesisWindow(BaseModel):
     """A rolling recency window (last-N-days) for a proposed metric."""
 
+    model_config = ConfigDict(extra="forbid")
+
     days: int = Field(ge=1, le=120)
 
 

@@ -279,3 +279,8 @@ def test_a_cause_is_refused_or_kept_never_dropped() -> None:
     again = HypothesisSpec.model_validate_json(spec.model_dump_json())
     assert again.predicts and again.predicts.value_col == "avg_hit_speed"
     assert spec.spec_hash() != _spec().spec_hash()
+
+
+def test_a_misspelled_window_key_is_refused() -> None:
+    with pytest.raises(ValueError, match="dayz"):
+        _spec(window={"days": 9, "dayz": 3})
