@@ -108,3 +108,64 @@ def test_rule_5_purchases_count_retirement_is_unknown_and_loans_are_ignored(db):
     assert state(db, "2026-04-02") == ("unknown", None)
     put(db, 5, "2026-05-01", "SFA", None, SD, pid=0)  # the feed's placeholder id
     assert 0 not in rh.resolve(db, date(2026, 5, 2), "dated")
+
+
+class Feed:
+    """The league feed, returning whatever wording it holds today."""
+
+    def __init__(self) -> None:
+        self.legs: list[dict[str, Any]] = []
+
+    def league_transaction_legs(self, start: date, end: date) -> list[dict[str, Any]]:
+        return self.legs
+
+
+def test_the_holder_follows_a_trade_through_correction_return_and_withdrawal(db):
+    feed = Feed()
+
+    def load(day: int, legs: list[dict[str, Any]]) -> dict[str, Any]:
+        feed.legs = legs
+        got = lt.load_window_range(
+            db, date(2026, 12, 8), date(2026, 12, 12), feed,
+            now=datetime(2026, 12, day), today=date(2026, 12, 20),
+        )  # fmt: skip
+        return got["windows"][0]
+
+    def holder(day: int) -> int | None:
+        got = rh.resolve(db, date(2026, 12, 20), "dated", known_at=datetime(2026, 12, day, 12)).get(
+            7
+        )
+        return got["team_id"] if got else None
+
+    def trade(to: int, tid: int = 1, pid: int = 7) -> dict[str, Any]:
+        return {
+            "transaction_id": tid, "txn_date": "2026-12-10", "effective_date": "2026-12-10",
+            "resolution_date": None, "type_code": "TR", "type_desc": "Trade",
+            "description": f"to {to}", "from_team_id": SD, "to_team_id": to,
+            "player_id": pid, "player_name": "P",
+        }  # fmt: skip
+
+    others = [trade(LAD, tid, tid) for tid in range(100, 120)]
+    put(db, 50, "2026-01-10", "SFA", None, SD)
+    load(13, [*others, trade(LAD)])
+    load(14, [*others, trade(142)])
+    load(15, [*others, trade(LAD)])
+    load(16, others)
+    assert load(17, [])["suspect"]
+    load(18, [*others, trade(LAD)])
+
+    wanted = {13: LAD, 14: 142, 15: LAD, 16: SD, 17: SD, 18: LAD}
+    assert {day: holder(day) for day in wanted} == wanted
+    events = db.execute("SELECT count(*) FROM transaction_leg_events").fetchone()
+    again = load(19, feed.legs)
+    assert (again["new"], again["changed"], again["withdrawn"]) == (0, 0, 0)
+    assert db.execute("SELECT count(*) FROM transaction_leg_events").fetchone() == events
+
+
+def test_a_replay_before_the_first_observation_says_it_cannot_answer(db):
+    put(db, 1, "2024-01-10", "SFA", None, SD)
+    first = db.execute("SELECT min(first_observed_at) FROM transaction_legs").fetchone()[0]
+    note = lt.basis_note(db, date(2024, 1, 9), "known")
+    assert note["answerable"] is False
+    assert str(first.date()) in str(note)
+    assert lt.basis_note(db, first.date(), "known")["answerable"] is True
