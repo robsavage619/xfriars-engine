@@ -55,8 +55,16 @@ class _Entity:
     rank: int | None = None
 
     @cached_property
+    def full(self) -> str:
+        return _fold(re.sub(r"\s*\([^)]*\)", "", self.label)).strip()
+
+    def same_as(self, other: _Entity) -> bool:
+        """The player's table row and his name key are one entity; two rows never are."""
+        return self.full in other.full or other.full in self.full
+
+    @cached_property
     def aliases(self) -> set[str]:
-        full = _fold(re.sub(r"\s*\([^)]*\)", "", self.label)).strip()
+        full = self.full
         words = [
             w for w in re.findall(r"[a-z'.-]+", full) if w.strip(".") not in {"jr", "sr", "ii"}
         ]
@@ -312,10 +320,12 @@ def _stems(names: dict[str, str]) -> set[str]:
 def _mentions(sentence: str, entities: list[_Entity]) -> list[tuple[int, _Entity]]:
     low, out = _fold(sentence), []
     for e in entities:
+        # "zone" names neither "in the zone" nor "out of the zone".
         spots = [
             m.start()
             for a in e.aliases
             if a in low
+            and (a == e.full or not any(a in o.aliases and not e.same_as(o) for o in entities))
             for m in re.finditer(rf"(?<!\w){re.escape(a)}(?!\w)", low)
         ]
         out += [(p, e) for p in set(spots)]
@@ -478,9 +488,10 @@ def _binding(
         last = max((p for p, _ in mentions if p < m.start()), default=-1)
         stranger = [n for p, n in strangers if last < p < m.start()]
         if owners and size not in neutral and not year and not ordinal:
-            apart = not {a for e in near for a in e.aliases} & {
-                a for e in owners for a in e.aliases
-            }
+            # A player's name owns every number on his card, so rows answer to rows when both do.
+            here, theirs = ([e for e in g if "row" in e.kinds] for g in (near, owners))
+            sides = (here, theirs) if here and theirs else (near, owners)
+            apart = not any(e.same_as(o) for e in sides[0] for o in sides[1])
             loose = _RELATIVE.match(sentence, m.end()) or re.search(
                 r"\b(?:year|season|month) before\b|\bthe other\b", sentence.lower()
             )
@@ -489,12 +500,19 @@ def _binding(
                 r"\b(?:from|than|against|vs\.?|versus|compared (?:to|with)) [$]?$",
                 sentence[: m.start()].lower(),
             )
+            # "56.1% in the zone and 31.4% outside it" names the other row by pointing at it.
+            loose = loose or re.match(
+                r"%? (?:outside|off) it\b|%? (?:elsewhere|otherwise)\b", sentence[m.end() :].lower()
+            )
             if stranger:
                 return f"{m.group(0)} belongs to {owners[0].label}, not {stranger[-1]}", bound
             # A metric row and the player it describes are not rivals for a number.
             rivals = {k for e in near for k in e.kinds} & {k for e in owners for k in e.kinds}
             if near and apart and rivals and not loose and not as_written:
-                return f"{m.group(0)} belongs to {owners[0].label}, not {near[0].label}", bound
+                return (
+                    f"{m.group(0)} belongs to {sides[1][0].label}, not {sides[0][0].label}",
+                    bound,
+                )
         bound = bound or bool(owners) or size in neutral
 
         unit, held = _unit(sentence, m.end()), units.get(size, set())
@@ -642,6 +660,14 @@ def _pair(sentence: str, facts: dict[str, Any]) -> str | None:
         if rose != (m.group(2) == "up"):
             return f"{m.group(1)} is not {m.group(2)} from {m.group(3)}"
     prose = _THOUSANDS.sub("", _fold(" \n ".join(_prose(facts))))
+    stored = {(a, b) for a, b in re.findall(rf"\bfrom \$?{n}[^.;]{{0,20}}? to \$?{n}", prose)}
+    told = {
+        (b, a) for a, _, b in re.findall(rf"{n}[^.;\d]{{0,40}}? (up|down) from \$?{n}", undated)
+    }
+    told |= {(a, b) for a, b in re.findall(rf"\bfrom \$?{n}[^.;]{{0,20}}? to \$?{n}", undated)}
+    for a, b in told:
+        if a != b and (b, a) in stored and (a, b) not in stored:
+            return f"the facts go from {b} to {a}, not from {a} to {b}"
     keyed = _keyed(facts)
     pairs = re.compile(r"\b(\d+)(?:st|nd|rd|th)? (?:\w+ )?(?:out )?of (?:the |all )?(\d+)\b")
     held = {m.groups() for m in pairs.finditer(prose)}

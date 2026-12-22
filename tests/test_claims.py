@@ -215,6 +215,12 @@ _SEASONS = {
     "framing": "Jackson Merrill's strikeout rate fell from 23.3% in 2025 to 18.1% in 2026",
     "facts": {"player_name": "Jackson Merrill", "k_rate_2025": 0.233, "k_rate_2026": 0.181},
 }
+_ZONE = {
+    "columns": [{"key": "split"}, {"key": "value", "label": "Swing Rate"}],
+    "rows": [["out of the zone", 31.4], ["in the zone", 56.1]],
+    "framing": "Gavin Sheets: 31.4% out of the zone, 56.1% in the zone",
+    "facts": {"player_name": "Gavin Sheets", "a_value": 31.4, "b_value": 56.1},
+}
 _STEALS = {
     "columns": [{"key": "player"}, {"key": "sb"}],
     "rows": [
@@ -238,6 +244,15 @@ _STEALS = {
             "Jackson Merrill struck out 18.1% of the time in 2025 and 23.3% in 2026.",
             CONTRADICTED,
         ),
+        (_SEASONS, "Jackson Merrill struck out 18.1% of the time, down from 23.3%.", ""),
+        (
+            _SEASONS,
+            "Jackson Merrill struck out 23.3% of the time this year, up from 18.1%.",
+            CONTRADICTED,
+        ),
+        (_ZONE, "Gavin Sheets swung at 31.4% of pitches out of the zone.", ""),
+        (_ZONE, "Gavin Sheets swung at 56.1% in the zone and 31.4% outside it.", ""),
+        (_ZONE, "Gavin Sheets swung at 56.1% of pitches out of the zone.", CONTRADICTED),
         (_STEALS, "Fernando Tatis Jr. ranks 3rd in MLB with 17 steals.", ""),
         (_STEALS, "Fernando Tatis Jr. ranks 3rd on the Padres with 17 steals.", UNLICENSED),
         (_STEALS, "Fernando Tatis Jr. ranks 3rd in career stolen bases with 17.", UNLICENSED),
