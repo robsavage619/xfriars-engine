@@ -12,7 +12,7 @@ import logging
 import uuid
 from dataclasses import dataclass, field
 from datetime import date
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from padres_analytics.learn import features as feat
 from padres_analytics.learn import priors as pri
@@ -35,6 +35,7 @@ class LearnResult:
     persisted: bool
     notes: list[str]
     reject_reasons: dict[str, int] = field(default_factory=dict)
+    backlog: dict[str, Any] = field(default_factory=dict)
 
     def informative(self) -> list[pri.FeatureStat]:
         """Features whose multiplier actually moved off neutral, strongest first."""
@@ -185,6 +186,7 @@ def learn(
         persisted=persisted,
         notes=notes,
         reject_reasons={} if historical else feat.reject_reason_counts(conn),
+        backlog={} if historical else feat.backlog(conn, ref),
     )
 
 
@@ -226,6 +228,19 @@ def report(result: LearnResult) -> str:
         lines += ["", "Detector reliability (from graded predictions):"]
         for detector, mult in sorted(active_reliability.items()):
             lines.append(f"  {detector:<34} x{mult:.3f}")
+
+    if result.backlog.get("undecided"):
+        waiting = result.backlog["to_decide"]
+        lines += [
+            "",
+            f"Board: {result.backlog['undecided']} undecided. {result.backlog['past']} are for "
+            f"games more than {feat.CARD_LIFE_DAYS} days old. {len(waiting)} need a decision:",
+        ]
+        lines += [
+            f"  {w['card_id']} waited {w['days_waiting']} days: {w['headline']}"
+            + (" (a newer card covers this)" if w["newer_card"] else "")
+            for w in waiting[:10]
+        ]
 
     if result.persisted:
         lines += ["", f"Snapshot {result.run_id} written to learned_priors"]
