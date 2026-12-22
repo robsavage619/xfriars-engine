@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from datetime import date, datetime, timedelta
 from pathlib import Path
+from typing import Any
 
 import duckdb
 import pytest
@@ -28,7 +29,7 @@ def db(tmp_path: Path) -> duckdb.DuckDBPyConnection:
     return conn
 
 
-def fields(tag: str = "a", **extra):
+def fields(tag: str = "a", **extra: Any) -> dict[str, Any]:
     base = {
         "decision": f"extend {tag}", "intervention": "extend", "comparison": "wait",
         "population": f"hitters {tag}", "outcome": "WAR", "horizon": "2 years",
@@ -129,14 +130,15 @@ def test_closing_needs_a_lesson_and_blocked_needs_a_reason_and_no_verdict(db):
 
 def test_search_by_player_club_and_mechanism(db):
     a = qs.propose(db, fields("a", player_ids=[1, 2], club_ids=[135], mechanisms=["velo"]), NOW)
-    qs.propose(db, fields("b", player_ids=[3], club_ids=[119], mechanisms=["spin"]), NOW)
+    other = fields("b", player_ids=[3], club_ids=[119], mechanisms=["spin"])
+    qs.propose(db, {**other, "differs_in": "population"}, NOW)
     assert [r["question_id"] for r in qs.search(db, player_id=2)] == [a]
     assert [r["question_id"] for r in qs.search(db, club_id=135, mechanism="velo")] == [a]
     assert qs.search(db, player_id=2, club_id=119) == []
 
 
 def _live(db, tag, **extra):
-    base = {"est_cost": 1.0, "est_days": 0, "kind": "novel"}
+    base = {"est_cost": 1.0, "est_days": 0, "kind": "novel", "differs_in": "population"}
     qid = qs.propose(db, fields(tag, **{**base, **extra}), NOW)
     qs.revise(db, qid, {"state": "exploratory"}, NOW)
     return qid
@@ -185,3 +187,85 @@ def test_deep_slot_preempted_once_then_taken_and_only_once_a_week(db):
     assert long_ in [w["question_id"] for w in day3["waited"]]
     rows = db.execute("SELECT reason FROM lab_queue_log WHERE question_id = ?", [long_]).fetchall()
     assert sorted(r[0] for r in rows) == ["deep", "preempted", "waited", "waited"]
+
+
+REBOUND = {
+    "decision": "Whether to pick below-average hitters for a rebound by history or playing time",
+    "intervention": "Rank by history score (wOBA weighted 3/2/1, 220-PA prior) plus PA rank. "
+    "Expected wOBA is not used.",
+    "comparison": "The same hitters sorted by PA alone, ties by player ID",
+    "population": "Hitters with at least 300 PA and below-average wOBA in 2025",
+    "outcome": "At least 300 PA in 2026 and wOBA above the 2026 league average",
+    "horizon": "The 2026 regular season",
+}
+REWORDED = {
+    "decision": "Should we chase bounce-back bats using a track-record score rather than at-bats?",
+    "intervention": "Sort struggling hitters by past results combined with plate appearances",
+    "comparison": "Sort them by plate appearances alone",
+    "population": "Hitters who were below average last season",
+    "outcome": "Above-average hitting the following year",
+    "horizon": "Next season",
+}
+
+
+def _closed(db) -> str:
+    qid = qs.propose(db, fields(**REBOUND, est_cost=1.0), NOW)
+    qs.revise(db, qid, {"state": "exploratory"}, NOW)
+    qs.revise(db, qid, {"state": "retired", "lesson": "PA alone did as well"}, NOW)
+    return qid
+
+
+def test_a_reworded_closed_question_is_stopped_with_its_lesson(db):
+    qid = _closed(db)
+    with pytest.raises(qs.QuestionError, match=f"{qid}.*PA alone did as well"):
+        qs.propose(db, fields(**REWORDED), NOW)
+    with pytest.raises(qs.QuestionError, match="already asked"):
+        qs.propose(db, fields(**{**REBOUND, "decision": "Find bounce-back bats"}), NOW)
+    with pytest.raises(qs.QuestionError, match="already asked"):
+        only = {**REBOUND, "population": REBOUND["population"] + " only"}
+        qs.propose(db, fields(**only), NOW)
+    with pytest.raises(qs.QuestionError, match="new seasons or evidence_ids"):
+        qs.propose(db, fields(**REWORDED, supersedes=qid), NOW)
+
+
+def test_a_different_question_and_a_second_look_get_through(db):
+    qid = _closed(db)
+    bats = {**REWORDED, "intervention": "Rank slumping hitters by bat speed"}
+    with pytest.raises(qs.QuestionError, match="differs_in"):
+        qs.propose(db, fields(**bats), NOW)
+    with pytest.raises(qs.QuestionError, match="exposure"):
+        qs.propose(db, fields(**bats, differs_in="window"), NOW)
+    assert qs.propose(db, fields(**bats, differs_in="exposure"), NOW)
+    later = {k: v.replace("2026", "2027").replace("2025", "2026") for k, v in REBOUND.items()}
+    with pytest.raises(qs.QuestionError, match="set supersedes"):
+        qs.propose(db, fields(**later), NOW)
+    assert qs.propose(db, fields(**later, supersedes=qid), NOW)
+    arms = {"intervention": "Teams that cross two time zones", "comparison": "Teams at home"}
+    travel = fields(population="MLB teams", outcome="Win percentage", horizon="Next game", **arms)
+    assert qs.propose(db, travel, NOW)
+
+
+def test_a_closed_look_alike_changes_what_is_taken_next(db):
+    """Same two questions; the one already answered goes first only when nothing is on file."""
+
+    def taken(close_first: bool) -> list[str]:
+        db.execute("DELETE FROM lab_questions")
+        if close_first:
+            _closed(db)
+        extra = {"est_cost": 0.5, "evidence_ids": ["e"], "differs_in": "outcome"}
+        again = qs.propose(db, fields(**REWORDED, **extra), NOW)
+        fresh = _live(db, "x", intervention="more rest", outcome="ERA", differs_in=None)
+        qs.revise(db, again, {"state": "exploratory"}, NOW)
+        out = qs.queue(db, NOW, slots=1)
+        names = {again: "again", fresh: "fresh"}
+        return [names[t["question_id"]] for t in out["taken"] + out["waited"]]
+
+    assert taken(close_first=False) == ["again", "fresh"]
+    assert taken(close_first=True) == ["fresh", "again"]
+
+
+def test_a_closed_verdict_needs_new_evidence_to_change(db):
+    qid = _closed(db)
+    with pytest.raises(qs.QuestionError, match="closed verdict"):
+        qs.revise(db, qid, {"verdict": "supported"}, NOW)
+    assert qs.revise(db, qid, {"verdict": "corrected", "evidence_ids": ["e9"]}, NOW) == 4

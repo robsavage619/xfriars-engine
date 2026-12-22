@@ -8,6 +8,8 @@ import re
 from datetime import date, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
+from padres_analytics.study import concepts
+
 if TYPE_CHECKING:
     import duckdb
 
@@ -36,6 +38,8 @@ MOVES = {
 CLOSED = {"supported", "inconclusive", "retired"}
 SCHEDULABLE = {"exploratory", "registered"}
 IMMINENT = timedelta(hours=72)
+PRIOR_SHOWN = ("question_id", "state", "relation", "look_spent", "verdict", "lesson")
+CLOSE = 0.6  # share of a question's ideas found in another before the two are compared
 
 
 class QuestionError(ValueError):
@@ -76,16 +80,75 @@ def latest(conn: duckdb.DuckDBPyConnection, qid: str) -> dict[str, Any] | None:
     return dict(zip([d[0] for d in cur.description], row, strict=True))
 
 
+def prior_evidence(conn: duckdb.DuckDBPyConnection, fields: dict[str, Any]) -> list[dict[str, Any]]:
+    """Questions on file that ask the same or nearly the same thing, nearest first.
+
+    ``relation`` is ``same`` (nothing differs), ``another_look`` (only the seasons or a
+    threshold do) or ``neighbor``. ``adds_nothing`` marks a question whose every idea the
+    earlier one already holds, whatever its wording. Read from the text each time, so rows
+    written before this existed are covered.
+    """
+    out = []
+    for q in _newest(conn):
+        close = concepts.closeness(fields, q)
+        if close < CLOSE or q["question_id"] == fields.get("question_id"):
+            continue
+        parts = concepts.differences(fields, q)
+        new_years = concepts.window(fields)[1] - concepts.window(q)[1]
+        relation = "neighbor" if parts else "another_look" if new_years else "same"
+        out.append(
+            {
+                "question_id": q["question_id"], "relation": relation, "closeness": round(close, 2),
+                "differs_in": {p: sorted(v) for p, v in parts.items()},
+                "new_seasons": sorted(new_years),
+                "adds_nothing": concepts.adds_nothing(fields, q),
+                "look_spent": bool(q["verdict"]) and q["state"] in CLOSED,
+                **{k: q[k] for k in ("state", "decision", "verdict", "lesson", "recorded_at")},
+            }
+        )  # fmt: skip
+    return sorted(out, key=lambda p: (-p["closeness"], p["question_id"]))
+
+
+def _check_prior(fields: dict[str, Any], differs_in: str | None, prior: list[dict]) -> None:
+    """Refuse a question already on file until it says what is new about it."""
+    linked = next((p for p in prior if p["question_id"] == fields.get("supersedes")), None)
+    for p in [linked] if linked else prior:
+        told = (
+            f"{p['question_id']} ({p['state']}) asks: {p['decision'][:160]}. "
+            f"Verdict: {p['verdict'] or 'none'}. Lesson: {p['lesson'] or 'none'}."
+        )
+        if linked:
+            if p["state"] in CLOSED and not p["new_seasons"] and not fields.get("evidence_ids"):
+                raise QuestionError(
+                    f"another look at a closed question needs new seasons or evidence_ids. {told}"
+                )
+        elif p["relation"] == "same":
+            raise QuestionError(f"already asked. {told} Add the wording as an alias, or revise it.")
+        elif p["relation"] == "another_look":
+            raise QuestionError(f"another look at one on file: set supersedes to its ID. {told}")
+        elif differs_in not in p["differs_in"]:
+            raise QuestionError(
+                f"close to one on file. Set differs_in to the part that is new "
+                f"({', '.join(p['differs_in'])}), or supersedes to its ID for another look. {told}"
+            )
+
+
 def propose(
     conn: duckdb.DuckDBPyConnection, fields: dict[str, Any], now: datetime | None = None
 ) -> str:
     """Write revision 1 in state proposed and return the question ID.
 
+    A question close to one on file must carry ``differs_in`` (exposure, comparison,
+    population, outcome or window) or ``supersedes``. ``differs_in`` is checked, not stored:
+    :func:`prior_evidence` recomputes it.
+
     Raises:
-        QuestionError: A required field is empty, an unknown field is given, or the
-            question already exists.
+        QuestionError: A required field is empty, an unknown field is given, the question
+            already exists, or it is close to one on file and does not say what is new.
     """
     now = now or datetime.now()
+    fields = dict(fields)
+    differs_in = fields.pop("differs_in", None)
     unknown = set(fields) - set(REQUIRED) - set(OPTIONAL)
     if unknown:
         raise QuestionError(f"unknown fields: {sorted(unknown)}")
@@ -95,6 +158,7 @@ def propose(
     qid = question_id(fields)
     if latest(conn, qid) is not None:
         raise QuestionError(f"already exists as {qid}")
+    _check_prior(fields, differs_in, prior_evidence(conn, fields))
     _insert(conn, {**fields, "question_id": qid, "revision": 1, "state": "proposed",
                    "recorded_at": now})  # fmt: skip
     logger.info("question %s proposed", qid)
@@ -177,6 +241,13 @@ def revise(
         raise QuestionError("registered needs registered_design")
     if new == "registered" and cur["state"] != "registered":
         _check_power(conn, row)
+    if (
+        new == cur["state"]
+        and new in CLOSED
+        and any(row.get(k) != cur.get(k) for k in ("verdict", "observed_outcome"))
+        and not set(row.get("evidence_ids") or []) - set(cur.get("evidence_ids") or [])
+    ):
+        raise QuestionError("a closed verdict changes only with new evidence_ids")
     if new in CLOSED and not str(row.get("lesson") or "").strip():
         raise QuestionError(f"{new} needs a lesson")
     if new == "blocked":
@@ -272,7 +343,9 @@ def queue(
             weekly deep slot.
 
     Returns:
-        ``taken``, ``waited`` and ``excluded`` lists of ``{question_id, reason, ...}``.
+        ``taken``, ``waited`` and ``excluded`` lists of ``{question_id, reason, ...}``. Taken
+        and waited rows carry ``prior``, the closed questions close to them. One that adds
+        nothing to a closed question waits behind the others in its tier.
     """
     now = now or datetime.now()
     today = now.date()
@@ -292,10 +365,20 @@ def queue(
             logs.append((now, q["question_id"], q["revision"], None, why, None))
         else:
             eligible.append(q)
+    prior = {q["question_id"]: prior_evidence(conn, q) for q in eligible}
+
+    def repeats(q: dict[str, Any]) -> int:
+        """Closed questions that already hold every idea in this one, with no new seasons."""
+        return sum(
+            p["adds_nothing"] and p["state"] in CLOSED and not p["new_seasons"]
+            for p in prior[q["question_id"]]
+        )
+
     eligible.sort(
         key=lambda q: (
             _tier(q, today, now),
             q["decision_by"] or datetime.max,
+            repeats(q),
             q["est_cost"],
             q["question_id"],
         )
@@ -324,7 +407,18 @@ def queue(
             reason, bucket = "short", "taken"
         else:
             reason, bucket = "waited", "waited"
-        out[bucket].append({"question_id": qid, "reason": reason, "rank": rank})
-        logs.append((now, qid, rev, rank, reason, None))
+        closed = [p for p in prior[qid] if p["state"] in CLOSED]
+        out[bucket].append(
+            {
+                "question_id": qid,
+                "reason": reason,
+                "rank": rank,
+                "prior": [{k: p[k] for k in PRIOR_SHOWN} for p in closed],
+            }
+        )
+        detail = (
+            "answered before: " + ", ".join(p["question_id"] for p in closed) if closed else None
+        )
+        logs.append((now, qid, rev, rank, reason, detail))
     conn.executemany("INSERT INTO lab_queue_log VALUES (?, ?, ?, ?, ?, ?)", logs)
     return out
