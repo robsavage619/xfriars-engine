@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import date, datetime, timedelta
 from typing import TYPE_CHECKING, Any, Literal
 
-from padres_analytics.ingest.league_transactions import CLUB_IDS, dated_by, known_by
+from padres_analytics.ingest.league_transactions import CLUB_IDS, basis_note, legs_as_of
 
 if TYPE_CHECKING:
     import duckdb
@@ -90,7 +90,11 @@ def _rosters(conn: duckdb.DuckDBPyConnection, as_of: date) -> dict[int, list[tup
 
 
 def resolve(
-    conn: duckdb.DuckDBPyConnection, as_of: date, basis: Basis
+    conn: duckdb.DuckDBPyConnection,
+    as_of: date,
+    basis: Basis,
+    *,
+    known_at: date | datetime | None = None,
 ) -> dict[int, dict[str, Any]]:
     """One rights state per player with evidence by ``as_of``.
 
@@ -101,7 +105,11 @@ def resolve(
     Args:
         conn: Padres database connection.
         as_of: Required date.
-        basis: ``dated`` (effective by the date) or ``known`` (observed by the date).
+        basis: ``dated`` (effective by the date, in today's wording) or ``known`` (effective and
+            observed by the date). See ``league_transactions.basis_note`` for what each can say;
+            a known answer from before the first observation is empty because nothing is known.
+        known_at: Knowledge time apart from ``as_of``: who held him on ``as_of``, judged only by
+            what had been observed by then. Overrides what ``basis`` implies for transactions.
 
     Returns:
         ``player_id`` to ``state`` (held, unsigned, disputed, unknown), ``team_id``, ``date``
@@ -112,7 +120,9 @@ def resolve(
     """
     if basis not in ("dated", "known"):
         raise ValueError(f"basis must be 'dated' or 'known', got {basis!r}")
-    legs = dated_by(conn, as_of) if basis == "dated" else known_by(conn, as_of)
+    if known_at is None and basis == "known":
+        known_at = as_of
+    legs = legs_as_of(conn, effective_by=as_of, known_at=known_at)
     moves: dict[int, list[dict[str, Any]]] = {}
     for leg in legs:
         if leg["player_id"] and leg["type_code"] in HELD | RELEASED | {RETIRED}:
@@ -147,7 +157,7 @@ def check(conn: duckdb.DuckDBPyConnection, as_of: date) -> dict[str, Any]:
         states[row["state"]] = states.get(row["state"], 0) + 1
     disputed = sorted(p for p, r in out.items() if r["state"] == "disputed")
     return {
-        "as_of": str(as_of),
+        **basis_note(conn, as_of, "dated"),
         "players_with_evidence": len(out),
         "by_state": dict(sorted(states.items())),
         "disputed_sample": [{"player_id": p, **out[p]} for p in disputed[:10]],

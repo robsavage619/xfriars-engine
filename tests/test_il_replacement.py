@@ -21,7 +21,9 @@ def conn() -> duckdb.DuckDBPyConnection:
     c.execute(
         "CREATE TABLE transaction_legs (transaction_id INTEGER, leg_index INTEGER, "
         "txn_date DATE, effective_date DATE, type_code VARCHAR, description VARCHAR, "
-        "from_team_id INTEGER, to_team_id INTEGER, player_id INTEGER, player_name VARCHAR)"
+        "from_team_id INTEGER, to_team_id INTEGER, player_id INTEGER, player_name VARCHAR, "
+        "payload_sha256 VARCHAR DEFAULT 'a', "
+        "first_observed_at TIMESTAMP DEFAULT '2026-12-14 00:00:00')"
     )
     c.execute("CREATE TABLE milb_clubs (season INTEGER, team_id INTEGER, parent_org_id INTEGER)")
     c.execute("INSERT INTO milb_clubs VALUES (2022, ?, ?)", [EL_PASO, PADRES])
@@ -46,7 +48,9 @@ def leg(
     index: int = 0,
 ) -> None:
     c.execute(
-        "INSERT INTO transaction_legs VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO transaction_legs "
+        "(transaction_id, leg_index, txn_date, effective_date, type_code, description, "
+        "from_team_id, to_team_id, player_id, player_name) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         [tx or next(_TX), index, day, None, type_code, description, frm, to, player, f"P{player}"],
     )
 

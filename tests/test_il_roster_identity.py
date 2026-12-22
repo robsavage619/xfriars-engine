@@ -108,7 +108,9 @@ def conn() -> duckdb.DuckDBPyConnection:
     c.execute(
         "CREATE TABLE transaction_legs (transaction_id INTEGER, leg_index INTEGER, "
         "txn_date DATE, effective_date DATE, type_code VARCHAR, description VARCHAR, "
-        "from_team_id INTEGER, to_team_id INTEGER, player_id INTEGER, player_name VARCHAR)"
+        "from_team_id INTEGER, to_team_id INTEGER, player_id INTEGER, player_name VARCHAR, "
+        "payload_sha256 VARCHAR DEFAULT 'a', "
+        "first_observed_at TIMESTAMP DEFAULT '2026-12-14 00:00:00')"
     )
     c.execute("CREATE TABLE milb_clubs (season INTEGER, team_id INTEGER, parent_org_id INTEGER)")
     c.execute("INSERT INTO milb_clubs VALUES (2022, ?, ?)", [EL_PASO, PADRES])
@@ -124,7 +126,10 @@ def conn() -> duckdb.DuckDBPyConnection:
     ]
     for tx, day, kind, text, pid in rows:
         c.execute(
-            "INSERT INTO transaction_legs VALUES (?, 0, ?, NULL, ?, ?, NULL, ?, ?, ?)",
+            "INSERT INTO transaction_legs "
+            "(transaction_id, leg_index, txn_date, effective_date, type_code, description, "
+            "from_team_id, to_team_id, player_id, player_name) "
+            "VALUES (?, 0, ?, NULL, ?, ?, NULL, ?, ?, ?)",
             [tx, day, kind, text, PADRES, pid, f"P{pid}"],
         )
     return c
@@ -223,7 +228,9 @@ def test_one_pitcher_cannot_stand_for_two_placements_without_being_flagged(
     conn: duckdb.DuckDBPyConnection, tmp_path: Path
 ) -> None:
     conn.execute(
-        "INSERT INTO transaction_legs VALUES (4, 0, '2022-07-10', NULL, 'SC', "
+        "INSERT INTO transaction_legs "
+        "(transaction_id, leg_index, txn_date, effective_date, type_code, description, "
+        "from_team_id, to_team_id, player_id, player_name) VALUES (4, 0, '2022-07-10', NULL, 'SC', "
         "'San Diego Padres placed RHP P7 on the 15-day injured list.', NULL, ?, 7, 'P7')",
         [PADRES],
     )

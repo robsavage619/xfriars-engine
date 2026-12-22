@@ -4,7 +4,9 @@ The detectors, scout, and story engine all run SQL over whatever happens to be
 in ``padres.db``. Season *aggregates* can look complete while the *granular*
 tables that a trend/approach/swing claim actually needs are stale, single-player,
 or absent. That mismatch silently produces plausible-but-unsupported analysis,
-which is an accuracy failure.
+which is an accuracy failure. Row counts cannot see it either: one row of a season
+is a season. So every domain is measured against a count from a different source
+(``storage.completeness``), for the league and for the Padres.
 
 This module makes coverage an explicit precondition. A :class:`DomainSpec`
 contract declares, per stat domain, the table, its granularity, whether it must
@@ -26,6 +28,15 @@ from typing import TYPE_CHECKING
 import duckdb
 
 from padres_analytics.config import PADRES_TEAM_ID
+from padres_analytics.storage.completeness import (
+    COMPLETE,
+    ROWS_PER_GAME,
+    Measure,
+    Official,
+    SeasonCoverage,
+    judge,
+    measure_season,
+)
 
 if TYPE_CHECKING:
     from padres_analytics.detect.angles import StoryAngle
@@ -387,9 +398,10 @@ CONTRACT: tuple[DomainSpec, ...] = (
     ),
 )
 
-# Capabilities that additionally require a prior-season baseline to be honest.
-# A "change" claim is unsupported unless the backing domain spans >=2 seasons.
-_CHANGE_CAPS: frozenset[str] = frozenset({SWING_PATH_CHANGE, APPROACH_TREND, CONTACT_TREND})
+# Capabilities that additionally require a prior-season baseline to be honest: the season
+# before must be whole too, not merely present. Contact trend is measured inside one season
+# (weak_contact against peers, contact_change between two windows), so it needs no baseline.
+_CHANGE_CAPS: frozenset[str] = frozenset({SWING_PATH_CHANGE, APPROACH_TREND})
 
 
 @dataclass(frozen=True)
@@ -407,6 +419,7 @@ class CoverageReport:
     supports: tuple[str, ...]  # capabilities currently backed (status OK only)
     blocks: tuple[str, ...]  # declared capabilities NOT currently backed
     reason: str
+    measured: tuple[SeasonCoverage, ...] = ()  # observed against expected, with what is missing
 
 
 def _columns(conn: duckdb.DuckDBPyConnection, table: str) -> list[str]:
@@ -479,6 +492,7 @@ def _inspect(
     current: int,
     expected: date,
     checks: dict[str, str] | None = None,
+    playing: float | None = None,
 ) -> CoverageReport:
     cols = _columns(conn, spec.table)
     if not cols:
@@ -510,15 +524,16 @@ def _inspect(
         ),
         None,
     )
-    seasons: tuple[int, ...] = ()
+    per_season: dict[int, int] = {}
     if season_col:
-        seasons = tuple(
-            int(r[0])
-            for r in conn.execute(
-                f"SELECT DISTINCT {season_col} FROM {spec.table} "
-                f"WHERE {season_col} IS NOT NULL ORDER BY 1"
+        per_season = {
+            int(s): int(n)
+            for s, n in conn.execute(
+                f"SELECT {season_col}, COUNT(*) FROM {spec.table} "
+                f"WHERE {season_col} IS NOT NULL GROUP BY 1 ORDER BY 1"
             ).fetchall()
-        )
+        }
+    seasons = tuple(per_season)
     latest: date | None = None
     if "game_date" in cols:
         row = conn.execute(f"SELECT MAX(game_date) FROM {spec.table}").fetchone()
@@ -553,7 +568,23 @@ def _inspect(
         ]
         if failing:
             status, reason = "PARTIAL", "join proofs not passing: " + ", ".join(failing)
-    has_baseline = len(seasons) >= 2
+    measured = _measure(conn, spec, current, seasons, per_season, playing) if rows else ()
+    short = [m for m in measured if m.status in ("PARTIAL", "EMPTY") and m.season == current]
+    if spec.window:
+        short = [m for m in measured if m.status == "PARTIAL"]
+    if status == "OK" and short:
+        status, reason = "PARTIAL", "; ".join(str(m) for m in short[:3])
+        if len(short) > 3:
+            reason += f"; and {len(short) - 3} more seasons"
+    elif status == "OK":
+        whole = [m for m in measured if m.ok and (m.season == current or spec.window)]
+        reason += "; " + (str(whole[-1]) if whole else "completeness not measured")
+    base = [m for m in measured if m.season == current - 1]
+    has_baseline = bool(spec.window and len(seasons) >= 2) or bool(base and all(m.ok for m in base))
+    if status == "OK" and not has_baseline and any(c in _CHANGE_CAPS for c in spec.supports):
+        reason = "baseline season not whole: " + (
+            "; ".join(str(m) for m in base if not m.ok) or f"{current - 1} not held"
+        )
     backed: list[str] = []
     blocked: list[str] = []
     for cap in spec.supports:
@@ -576,7 +607,98 @@ def _inspect(
         tuple(backed),
         tuple(blocked),
         reason,
+        measured,
     )
+
+
+def _measure(
+    conn: duckdb.DuckDBPyConnection,
+    spec: DomainSpec,
+    current: int,
+    seasons: tuple[int, ...],
+    per_season: dict[int, int],
+    playing: float | None,
+) -> tuple[SeasonCoverage, ...]:
+    """Independent completeness for the seasons this domain's claims rest on.
+
+    A closed record is measured in every season of its window. Any other domain is measured in
+    the season being judged, plus the one before when a change claim compares against it.
+    ``playing`` is the share that passes while the judged season is still under way, else None.
+    """
+
+    def clock(season: int) -> tuple[Official, float]:
+        live = playing if season == current else None
+        return Official(conn, season, live is None), COMPLETE if live is None else live
+
+    if spec.table in ROWS_PER_GAME:
+        least, unit = ROWS_PER_GAME[spec.table]
+        out = []
+        for season in seasons:
+            off, need = clock(season)
+            games, basis = off.games()
+            m = (Measure(unit, per_season[season], games * least, f"{games:,} games ({basis})"),)
+            out.append(SeasonCoverage(spec.table, season, "league", judge(m, need), m))
+        return tuple(out)
+    if spec.table == "lahman_teams":
+        return tuple(_club_seasons(conn, s, per_season[s]) for s in seasons)
+    if spec.table == "hist.bwar_player_seasons":
+        return _franchise_seasons(conn, current)
+    if spec.window:
+        wanted = seasons if spec.table == "batting_stance" else ()
+    else:
+        wanted = [current]
+        if any(c in _CHANGE_CAPS for c in spec.supports) and current - 1 in seasons:
+            wanted.append(current - 1)
+    out = []
+    for season in wanted:
+        off, need = clock(season)
+        for cohort in ("league", "Padres"):
+            got = measure_season(conn, spec.table, season, cohort=cohort, official=off, need=need)
+            if got.cohort == cohort and got.measures:
+                out.append(got)
+    return tuple(out)
+
+
+def _playing(season: int, expected: date, today: date) -> bool:
+    """Whether the season's games are still being played on the audit's date."""
+    return expected == today and date(season, 1, 1) <= today < date(season, 10, 1)
+
+
+def _need(conn: duckdb.DuckDBPyConnection, season: int, today: date) -> float:
+    """The share that passes mid-season: full completeness less the allowed feed lag."""
+    first = conn.execute(
+        "SELECT MIN(game_date) FROM game_schedule WHERE season = ? AND game_type = 'R'", [season]
+    ).fetchone()
+    days = (today - (first[0] if first and first[0] else date(season, 3, 25))).days
+    return COMPLETE * max(0.0, 1 - STALE_AFTER.days / max(days, 1))
+
+
+def _club_seasons(conn: duckdb.DuckDBPyConnection, season: int, held: int) -> SeasonCoverage:
+    """One row a club: at least the clubs MLB fielded, more in years with a second major league."""
+    clubs = Official(conn, season).clubs
+    m = (Measure("clubs", held, clubs, "league size"),)
+    return SeasonCoverage("lahman_teams", season, "league", judge(m), m)
+
+
+def _franchise_seasons(conn: duckdb.DuckDBPyConnection, current: int) -> tuple[SeasonCoverage, ...]:
+    """Every Padres season from 1969 to the newest the file holds, with a full club behind each."""
+    try:
+        rows = conn.execute(
+            "SELECT year_id, COALESCE(SUM(pa), 0) FROM hist.bwar_player_seasons "
+            "WHERE team_id = 'SDP' GROUP BY 1"
+        ).fetchall()
+    except duckdb.Error:
+        return ()
+    held = {int(y): int(pa) for y, pa in rows}
+    span = range(1969, max(held, default=1968) + 1)
+    # A club cannot play a season on fewer than 33 plate appearances a game.
+    short = [y for y in span if held.get(y, 0) < Official(conn, y).scheduled * 33]
+    m = Measure(
+        "Padres seasons", len(span) - len(short), len(span), "every season since 1969",
+        tuple(f"{y} ({held.get(y, 0):,} PA)" for y in short),
+    )  # fmt: skip
+    status = "PARTIAL" if short else judge([m])
+    return (SeasonCoverage("hist.bwar_player_seasons", current, "Padres", status, (m,)),)
 
 
 def _classify(
@@ -608,6 +730,7 @@ def audit(
     conn: duckdb.DuckDBPyConnection,
     today: date | None = None,
     checks: dict[str, str] | None = None,
+    season: int | None = None,
 ) -> list[CoverageReport]:
     """Inspect every contracted domain against the live database.
 
@@ -617,10 +740,13 @@ def audit(
         checks: Join-proof results by check name (``pass``, ``fail`` or ``not_run``). Given,
             a domain whose required check is not ``pass`` is PARTIAL and backs nothing; left
             ``None``, the checks are not consulted and callers behave as before.
+        season: The season the claim is about. Defaults to the newest one stored.
     """
-    current = _current_season(conn)
-    expected = expected_through(conn, current, today or date.today())
-    return [_inspect(conn, spec, current, expected, checks) for spec in CONTRACT]
+    current = season or _current_season(conn)
+    today = today or date.today()
+    expected = expected_through(conn, current, today)
+    playing = _need(conn, current, today) if _playing(current, expected, today) else None
+    return [_inspect(conn, spec, current, expected, checks, playing) for spec in CONTRACT]
 
 
 def require_fresh(conn: duckdb.DuckDBPyConnection, season: int, today: date) -> None:
@@ -649,11 +775,12 @@ def can_support(reports: list[CoverageReport], capability: str) -> tuple[bool, s
 
     Returns:
         ``(True, reason)`` if some domain currently backs the capability,
-        otherwise ``(False, reason)`` naming why it is unsupported.
+        otherwise ``(False, reason)`` naming why it is unsupported. Either way the reason
+        gives observed against expected where an independent count exists.
     """
     for r in reports:
         if capability in r.supports:
-            return True, f"{r.domain} ({r.table})"
+            return True, f"{r.domain} ({r.table}): {r.reason}"
     for r in reports:
         if capability in r.blocks:
             return False, f"{r.domain} blocked: {r.reason}"
@@ -664,7 +791,7 @@ def unsupported(
     conn: duckdb.DuckDBPyConnection, needs: tuple[str, ...], season: int, today: date
 ) -> list[str]:
     """One note per capability in ``needs`` the data cannot support; empty means go."""
-    reports = audit(conn, date.min if season < default_season(today) else today)
+    reports = audit(conn, date.min if season < default_season(today) else today, season=season)
     notes = []
     for cap in needs:
         ok, why = can_support(reports, cap)
@@ -685,7 +812,7 @@ def gate_lenses(
         The supported angles and one note per unsupported capability.
     """
     # A past season is a look back, so date staleness does not apply to it.
-    reports = audit(conn, date.min if season < default_season(today) else today)
+    reports = audit(conn, date.min if season < default_season(today) else today, season=season)
     notes: list[str] = []
     refused: set[str] = set()
     for cap in sorted({c for caps in LENS_NEEDS.values() for c in caps}):

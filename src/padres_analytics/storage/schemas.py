@@ -784,6 +784,17 @@ DDL_STATEMENTS: tuple[str, ...] = (
         PRIMARY KEY (transaction_id, leg_index, payload_sha256)
     )
     """,
+    # Only what a version row cannot say: restated (back to an earlier version) or withdrawn.
+    """
+    CREATE TABLE IF NOT EXISTS transaction_leg_events (
+        seq BIGINT PRIMARY KEY,
+        transaction_id INTEGER NOT NULL,
+        leg_index INTEGER NOT NULL,
+        payload_sha256 VARCHAR NOT NULL,
+        observed_at TIMESTAMP NOT NULL,
+        event VARCHAR NOT NULL
+    )
+    """,
     """
     CREATE TABLE IF NOT EXISTS transaction_loads (
         load_id VARCHAR PRIMARY KEY,

@@ -38,6 +38,8 @@ from typing import TYPE_CHECKING, Any
 
 import duckdb
 
+from padres_analytics.ingest.league_transactions import current_legs_sql
+
 if TYPE_CHECKING:
     from collections.abc import Iterable
 
@@ -50,7 +52,13 @@ LATEST_LEG = date(2026, 12, 31)
 PITCHER = re.compile(r"\b(RHP|LHP)\b")
 PITCHER_OR_BARE = re.compile(r"\b(RHP|LHP|P)\b")
 _LEFT_ORG = re.compile(r"elected free agency|released|retired", re.IGNORECASE)
-_TABLES = ("transaction_legs", "milb_clubs", "roster_snapshots", "roster_snapshot_players")
+_TABLES = (
+    "transaction_legs",
+    "transaction_leg_events",
+    "milb_clubs",
+    "roster_snapshots",
+    "roster_snapshot_players",
+)
 
 IDENTIFIED = "identified"
 NO_RECALL = "no_recall_in_window"
@@ -155,6 +163,8 @@ def open_source(source: str | Path) -> duckdb.DuckDBPyConnection:
         conn = duckdb.connect()
         for table in _TABLES:
             file = path / f"{table}.parquet"
+            if table == "transaction_leg_events" and not file.exists():
+                continue  # a backup taken before schema v50 has none
             conn.execute(f"CREATE VIEW {table} AS SELECT * FROM read_parquet('{file}')")
         return conn
     return duckdb.connect(str(path), read_only=True)
@@ -164,7 +174,7 @@ def _legs(conn: duckdb.DuckDBPyConnection, where: str, params: list[Any]) -> lis
     rows = conn.execute(
         "SELECT transaction_id, leg_index, COALESCE(effective_date, txn_date), type_code, "
         "from_team_id, to_team_id, player_id, player_name, COALESCE(description, '') "
-        f"FROM transaction_legs WHERE {where} ORDER BY 3, 1, 2",
+        f"FROM {current_legs_sql(conn)} WHERE {where} ORDER BY 3, 1, 2",
         params,
     ).fetchall()
     return [Leg(*r) for r in rows]
@@ -173,7 +183,7 @@ def _legs(conn: duckdb.DuckDBPyConnection, where: str, params: list[Any]) -> lis
 def bad_date_count(conn: duckdb.DuckDBPyConnection) -> int:
     """Legs whose date falls outside 2010 to 2026, which no rule here reads."""
     row = conn.execute(
-        "SELECT COUNT(*) FROM transaction_legs WHERE COALESCE(effective_date, txn_date) "
+        f"SELECT COUNT(*) FROM {current_legs_sql(conn)} WHERE COALESCE(effective_date, txn_date) "
         "NOT BETWEEN ? AND ?",
         [EARLIEST_LEG, LATEST_LEG],
     ).fetchone()
@@ -327,7 +337,7 @@ def organization_legs(conn: duckdb.DuckDBPyConnection, org: set[int]) -> dict[in
     legs = _legs(
         conn,
         "COALESCE(effective_date, txn_date) BETWEEN ? AND ? AND player_id IN ("
-        "SELECT DISTINCT player_id FROM transaction_legs "
+        f"SELECT DISTINCT player_id FROM {current_legs_sql(conn)} "
         "WHERE from_team_id IN (SELECT UNNEST(?)) OR to_team_id IN (SELECT UNNEST(?)))",
         [EARLIEST_LEG, LATEST_LEG, ids, ids],
     )
