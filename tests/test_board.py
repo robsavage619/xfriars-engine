@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+from dataclasses import replace
 from datetime import date
 from typing import TYPE_CHECKING
 
@@ -138,6 +140,16 @@ def test_a_story_card_cannot_queue_without_a_full_panel(
     padres_db.execute("UPDATE board_cards SET caption = 'new words' WHERE card_id = ?", [cid])
     with pytest.raises(NotClearedError, match="stale"):
         set_card_status(padres_db, cid, "queued")
+
+
+def test_a_card_keeps_what_its_test_supports(padres_db: duckdb.DuckDBPyConnection) -> None:
+    """The claim check reads this list; without it a real change is refused as untested."""
+    angle = replace(_angle(), supports=["change"])
+    cid = add_card(padres_db, angle, "/tmp/x.png", kind="season_story", reconciled=True)
+    row = padres_db.execute("SELECT * FROM board_cards WHERE card_id = ?", [cid])
+    stored = dict(zip([d[0] for d in row.description], row.fetchone() or (), strict=True))
+    review = next(json.loads(v) for v in stored.values() if str(v).startswith('{"as_of"'))
+    assert review["facts"]["supports"] == ["change"]
 
 
 def test_a_card_without_stored_facts_cannot_queue(padres_db: duckdb.DuckDBPyConnection) -> None:
