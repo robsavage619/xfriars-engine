@@ -72,7 +72,47 @@ class _Entity:
         # "after June 24" must not answer to "24", which its neighbor shares.
         if len(words) > 1 and full.endswith((words[-1], "jr.", "sr.", "ii")):
             out.add(words[-1])
+        # "LAD 95-63" is a row about the Dodgers; "Jackson Merrill (SD)" is not one about a club.
+        if (m := re.match(r"([A-Z]{2,3})(?: \d|$)", self.label)) and m.group(1).lower() in _CLUBS:
+            out.add(_CLUBS[m.group(1).lower()].replace("-", " "))
         return {a for a in out if len(a) > 2 or a.isdigit()}
+
+
+#: What a table row calls a club, and what a sentence calls it.
+_CLUBS = {
+    "ari": "diamondbacks",
+    "az": "diamondbacks",
+    "ath": "athletics",
+    "oak": "athletics",
+    "atl": "braves",
+    "bal": "orioles",
+    "bos": "red-sox",
+    "chc": "cubs",
+    "cws": "white-sox",
+    "cin": "reds",
+    "cle": "guardians",
+    "col": "rockies",
+    "det": "tigers",
+    "hou": "astros",
+    "kc": "royals",
+    "laa": "angels",
+    "lad": "dodgers",
+    "mia": "marlins",
+    "mil": "brewers",
+    "min": "twins",
+    "nym": "mets",
+    "nyy": "yankees",
+    "phi": "phillies",
+    "pit": "pirates",
+    "sd": "padres",
+    "sf": "giants",
+    "sea": "mariners",
+    "stl": "cardinals",
+    "tb": "rays",
+    "tex": "rangers",
+    "tor": "blue-jays",
+    "wsh": "nationals",
+}
 
 
 def _fold(text: str) -> str:
@@ -187,7 +227,7 @@ _COUNT_KEY = re.compile(r"total|population|size|count|(?:^|_| )n(?:$|_| )|_n\b|t
 # own vocabulary leaves the sentence unverified.
 _NEUTRAL = frozenset(
     re.findall(
-        r"[a-z]+",
+        r"[a-z']+",
         """
         a an and or but nor so as at by for from in into of off on out over per to up with
         within about above after again against ahead all almost already also among another
@@ -203,7 +243,8 @@ _NEUTRAL = frozenset(
         clubs game games hitter hitters league leaders leader leads led mlb padre padres
         pitcher pitchers plate player players points point san diego team teams percent mark
         career franchise history record records counted fans remember anyone starts start
-        innings
+        innings that's it's he's they're there's here's often took takes get percentage pitches owns
+        played rose risen clip
         """,
     )
 )
@@ -264,6 +305,19 @@ def _digits_for_counts(sentence: str) -> str:
         return str(total)
 
     return _SPELLED.sub(value, sentence)
+
+
+def _years_for_seasons(sentence: str, facts: dict[str, Any]) -> str:
+    """Write "last season" as its year when the card has a row for that year and this one."""
+    year = str(facts.get("as_of") or "")[:4]
+    rows = facts.get("rows")
+    labels = (
+        {str(r[0]) for r in rows if isinstance(r, list) and r} if isinstance(rows, list) else set()
+    )
+    if not year.isdigit() or not {year, str(int(year) - 1)} <= labels:
+        return sentence
+    sentence = re.sub(r"\b[Ll]ast (?:season|year)\b", f"In {int(year) - 1}", sentence)
+    return re.sub(r"\b[Tt]his (?:season|year)\b", f"In {year}", sentence)
 
 
 def _values_in(text: str) -> list[float]:
@@ -505,7 +559,8 @@ def _binding(
         if ordinal and (ordinals or any(e.rank for e in entities)):
             ranks = ordinals | {abs(v) for k, v in keyed if re.search(r"rank|percentile|nth", k)}
             near_rank = _owners_near(sentence, m, mentions)
-            who = near_rank[0] if len(near_rank) == 1 else None
+            alike = all(near_rank[0].same_as(e) for e in near_rank)
+            who = next((e for e in near_rank if e.rank), None) if near_rank and alike else None
             if size not in ranks | {float(e.rank) for e in entities if e.rank}:
                 return f"no fact ranks anything {m.group(0)}{ordinal.group(0)}", bound
             place = re.match(
@@ -548,6 +603,14 @@ def _binding(
                 r"%? (?:outside|off|out of|away from) (?:it|there)\b|%? (?:elsewhere|otherwise)\b",
                 sentence[m.end() :].lower(),
             )
+            loose = loose or re.search(
+                r"\b(?:out of|outside|away from) (?:it|there),? (?:it's |he's )?$"
+                r"|\bin the (?:first|second)\b",
+                _fold(sentence[: m.start()]),
+            )
+            loose = loose or re.match(
+                r"%?(?: \w+)? in the (?:first|second)\b(?! half)", sentence[m.end() :].lower()
+            )
             if stranger:
                 return f"{m.group(0)} belongs to {owners[0].label}, not {stranger[-1]}", bound
             # A metric row and the player it describes are not rivals for a number.
@@ -565,7 +628,15 @@ def _binding(
             if not (unit == "%" and any(re.search(r"pct|percent|rate|share|%", k) for k in named)):
                 return f"{m.group(0)} is stated in {unit}s; the facts give {'/'.join(held)}s", bound
 
+        # "won 88 games" counts wins, whatever else the facts count in games.
+        tally = re.search(r"\b(won|lost) $", _fold(sentence[: m.start()]))
+        kind = tally and re.compile({"won": r"wins?\b", "lost": r"loss(?:es)?\b"}[tally.group(1)])
+        if kind and any(abs(v) == size and kind.search(k) for k, v in keyed):
+            bound = True
+            continue
         for word in [] if ordinal or year or unit else _near_words(sentence, m.start(), m.end()):
+            if word in {"clip", "mark", "figure", "pace"}:
+                continue
             if word in counted and size not in counted[word]:
                 bare = word.lstrip("<")
                 claims = _claims_in(bare)
@@ -615,12 +686,17 @@ _SIDES: tuple[tuple[str, str, str], ...] = (
         r"\b(?:left-?hand\w*|lefty|lefties|southpaws?|lhp|vs_l)\b",
         r"\b(?:right-?hand\w*|righty|righties|rhp|vs_r)\b",
     ),
-    ("half", r"\bfirst[- ]half\b", r"\bsecond[- ]half\b"),
+    (
+        "half",
+        r"\bfirst[- ]half\b|\bbefore the (?:all-star )?break\b",
+        r"\bsecond[- ]half\b|\b(?:after|since) the (?:all-star )?break\b",
+    ),
     ("light", r"\bday games?\b|\bin the daytime\b", r"\bnight games?\b|\bunder the lights\b"),
     ("result", r"\bin (?:\w+ )?wins\b", r"\bin (?:\w+ )?losses\b"),
 )
 _OTHER_SIDE = re.compile(
     r"\b(?:away from|outside|out of|off) (?:it|there)\b|\b(?:elsewhere|otherwise)\b"
+    r"|\bin the (?:first|second)\b(?![ -](?:half|inning))"
 )
 
 
@@ -632,7 +708,7 @@ _ACROSS_AFTER = re.compile(
     r"|%? of (?:all |the )?(?:\d+ )?(?:\w+ ){0,3}(?:hitters|batters|pitchers|players)\b",
     re.IGNORECASE,
 )
-_ACROSS_KEY = re.compile(r"(?:^|[ _])(?:gap|diff|difference|delta|percentile)(?:$|[ _])")
+_ACROSS_KEY = re.compile(r"(?:^|[ _])(?:gap|diff|difference|delta|change|percentile)(?:$|[ _])")
 
 
 def _has_no_side(text: str, m: re.Match[str]) -> bool:
@@ -674,6 +750,18 @@ def _sides_at(text: str, m: re.Match[str]) -> dict[str, list[int]]:
             for a, e, _, s in mine
             if e <= hi and a >= lo
         )
+        # "18.3% against righties and 29.8% against lefties": each mark goes with the number
+        # in front of it once the first one has.
+        after = [s for a, e, _, s in mine if m.end() <= a and e <= hi]
+        led = any(
+            r.end() <= a and not any(r.end() <= k[0] < a for k in mine if k[0] != a)
+            for a, e, *_ in mine
+            if lo <= a and e <= m.start()
+            for r in reals
+            if r.end() <= lo
+        ) and not any(k[1] <= reals[0].start() for k in mine)
+        if after and led:
+            near = [(0, after[0])]
         last = [s for a, _, _, s in mine if a < m.start()][-1:]
         if found := [s for _, s in near] or last:
             out[pair] = list(dict.fromkeys(found))
@@ -734,6 +822,7 @@ def _circumstance(sentence: str, facts: dict[str, Any], before: str) -> tuple[st
         before: What the caption said earlier, which may have set the scene.
     """
     held = _stored_sides(facts)
+    between = {abs(v) for k, v in _keyed(_scalars(facts)) if _ACROSS_KEY.search(k)}
     words = {pair: patterns for pair, *patterns in _SIDES}
     doubt: tuple[str, str] | None = None
 
@@ -746,6 +835,7 @@ def _circumstance(sentence: str, facts: dict[str, Any], before: str) -> tuple[st
         size = abs(float(m.group(0)))
         if (
             size not in held
+            or size in between
             or _has_no_side(sentence, m)
             or _ORDINAL.match(sentence, m.end())
             or 1870 < size < 2100
@@ -765,8 +855,8 @@ def _circumstance(sentence: str, facts: dict[str, Any], before: str) -> tuple[st
             if said and not own:
                 where = said_as(pair, said[0])
                 doubt = doubt or (UNVERIFIED, f"the facts don't say {m.group(0)} is {where}")
-            # Every place that holds it is one side, so quoting it bare widens the claim.
-            if not said and len(own) == 1 and len(kept) == len(places):
+            # Wherever its side is recorded it is this one, so quoting it bare widens the claim.
+            if not said and len(own) == 1:
                 scene = {s for _, _, p, s in _side_marks(before)[-1:] if p == pair}
                 if scene != own:
                     where = said_as(pair, next(iter(own)))
@@ -1012,10 +1102,19 @@ def _result(sentence: str, facts: dict[str, Any]) -> str | None:
         opp = facts.get("opponent") or {}
         rival = "|".join(re.escape(_fold(str(v))) for k in ("name", "abbrev") if (v := opp.get(k)))
         teams = re.compile(rf"\b(?:(padres|san diego|friars)|{rival or '(?!)'})\b")
+        scored = rf"\b(?:(padres|san diego|friars)|{rival or '(?!)'})\b"
+        for m in re.finditer(rf"{scored} (?:scored|had|got|put up|managed) (\d+)\b", low):
+            if int(m.group(2)) != (padres if m.group(1) else other):
+                return f"the score was {padres}-{other}"
         for m in _OUTCOME.finditer(low):
             before = list(teams.finditer(low, 0, m.start()))
+            after = teams.match(low, m.end() + (4 if low.startswith(" the", m.end()) else 0) + 1)
             won = bool(re.fullmatch(_WON, m.group(1)))
-            said = (before[-1].group(1) is not None) == won if before else padres > other
+            said = padres > other
+            if before:
+                said = (before[-1].group(1) is not None) == won
+            elif after:  # "Kyle Freeland beat the Padres"
+                said = (after.group(1) is None) == won
             if said != (padres > other):
                 return f"the Padres {'won' if padres > other else 'lost'}, {padres}-{other}"
             if won and (min(padres, other), max(padres, other)) in pairs:
@@ -1039,6 +1138,19 @@ def _result(sentence: str, facts: dict[str, Any]) -> str | None:
         if who and letters[who] != m.group(1)[0].upper():
             return f"{who.title()}'s decision in the facts is {letters[who]}, not a {m.group(1)}"
     return None
+
+
+def _told_result(sentence: str, facts: dict[str, Any]) -> bool:
+    """Whether :func:`_result` had the score or the decision this sentence is about."""
+    low = _fold(sentence)
+    game = facts if "padres_runs" in facts else _scalars(facts)
+    names = {
+        _fold(str(d["name"])).split()[-1]
+        for d in (game.get("decisions") or {}).values()
+        if d and d.get("name")
+    }
+    decided = _DECISION.search(low) and any(n in low for n in names)
+    return bool(decided or (_OUTCOME.search(low) and game.get("padres_runs") is not None))
 
 
 def _window(facts: dict[str, Any]) -> str:
@@ -1103,6 +1215,15 @@ _SAME_STAT = tuple(
         "sb stolen steal steals stole bases bags swiped",
         "k so strikeout strikeouts struck strike",
         "bb walk walks walked",
+        "whiff whiffs whiffed whiffing miss misses missed missing",
+        "contact connects connect connected connecting",
+        "pa plate appearances trips",
+        "runs run scored scores score averaged averages rpg",
+        "velo velocity",
+        "leader lead leads trail trails trailed trailing back behind ahead",
+        "first_half second_half half break all-star",
+        "left-handers left-hander lefties lefty left-handed vs_l lhp southpaws",
+        "right-handers right-hander righties righty right-handed vs_r rhp",
         "wins win won w winning",
         "losses loss lost lose l losing",
         "avg average batting ba",
@@ -1120,11 +1241,214 @@ _SAME_STAT = tuple(
 )
 
 
+# A denial is true exactly when what it denies is false, so no check of its parts settles it.
+_DENIES = re.compile(
+    r"\b(?:not(?! only)|no(?!\. ?\d)|none|never|neither|nor|hardly|cannot)\b|n't\b"
+)
+_MORE = re.compile(r"\b(?:more|higher|bigger|larger|up)\b")
+_LESS = re.compile(r"\b(?:less|fewer|lower|smaller|down)\b")
+_BETTER, _WORSE = re.compile(r"\bbetter\b"), re.compile(r"\bworse\b")
+_GRADED = re.compile(
+    r"\b(?:more|less|fewer|most|least|better|best|worse|worst|higher|highest|lower|lowest|bigger|"
+    r"biggest|smaller|larger|largest|like|only)\b"
+)
+# What a sentence says was measured, and how the facts would name it.
+_MEASURES = tuple(
+    (re.compile(said), re.compile(kept))
+    for said, kept in (
+        (r"\bswings? at\b|\bswing rate\b", r"swing[ _]?(?:rate|pct|%)|sw[iu]ng\w* at|chase"),
+        (
+            r"\bstr(?:ikes?|uck|iking) out\b|\bstrikeouts?\b",
+            r"strikeout|struck out|\bk\b|\bso\b|k_|_k",
+        ),
+        (r"\bwhiff\w*|\bswings? and miss\w*", r"whiff|miss"),
+        (r"\bwalk(?:s|ed)?\b(?!-)", r"walk|\bbb\b|bb_|_bb"),
+        (r"\bchas(?:es?|ed|ing)\b", r"chase|outside the|o_swing|oz_"),
+        (r"\bcontact rate\b|\bmakes contact\b|\bconnects\b", r"contact"),
+        (r"\bbarrels?\b", r"barrel|brl"),
+        (r"\bhomer\w*|\bhome runs?\b", r"homer|home run|\bhr\b|hr_|_hr"),
+        (r"\bdoubles\b", r"double|\b2b\b"),
+        (r"\bsteals?\b|\bstolen bases?\b", r"steal|stolen|\bsb\b|sb_|_sb"),
+        (r"\bbatting average\b|\bhit(?:s|ting)? \.\d", r"\bavg\b|average|\bba\b|avg_|_avg|\bhit"),
+        (r"\bslug\w*", r"slug|\bslg\b|slg_|_slg"),
+    )
+)
+
+
+# Reaches past the two rows of a split: how big, how often, or against whom else.
+_PAST_THE_PAIR = re.compile(
+    r"\b(?:any(?:one|body)?|every(?:one|body)?|always|each|all|ever|never|most|much|far|way|"
+    r"significantly|dramatically|clearly|a lot|slightly|barely|twice|double|half as)\b"
+)
+
+
+def _compare_sides(sentence: str, facts: dict[str, Any]) -> tuple[bool, str] | None:
+    """Settle "better on the road than at home" from the two rows of a split.
+
+    Returns:
+        Whether it holds and why not, or None when it is not a comparison this can read.
+    """
+    low = _fold(sentence)
+    marks = _side_marks(sentence)
+    rows, cols = facts.get("rows"), facts.get("columns")
+    if not marks or not isinstance(rows, list) or not isinstance(cols, list) or len(rows) != 2:
+        return None
+    than = low.find(" than ")
+    if than >= 0 and not _side_marks(sentence[than:]):
+        return None
+    words = [bool(w.search(low)) for w in (_MORE, _LESS, _BETTER, _WORSE)]
+    if sum(words) != 1 or not isinstance(cols[1], dict):
+        return None
+    better = cols[1].get("higher_is_better")
+    if (words[2] or words[3]) and better is None:
+        return None
+    pair, first = marks[0][2], marks[0][3]
+    if 0 <= than < marks[0][0]:  # "gets on more than he does at home"
+        return None
+    held: dict[int, float] = {}
+    for row in rows:
+        side = [k[3] for k in _side_marks(str(row[0])) if k[2] == pair]
+        if len(side) == 1 and isinstance(row[1], int | float):
+            held[side[0]] = float(row[1])
+    if len(held) != 2 or held[0] == held[1]:
+        return None
+    up = words[0] or (words[2] and better) or (words[3] and not better)
+    if (held[first] > held[1 - first]) == bool(up):
+        return None if _PAST_THE_PAIR.search(low) else (True, "")
+    return False, f"the facts give {held[first]:g} there and {held[1 - first]:g} on the other side"
+
+
+def _crossed_measure(sentence: str, facts: dict[str, Any]) -> str | None:
+    """A number given to another row of a card whose rows are measures of one player."""
+    rows, cols = facts.get("rows"), facts.get("columns")
+    if not isinstance(rows, list) or not isinstance(cols, list) or not cols:
+        return None
+    if not isinstance(cols[0], dict) or cols[0].get("key") not in {"metric", "stat", "measure"}:
+        return None
+    low = _fold(sentence)
+    own = {
+        _fold(str(row[0])).replace("%", "").strip(): {
+            abs(float(v)) for v in row[1:] if isinstance(v, int | float)
+        }
+        for row in rows
+        if isinstance(row, list) and row
+    }
+    said = [(m.start(), k) for k in own for m in re.finditer(rf"\b{re.escape(k)}\w*", low)]
+    for m in _reals(sentence):
+        size = abs(float(m.group(0)))
+        mine = {k for k, values in own.items() if size in values}
+        # "avg percentile 45" is the average, whichever row also happens to hold 45.
+        averaged = re.search(r"\b(?:avg|average|mean|median)\.?(?: \w+){0,2} $", low[: m.start()])
+        if not said or not mine or averaged:
+            continue
+        # "71st percentile in exit velocity, 8th in sprint speed": the label after it comes first.
+        after = [t for t in said if m.end() <= t[0] <= m.end() + 20]
+        near = min(after or said, key=lambda t: abs(t[0] - m.start()))[1]
+        if near not in mine:
+            return f"{m.group(0)} is kept for {sorted(mine)[0]}, not {near}"
+    return None
+
+
+_AHEAD = re.compile(
+    r"\b(?:leads?|led|ahead of|in front of|tops?|above|(trails?|trailed|behind|back of|below))\b"
+)
+
+
+def _standing(sentence: str, mentions: list[tuple[int, _Entity]]) -> tuple[bool, str] | None:
+    """Settle "the Padres are ahead of the Giants" and "the Dodgers lead" from the row order."""
+    low = _fold(sentence)
+    rows = [(p, e) for p, e in mentions if e.rank and "row" in e.kinds]
+    m = _AHEAD.search(low)
+    if not m or not rows:
+        return None
+    left = [e for p, e in rows if p < m.start()]
+    right = [e for p, e in rows if p > m.end() and not (left and e is left[-1])]
+    if not left or not left[-1].rank:
+        return None
+    if not right:
+        if m.group(1) or not m.group(0).startswith("lead"):
+            return None
+        return left[-1].rank == 1, f"{left[-1].label} ranks {left[-1].rank} in the facts"
+    ahead = left[-1].rank < (right[0].rank or 0)
+    return ahead != bool(
+        m.group(1)
+    ), f"{(left[-1] if ahead else right[0]).label} is ahead in the facts"
+
+
+def _unearned(
+    sentence: str, facts: dict[str, Any], mentions: list[tuple[int, _Entity]]
+) -> tuple[str, str] | None:
+    """Why a sentence no check objected to still isn't shown by the facts.
+
+    Naming a player, or using the card's own words, is not evidence. A number, a result, a
+    rank or a comparison the facts can settle is.
+    """
+    low = _fold(sentence)
+    stored = _fold(json.dumps({k: v for k, v in facts.items() if k != "as_of"}, default=str))
+    if m := _DENIES.search(low):
+        return UNVERIFIED, f"no check covers a denial ('{m.group(0)}')"
+    for said, kept in _MEASURES:
+        if (m := said.search(low)) and not kept.search(stored):
+            return UNVERIFIED, f"the facts hold no measure called '{m.group(0)}'"
+    if m := re.search(r"\b(?:won|lost|win|lose)\w* by (\d+)\b", low):
+        runs = [_scalars(facts).get(k, facts.get(k)) for k in ("padres_runs", "opponent_runs")]
+        margin = [r for r in runs if isinstance(r, int)]
+        if len(margin) == 2 and abs(margin[0] - margin[1]) != int(m.group(1)):
+            return CONTRADICTED, f"the score was {margin[0]}-{margin[1]}"
+    one_league = re.search(r"\b[na]l\b|\b(?:national|american) league\b", stored)
+    both = re.search(r"\bmlb\b(?! stat)|\bmajors?\b|\bbaseball\b(?! sav)", stored)
+    wide = re.search(r"\bin (?:baseball|mlb|the (?:major|game|sport)\w*)\b", low)
+    if one_league and not both and wide:
+        return UNVERIFIED, f"'{wide.group(0)}' is both leagues; the facts cover one"
+    points = {f"{abs(v):g}" for k, v in _keyed(facts) if _SIGNED_KEY.search(k)}
+    points |= {f"{100 * float(v):g}" for v in points if float(v) < 1}
+    shifts = rf"(?:{_UP}|{_DOWN})"
+    moved = re.search(
+        rf"\b{shifts}\b (?:by )?([\d.]+)(?:%| percent\b)|([\d.]+)(?:%| percent) {shifts}\b", low
+    )
+    size = moved and (moved.group(1) or moved.group(2))
+    if size in points and re.search(r"pct|percent|rate|share|%", stored):
+        return UNVERIFIED, f"{size} is a gap in points, not a percent change"
+    scalars = _scalars(facts)
+    club = re.search(r"\b(?:padres?|friars|san diego|team|club)\b", low)
+    his = re.search(r"\b(?:he|his|him)\b", low) or any("name" in e.kinds for _, e in mentions)
+    clubs = {abs(v) for k, v in _keyed(facts) if re.search(r"wins|losses|team|padres|runs", k)}
+    of_club = {abs(float(m.group(0))) for m in _reals(sentence)} & clubs
+    if club and scalars.get("player_name") and not his and not of_club:
+        return UNVERIFIED, f"the facts are about {scalars['player_name']}, not the club"
+    compared = _compare_sides(sentence, facts) or _standing(sentence, mentions)
+    if compared:
+        return None if compared[0] else (CONTRADICTED, compared[1])
+    counted = [
+        m
+        for m in _reals(sentence)
+        if not 1870 < float(m.group(0)) < 2100 and not _MONTH_BEFORE.search(sentence[: m.start()])
+    ]
+    settled = (
+        counted
+        or _OUTCOME.search(low)
+        or _DECISION.search(low)
+        or (any(e.rank for _, e in mentions) and (_LEADS.search(low) or _SECOND.search(low)))
+        or _THAN.search(low)
+        or re.search(rf"\b(?:{'|'.join(_WORDS)})\b", low)
+    )
+    if m := (_GRADED.search(low) and not counted and _PAST_THE_PAIR.search(low)):
+        return UNVERIFIED, f"no check covers '{m.group(0)}'"
+    if not settled:
+        what = _GRADED.search(low)
+        return UNVERIFIED, f"'{what.group(0)}' has no number behind it" if what else "no fact bound"
+    return None
+
+
 def _vocabulary(facts: dict[str, Any]) -> set[str]:
     raw = json.dumps(facts, default=str, ensure_ascii=False)
     held = set(re.findall(r"[a-z_']+", _fold(raw)))
     held |= {w for h in held for w in h.split("_")}
     held |= {w.rstrip("s") for w in held}
+    held |= {w for h in held if h in _CLUBS for w in _CLUBS[h].split("-")}
+    held |= set(re.findall(r"(?:left|right)-\w+", _fold(raw)))
+    held |= {"pct"} if "%" in raw else set()
+    held |= {"petco", "home"} if re.search(r"\bhome\b|home_(?!r)", _fold(raw)) else set()
     return held.union(*(row for row in _SAME_STAT if row & held))
 
 
@@ -1148,7 +1472,9 @@ def check_claims(text: str, facts: dict[str, Any] | str) -> list[Claim]:
     guarded = _ABBREV.sub(lambda m: f"{m.group(1)}\u2024", _THOUSANDS.sub("", text))
     for raw in _SENTENCE.split(guarded):
         stated = raw.replace("\u2024", ".").strip()
-        sentence = _digits_for_counts(_digits_for_places(stated))
+        sentence = _digits_for_counts(_digits_for_places(_years_for_seasons(stated, data)))
+        # The "home" in "away from home" must not name the home row.
+        sentence = re.sub(r"\b([Aa])way from home\b", r"\1way from Petco", sentence)
         if not re.search(r"\w", sentence):
             continue
         found = _license(sentence, data)
@@ -1167,6 +1493,15 @@ def check_claims(text: str, facts: dict[str, Any] | str) -> list[Claim]:
         said += f" {sentence}"
         if side and side[0] == CONTRADICTED:
             wrong = wrong or side[1]
+        wrong = wrong or _crossed_measure(sentence, data)
+        here = _mentions(sentence, entities)
+        settles = _compare_sides(sentence, data) or _standing(sentence, here)
+        if settles and not settles[0]:
+            wrong = wrong or settles[1]
+        if wrong and (m := _DENIES.search(_fold(sentence))):
+            # "He didn't hit .362 on the road" is true because .362 is not his road figure.
+            out.append(Claim(stated, UNVERIFIED, f"no check covers a denial ('{m.group(0)}')"))
+            continue
         if wrong:
             out.append(Claim(stated, CONTRADICTED, wrong))
             continue
@@ -1187,7 +1522,9 @@ def check_claims(text: str, facts: dict[str, Any] | str) -> list[Claim]:
         loose = sorted(
             {
                 w
-                for w in re.findall(r"(?<![a-z\d'])[a-z][a-z']+", _fold(sentence))
+                for w in (
+                    x.rstrip("'") for x in re.findall(r"(?<![a-z\d'])[a-z][a-z']+", _fold(sentence))
+                )
                 if w not in _NEUTRAL
                 and not (checked and re.fullmatch(rf"{_UP}|{_DOWN}", w))
                 and w not in vocabulary
@@ -1196,7 +1533,9 @@ def check_claims(text: str, facts: dict[str, Any] | str) -> list[Claim]:
                 and w not in _WORDS
             }
         )
-        open_claim = _unchecked(sentence, data, _mentions(sentence, entities))
+        bound = bound or _told_result(sentence, data)
+        open_claim = None if settles else _unchecked(sentence, data, here)
+        bound = bound or settles is not None
         if loose or open_claim or not bound:
             why = (
                 f"nothing in the facts speaks to: {', '.join(loose)}"
@@ -1204,6 +1543,8 @@ def check_claims(text: str, facts: dict[str, Any] | str) -> list[Claim]:
                 else open_claim or "no fact bound"
             )
             out.append(Claim(stated, UNVERIFIED, why))
+        elif gap := _unearned(sentence, data, _mentions(sentence, entities)):
+            out.append(Claim(stated, *gap))
         else:
             out.append(Claim(stated, SUPPORTED))
     return out

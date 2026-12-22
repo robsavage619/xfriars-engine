@@ -70,6 +70,39 @@ def _split(**extra: Any) -> dict[str, Any]:
     }
 
 
+def _home() -> dict[str, Any]:
+    return {
+        "columns": [
+            {"key": "split", "label": "Split"},
+            {"key": "obp", "label": "OBP", "higher_is_better": True},
+        ],
+        "rows": [["at home", 0.341], ["on the road", 0.318]],
+        "headline": "Test Katsura has a .341 OBP at home and .318 on the road",
+        "claim_scope": "2026",
+        "facts": {"season": 2026, "player_name": "Test Katsura", "gap": 0.023},
+    }
+
+
+def _ranks() -> dict[str, Any]:
+    return {
+        "columns": [{"key": "metric", "label": "Metric"}, {"key": "percentile", "label": "Pctl"}],
+        "rows": [["xwOBA", 59.0], ["Exit Velo", 35.0], ["Barrel %", 45.0]],
+        "headline": "Test Katsura is in the 59th percentile in xwOBA, avg percentile 45",
+        "claim_scope": "2026",
+        "facts": {"season": 2026, "player_name": "Test Katsura"},
+    }
+
+
+def _west() -> dict[str, Any]:
+    return {
+        "columns": [{"key": "team", "label": "Team"}, {"key": "wins", "label": "W"}, "record"],
+        "rows": [["LAD", 93, "93-69"], ["SD", 90, "90-72"], ["SF", 80, "80-82"]],
+        "headline": "The Padres finished 90-72, second in the NL West",
+        "claim_scope": "2026",
+        "facts": {"season": 2026},
+    }
+
+
 @pytest.mark.parametrize(
     ("facts", "text"),
     [
@@ -83,6 +116,14 @@ def _split(**extra: Any) -> dict[str, Any]:
         (_hr(), "Manny Machado leads the Padres with 224 homers, and ranks 1st."),
         (_hr(losses=50, wins=48), "The Padres have lost 50 and won 48."),
         (_split(share_change=-0.052), "Padres hitters were down 5.2 points."),
+        (_home(), "Test Katsura is better at home than on the road."),
+        (_home(), "Away from home, Test Katsura has a .318 OBP."),
+        (_home(), "Test Katsura reaches base at a .341 clip at home."),
+        (_home(), "Test Katsura's OBP is .023 higher at home."),
+        (_west(), "The Padres are behind the Dodgers."),
+        (_west(), "The Padres have won 90 games."),
+        (_west(), "The Giants went 80-82."),
+        (_ranks(), "Test Katsura is in the 59th percentile in xwOBA, avg percentile 45."),
     ],
 )
 def test_true_sentences_are_supported(facts: dict[str, Any], text: str) -> None:
@@ -129,6 +170,34 @@ def test_true_digits_in_a_false_sentence_are_refused(
 ) -> None:
     assert [c.status for c in check_claims(text, facts)] == [status]
     assert refusals(check_claims(text, facts))
+
+
+@pytest.mark.parametrize(
+    ("facts", "text", "refused"),
+    [
+        # No rule objects to these, and that is not evidence for them.
+        (_home(), "Test Katsura is worse at home than on the road.", True),
+        (_home(), "Test Katsura is better at home than anyone.", False),
+        (_home(), "Test Katsura is much better at home than on the road.", False),
+        (_home(), "Test Katsura has been better at home every year.", False),
+        (_home(), "Test Katsura has not been better at home than on the road.", False),
+        (_home(), "Test Katsura homers more at home than on the road.", False),
+        (_home(), "Test Katsura has a .341 OBP.", False),
+        (_home(), "The Padres have a .341 OBP at home.", False),
+        (_split(), "Chase rate fell 1.3% after June 24.", True),
+        (_west(), "The Padres are ahead of the Dodgers.", True),
+        (_west(), "The Padres have the second-best record in baseball.", False),
+        (_ranks(), "Test Katsura is in the 59th percentile in Exit Velo.", True),
+        # A denial is true when its content is false, so it is neither shown nor refused.
+        (_home(), "Test Katsura does not have a .341 OBP on the road.", False),
+    ],
+)
+def test_a_sentence_no_check_shows_is_never_supported(
+    facts: dict[str, Any], text: str, refused: bool
+) -> None:
+    claims = check_claims(text, facts)
+    assert claims[0].status != SUPPORTED, claims
+    assert bool(refusals(claims)) is refused, claims
 
 
 @pytest.mark.parametrize(
