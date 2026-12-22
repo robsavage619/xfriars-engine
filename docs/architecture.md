@@ -72,9 +72,9 @@ than by per-stat Python.
 | `one_run_history` | drought | this season's one-run record against every complete Padres season since 1990 |
 | `percentile_outcome_gap` | percentile_gap | hard-hit-rate percentile against home-run-rate rank, where they disagree |
 | `weak_contact_hits` | weak_contact | a Padre whose hits on weak contact stand out against similar workloads |
-| `fastball_velo_change` | pitching_change | a pitcher's last three outings against his earlier fastball velocity |
-| `pitch_mix_change` | pitching_change | the pitch whose usage moved most over a pitcher's last three outings |
-| `new_pitch` | pitching_change | a pitch type absent from earlier outings that shows up in the last three |
+| `fastball_velo_change` | pitching_change | a pitcher's latest stretch of at least five outings against his earlier fastball velocity |
+| `pitch_mix_change` | pitching_change | the pitch whose usage moved most over a pitcher's latest stretch of at least five outings |
+| `new_pitch` | pitching_change | a pitch type absent from earlier outings that shows up in the latest stretch of at least five |
 | `nl_west_history` | standings | the Padres' NL West rank on every game date |
 | `season_review` | offseason | the finished season: record, rank among the 30 clubs, best year since |
 | `dodgers_gap` | offseason | how far behind Los Angeles the Padres finished |
