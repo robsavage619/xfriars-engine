@@ -236,6 +236,8 @@ def test_a_different_question_and_a_second_look_get_through(db):
     with pytest.raises(qs.QuestionError, match="exposure"):
         qs.propose(db, fields(**bats, differs_in="window"), NOW)
     assert qs.propose(db, fields(**bats, differs_in="exposure"), NOW)
+    chase = {**bats, "intervention": "Rank slumping hitters by chase rate", "outcome": "Home runs"}
+    assert qs.propose(db, fields(**chase, differs_in=["exposure", "outcome"]), NOW)
     later = {k: v.replace("2026", "2027").replace("2025", "2026") for k, v in REBOUND.items()}
     with pytest.raises(qs.QuestionError, match="set supersedes"):
         qs.propose(db, fields(**later), NOW)

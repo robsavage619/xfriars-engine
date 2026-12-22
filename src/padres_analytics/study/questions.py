@@ -109,7 +109,7 @@ def prior_evidence(conn: duckdb.DuckDBPyConnection, fields: dict[str, Any]) -> l
     return sorted(out, key=lambda p: (-p["closeness"], p["question_id"]))
 
 
-def _check_prior(fields: dict[str, Any], differs_in: str | None, prior: list[dict]) -> None:
+def _check_prior(fields: dict[str, Any], differs_in: list[str], prior: list[dict]) -> None:
     """Refuse a question already on file until it says what is new about it."""
     linked = next((p for p in prior if p["question_id"] == fields.get("supersedes")), None)
     for p in [linked] if linked else prior:
@@ -126,9 +126,9 @@ def _check_prior(fields: dict[str, Any], differs_in: str | None, prior: list[dic
             raise QuestionError(f"already asked. {told} Add the wording as an alias, or revise it.")
         elif p["relation"] == "another_look":
             raise QuestionError(f"another look at one on file: set supersedes to its ID. {told}")
-        elif differs_in not in p["differs_in"]:
+        elif not set(differs_in) & set(p["differs_in"]):
             raise QuestionError(
-                f"close to one on file. Set differs_in to the part that is new "
+                f"close to one on file. Set differs_in to the parts that are new "
                 f"({', '.join(p['differs_in'])}), or supersedes to its ID for another look. {told}"
             )
 
@@ -138,9 +138,9 @@ def propose(
 ) -> str:
     """Write revision 1 in state proposed and return the question ID.
 
-    A question close to one on file must carry ``differs_in`` (exposure, comparison,
-    population, outcome or window) or ``supersedes``. ``differs_in`` is checked, not stored:
-    :func:`prior_evidence` recomputes it.
+    A question close to one on file must carry ``differs_in`` (a list from exposure,
+    comparison, population, outcome and window) or ``supersedes``. ``differs_in`` is checked,
+    not stored: :func:`prior_evidence` recomputes it.
 
     Raises:
         QuestionError: A required field is empty, an unknown field is given, the question
@@ -148,7 +148,8 @@ def propose(
     """
     now = now or datetime.now()
     fields = dict(fields)
-    differs_in = fields.pop("differs_in", None)
+    differs_in = fields.pop("differs_in", None) or []
+    differs_in = [differs_in] if isinstance(differs_in, str) else differs_in
     unknown = set(fields) - set(REQUIRED) - set(OPTIONAL)
     if unknown:
         raise QuestionError(f"unknown fields: {sorted(unknown)}")
