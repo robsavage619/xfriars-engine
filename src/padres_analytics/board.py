@@ -98,6 +98,7 @@ def _review_json(angle: StoryAngle, through: date | None) -> str:
                     for s in angle.stats
                 ],
                 "caveats": angle.caveats,
+                "supports": angle.supports,
             },
             "searched": angle.searched,
         },
