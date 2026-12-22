@@ -5,8 +5,14 @@ finds a big gap in nearly any season of shuffled games. So the split, the hitter
 measures and the days are all inside one bar: ``BAR`` is the size of gap that a club-season
 of games in random order reaches 5% of the time, looked at every day from every split.
 
-Calibrated on shuffled 2026 seasons of 14 MLB clubs, in three-game blocks so a hot series
-stays together. It assumes a full season of looks, so one look in May is stricter than 5%.
+A hitter's own earlier games are few, and their noise hid most real changes. So what was
+known of him before the season counts as extra earlier plate appearances. That alone would
+call a man who is better than last year all year "changed", so the gap inside the season
+must also stand up by itself (``IN_SEASON_BAR``).
+
+Calibrated on shuffled seasons of 14 MLB clubs (2026) and 120 Triple-A clubs (2011 to 2014),
+in three-game and ten-game blocks so a hot stretch stays together. It assumes a full season
+of looks, so one look in May is stricter than 5%.
 """
 
 from __future__ import annotations
@@ -14,18 +20,24 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 from datetime import date
-from typing import TYPE_CHECKING
 
+import duckdb
 import numpy as np
 
-if TYPE_CHECKING:
-    import duckdb
-
-BAR = 4.3
+BAR = 4.4
+IN_SEASON_BAR = 3.9
 MIN_BEFORE_PA, MIN_RECENT_PA = 100, 150
 MIN_BEFORE_BBE, MIN_RECENT_BBE = 70, 100
 # Share of a hitter's game-log plate appearances the pitch table must hold to read strikeouts.
 MIN_PITCH_COVERAGE = 0.95
+# How far true rates spread across hitters, and how far one hitter's moves in a year.
+# Measured on Triple-A seasons 2010 to 2014; majors 2022 to 2025 move less.
+TALENT = {
+    "on_base": (0.0276, 0.0179),
+    "walks": (0.0277, 0.0157),
+    "strikeouts": (0.0520, 0.0208),
+}
+MIN_LEAGUE_HITTERS = 300  # fewer rows is one club's file, not a league average
 
 
 @dataclass(frozen=True)
@@ -44,6 +56,8 @@ class Shift:
     recent_games: int
     recent_from: date
     recent_to: date
+    known: bool = False
+    """Whether what was known of him before the season counted toward the test."""
 
     @property
     def cleared(self) -> bool:
@@ -53,11 +67,55 @@ class Shift:
     @property
     def p_season(self) -> float:
         """Chance that some hitter on a club shows a gap this large on some day of the season."""
-        return min(1.0, 0.05 * math.exp(-4.2 * (abs(self.z) - BAR)))
+        # Never under the rate of 3,000 shuffled majors club-seasons at any size from BAR to 4.6,
+        # in three-game or ten-game blocks, with or without last season on file.
+        return min(1.0, 0.032 * math.exp(-2.4 * (abs(self.z) - BAR)))
+
+
+def known_before(
+    conn: duckdb.DuckDBPyConnection, player_id: int, season: int
+) -> dict[str, tuple[float, float]]:
+    """What a hitter's rates were expected to be before the season, from the season before.
+
+    His own line is pulled toward the league by its size and by how much hitters move in a
+    year. A hitter with no line gets the league's rate.
+
+    Returns:
+        Per measure, the plate appearances that knowledge is worth and the rate. Empty when
+        last season is not on file for the league.
+    """
+    line = """
+        SELECT count(DISTINCT player_id), sum(pa), sum(TRY_CAST(obp AS DOUBLE) * pa) / sum(pa),
+          sum(bb) / sum(pa), sum(so) / sum(pa)
+        FROM player_season_batting
+        WHERE season = ? AND pa > 0 AND TRY_CAST(obp AS DOUBLE) IS NOT NULL
+          AND bb IS NOT NULL AND so IS NOT NULL AND player_id = coalesce(?, player_id)
+        """
+    try:
+        league = conn.execute(line, [season - 1, None]).fetchone()
+        his = conn.execute(line, [season - 1, player_id]).fetchone()
+    except duckdb.CatalogException:
+        return {}
+    if league is None or his is None or league[0] < MIN_LEAGUE_HITTERS:
+        return {}
+    out = {}
+    for i, (measure, (spread, drift)) in enumerate(TALENT.items(), start=2):
+        mean = float(league[i])
+        carry = 1 - drift**2 / (2 * spread**2)  # correlation of true rates a year apart
+        noise = mean * (1 - mean)
+        seen = spread**2 / (spread**2 + noise / float(his[1])) if his[0] else 0.0
+        rate = mean + carry * seen * (float(his[i]) - mean) if his[0] else mean
+        out[measure] = (rate * (1 - rate) / (spread**2 * (1 - carry**2 * seen)), rate)
+    return out
 
 
 def strongest_split(
-    total: np.ndarray, n: np.ndarray, min_before: int, min_recent: int, squares: np.ndarray | None
+    total: np.ndarray,
+    n: np.ndarray,
+    min_before: int,
+    min_recent: int,
+    squares: np.ndarray | None,
+    known: tuple[float, float] | None = None,
 ) -> tuple[int, float, float] | None:
     """The split of games into earlier and recent with the largest standardized gap.
 
@@ -67,10 +125,11 @@ def strongest_split(
         min_before: Chances needed before the split.
         min_recent: Chances needed after it.
         squares: Per-game sum of squares; None for a yes-or-no outcome.
+        known: Chances that what was known before the season is worth, and the rate.
 
     Returns:
-        Games before the split, z (recent minus earlier) and its standard error, or None when
-        no split leaves enough on both sides.
+        Games before the split, z (recent minus earlier) and the standard error of the gap
+        inside the season, or None when no split leaves enough on both sides.
     """
     cx, cn = np.cumsum(total), np.cumsum(n)
     x0, n0 = cx[:-1], cn[:-1]
@@ -84,19 +143,33 @@ def strongest_split(
         return None
     se = np.sqrt(var * (1 / n0[ok] + 1 / n1[ok]))
     z = (x1[ok] / n1[ok] - x0[ok] / n0[ok]) / se
+    if known is not None:
+        worth, rate = known
+        a0, b0 = x0[ok] + worth * rate, n0[ok] + worth
+        p = (cx[-1] + worth * rate) / (cn[-1] + worth)
+        whole = (x1[ok] / n1[ok] - a0 / b0) / np.sqrt(p * (1 - p) * (1 / b0 + 1 / n1[ok]))
+        stands = (np.abs(z) >= IN_SEASON_BAR) & (np.sign(z) == np.sign(whole))
+        # A split that fails inside the season keeps a value too small to clear BAR.
+        z = np.where(stands, whole, np.clip(z, -IN_SEASON_BAR, IN_SEASON_BAR))
     i = int(np.abs(z).argmax())
     return int(ok[i]) + 1, float(z[i]), float(se[i])
 
 
 def _shift(
-    measure: str, rows: list[tuple], min_before: int, min_recent: int, *, spread: bool = False
+    measure: str,
+    rows: list[tuple],
+    min_before: int,
+    min_recent: int,
+    *,
+    spread: bool = False,
+    known: tuple[float, float] | None = None,
 ) -> Shift | None:
     """Build a :class:`Shift` from ``(date, sum, chances[, squares])`` game rows."""
     if not rows:
         return None
     x, n = (np.array([float(r[i]) for r in rows]) for i in (1, 2))
     sq = np.array([float(r[3]) for r in rows]) if spread else None
-    split = strongest_split(x, n, min_before, min_recent, sq)
+    split = strongest_split(x, n, min_before, min_recent, sq, known)
     if split is None:
         return None
     k, z, se = split
@@ -114,6 +187,7 @@ def _shift(
         recent_games=len(x) - k,
         recent_from=rows[k][0],
         recent_to=rows[-1][0],
+        known=known is not None,
     )
 
 
@@ -147,10 +221,11 @@ def plate_shifts(
     ).fetchall()
     if sum(r[2] for r in pitches) < MIN_PITCH_COVERAGE * sum(r[2] for r in log):
         pitches = []  # a hitter's missing games would read as a change
+    games = {"on_base": log, "walks": [(r[0], r[3], r[2]) for r in log], "strikeouts": pitches}
+    known = known_before(conn, player_id, season)
     found = [
-        _shift("on_base", log, MIN_BEFORE_PA, MIN_RECENT_PA),
-        _shift("walks", [(r[0], r[3], r[2]) for r in log], MIN_BEFORE_PA, MIN_RECENT_PA),
-        _shift("strikeouts", pitches, MIN_BEFORE_PA, MIN_RECENT_PA),
+        _shift(m, rows, MIN_BEFORE_PA, MIN_RECENT_PA, known=known.get(m))
+        for m, rows in games.items()
     ]
     return [s for s in found if s is not None]
 

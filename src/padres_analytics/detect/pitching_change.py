@@ -7,8 +7,9 @@ A detector that runs every day and stops at the first small p finds something in
 seasons of shuffled outings. So each has one bar, set on shuffled seasons of a 15-man staff
 looked at after every outing, from every split and every pitch type. Outings were shuffled
 in blocks of three, because neighboring outings are alike; fully shuffled they reach the
-bars less often. ``*_P`` is the share of staff-seasons that do. Velocity's rests on 22
-pitcher-seasons and was .01 on the half used to set the bar, .08 on the half held out.
+bars less often. ``*_P`` is the share of staff-seasons that do. Velocity's rests on only 22
+pitcher-seasons, so it was set where the harsher of two staffs holds 5%: one drawn from all
+22, and one from the seven held out. A pitcher who drifts all year is most of what is left.
 
 A pitcher's own spread rests on few outings, so it is pulled toward a typical pitcher's.
 
@@ -55,7 +56,7 @@ NEW_PITCH_MAX_BASELINE_SHARE = 0.01
 NEW_PITCH_MIN_RECENT = 15
 NEW_PITCH_MIN_USE = 3  # fewer in an outing is as likely a misread pitch as a real one
 # Bars and the share of shuffled staff-seasons that reach them.
-VELO_BAR, VELO_P = 5.4, 0.05
+VELO_BAR, VELO_P = 6.1, 0.05
 MIX_BAR, MIX_P = 9.2, 0.02
 NEW_PITCH_BAR, NEW_PITCH_P = 1e-5, 0.01
 TYPICAL_VELO_SD = 0.56  # mph, outing to outing
@@ -237,6 +238,7 @@ def _candidate(
             # t.p already covers the staff, the splits, the pitch types and the season of looks.
             kind="contrast",
             tail_p=t.p,
+            tested=True,
             population=tested,
             search_space=1,
         ),

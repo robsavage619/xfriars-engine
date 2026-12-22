@@ -49,7 +49,7 @@ def _card(
         rarity_evidence=(
             None
             if tail is None
-            else RarityEvidence(kind="extremeness", tail_p=tail, search_space=1)
+            else RarityEvidence(kind="extremeness", tail_p=tail, search_space=1, tested=True)
         ),
     )
 

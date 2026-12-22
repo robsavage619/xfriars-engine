@@ -198,16 +198,15 @@ def _fund(
 ) -> bool:
     """Charge one claim against the budget; return whether it may be written.
 
-    A claim with no measurable tail is neither charged nor refused. Charging it
-    would spend wealth on a verdict the budget cannot reach, and refusing it
-    would silently delete every stakes-only card — the milestone countdowns that
-    carry no rarity at all.
+    Only a claim that ran a test is charged. A place in a list orders the Board; it is not
+    a p-value, so charging it would count noise as discoveries. A milestone countdown has
+    no tail at all. Neither is refused: both are true as printed.
     """
     from padres_analytics.detect.interest import claim_key
 
     evidence = candidate.rarity_evidence
     tail = evidence.tail() if evidence is not None else None
-    if tail is None:
+    if evidence is None or tail is None or not evidence.tested:
         return True
 
     charge = budget.account.charge(float(tail))
@@ -503,6 +502,8 @@ def _write_candidates(
         suppressed_dull=0,
         duplicate_id=0,
         duplicate_claim=0,
+        tested=0,
+        ranked_only=0,
         charged=0,
         budget_refused=0,
         unscored=0,
@@ -521,6 +522,9 @@ def _write_candidates(
             unscored.append(c.detector)
         c.novelty_score = interest.score
         c.novelty_components = dict(interest.components)
+        tested = c.rarity_evidence is not None and c.rarity_evidence.tested
+        c.novelty_components["tested"] = float(tested)
+        stats["tested" if tested else "ranked_only"] += 1
 
         # Only filter on a verdict that was actually reached. An unscored
         # candidate is one nothing could be read from, and dropping it would

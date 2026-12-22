@@ -230,6 +230,9 @@ class RarityEvidence(BaseModel):
     population: int | None = None
     tail_p: float | None = None
     search_space: int = 1
+    tested: bool = False
+    """True only when ``tail_p`` comes from a test with a measured false-alarm rate. A place in
+    a list (13th of 400) is not one: somebody is 13th even when every player is identical."""
 
     def tail(self) -> float | None:
         """Tail probability, from an explicit value or a qualifying/population pair."""
