@@ -260,3 +260,18 @@ def test_a_block_is_not_outvoted_on_the_same_words(padres_db: duckdb.DuckDBPyCon
     reworded = _packet(caption="Machado has hit into some bad luck.")
     store.record(padres_db, "draft", "d1", adjudicate(reworded, full))
     require_clearance(store.latest(padres_db, "draft", "d1"), reworded)
+
+
+def test_a_pass_too_unsure_to_count_can_be_replaced_by_a_sure_panel(
+    padres_db: duckdb.DuckDBPyConnection,
+) -> None:
+    from padres_analytics.review import store
+
+    packet = _packet()
+    full = [_v(x, "PASS") for x in LENSES]
+    unsure = [v.model_copy(update={"confidence": 0.5}) if v.lens == "causal" else v for v in full]
+    store.record(padres_db, "draft", "d1", adjudicate(packet, unsure))
+    with pytest.raises(NotClearedError):
+        require_clearance(store.latest(padres_db, "draft", "d1"), packet)
+    store.record(padres_db, "draft", "d1", adjudicate(packet, full))
+    require_clearance(store.latest(padres_db, "draft", "d1"), packet)

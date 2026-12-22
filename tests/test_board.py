@@ -40,7 +40,7 @@ def _angle(subject="Manny Machado", title="BETTER THAN THE LINE") -> StoryAngle:
         interest=10,
         confidence="moderate",
         as_of=date(2026, 6, 20),
-        rank_note="OPS 216 pts below his .825 career",
+        rank_note="43 points owed",
         stats=[Stat("p_owed", 43, "pts", "owed", 296)],
     )
 
@@ -52,7 +52,7 @@ def test_add_and_list_card(padres_db: duckdb.DuckDBPyConnection) -> None:
     c = cards[0]
     assert c["kind"] == "season_story" and c["subject"] == "Manny Machado"
     assert c["reconciled"] is True and c["status"] == "new"
-    assert c["rank_note"].startswith("OPS 216")
+    assert c["rank_note"].startswith("43 points")
     assert c["caption"] == "h"  # defaults to headline
 
 
@@ -197,6 +197,10 @@ def test_a_card_whose_text_its_stats_do_not_back_is_refused(
         add_card(padres_db, angle, "/tmp/x.png", kind="season_story", reconciled=True)
     with pytest.raises(ValueError, match="47"):
         add_card(padres_db, _angle(), "/x", kind="live_moment", reconciled=False, caption="47 pts")
+    for word in ("title", "thesis", "subject", "rank_note"):
+        angle = replace(_angle(), **{word: "He is owed 47 points."})
+        with pytest.raises(ValueError, match="47"):
+            add_card(padres_db, angle, "/x", kind="season_story", reconciled=True, caption="Owed.")
     assert list_cards(padres_db) == []
     angle = replace(_angle(), headline="He is owed 43 points.")
     assert add_card(padres_db, angle, "/tmp/x.png", kind="season_story", reconciled=True)

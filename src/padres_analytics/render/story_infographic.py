@@ -18,7 +18,7 @@ import textwrap
 from functools import lru_cache
 from pathlib import Path
 
-from padres_analytics.detect.angles import StoryAngle, caption_facts, lead_gloss
+from padres_analytics.detect.angles import StoryAngle, lead_gloss, unbacked_numbers
 from padres_analytics.render.cards import _html_to_png
 from padres_analytics.render.tokens import (
     BIG_SHOULDERS_TTF,
@@ -34,7 +34,6 @@ from padres_analytics.render.tokens import (
     XFRIARS_LOGO_CARD_PNG,
     XFRIARS_LOGO_PNG,
 )
-from padres_analytics.tweets.verify import digit_audit
 
 
 @lru_cache(maxsize=1)
@@ -630,8 +629,8 @@ def render_angle(angle: StoryAngle, out_dir: Path, stem: str, *, strict: bool = 
         ValueError: If ``strict`` and the render audit finds a missing number.
         RenderError: On any Playwright/rendering failure.
     """
-    if strict and (offenders := digit_audit(angle.headline, caption_facts(angle))):
-        raise ValueError(f"headline numbers no stat backs: {offenders}")
+    if strict and (offenders := unbacked_numbers(angle)):
+        raise ValueError(f"card numbers no stat backs: {offenders}")
     if angle.key == "manager_case":
         from padres_analytics.render.manager_card import render_manager_card
 

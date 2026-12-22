@@ -115,6 +115,8 @@ def _card_packet(conn: duckdb.DuckDBPyConnection, card_id: str) -> ReviewPacket:
     if key not in NOISE_TESTED:
         gaps.append(f"The {key} detector has not been tested against shuffled seasons.")
     facts = {"subject": subject, "source": source, **stored["facts"]}
+    if stored.get("data_through"):
+        facts["data_through"] = stored["data_through"]  # fresh data is new content to judge
     gaps += _loose_claims(caption or "", facts)
     return ReviewPacket(
         target_kind="card",

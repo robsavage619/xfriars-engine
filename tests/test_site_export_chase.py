@@ -105,7 +105,7 @@ def test_verdict_line_follows_the_noise_verdict_and_uses_only_the_totals() -> No
         after=Rate(outside=1000, swings=307, rate=30.7),
     )
     assert _verdict_line(tot, "June 24", "same") == (
-        "Padres hitters swung at 30.7% of pitches outside the zone after June 24, "
+        "Padres hitters swung at 30.7% of pitches outside the zone since June 24, "
         "about as often as before (32.0%)."
     )
     unclear = _verdict_line(tot, "June 24", "unclear")
@@ -152,7 +152,7 @@ def _card_story() -> object:
         metric="chase rate",
         headline=ns(startLabel="June 24"),
         through=date(2026, 9, 27),
-        title="Padres hitters chased about as often after June 24",
+        title="Padres hitters chased about as often since June 24",
         totals=ns(before=rate(1911, 5972), after=rate(2000, 6513)),
         league=ns(before=ns(rate=30.0), after=ns(rate=30.7)),
         weekly=ns(

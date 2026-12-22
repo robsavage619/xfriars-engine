@@ -543,7 +543,8 @@ def _held(tok: str, percent: bool, known: set[float]) -> bool:
 
 def _is_date(text: str, match: re.Match[str], days: set[tuple[int, int]]) -> bool:
     """Whether a number sits in a written date the facts hold, its month and day together."""
-    val = float(match.group(0)) if match.group(0).isdigit() else None
+    digits = re.sub(r"(?:st|nd|rd|th)$", "", match.group(0))
+    val = float(digits) if digits.isdigit() else None
     lead = _DATE_LEAD.search(text[: match.start()])
     if lead and (month := lead.group(0)[:3].lower()) in _MONTHS:
         return (_MONTHS.index(month) + 1, val) in days
@@ -580,10 +581,12 @@ def digit_audit(text: str, facts_json: dict | str) -> list[str]:
     days = {(int(m), int(d)) for _, m, d in _ISO_DATE.findall(raw)}
     text = _THOUSANDS.sub("", text)
     held = _scales(raw)
+    # A bare fact of 193.7 may be millions, as salaries are kept; never thousands or billions.
     offenders = [
         f"${n}{unit}"
         for n, unit in sorted(_scales(text) - held)
-        if any(n == other for other, _ in held)
+        if (unit != "m" or any(n == other for other, _ in held))
+        and float(n) * {"k": 1e3, "t": 1e3, "m": 1e6, "b": 1e9}[unit] not in known
     ]
     for clock in set(_CLOCK.findall(text)):
         if clock in raw:

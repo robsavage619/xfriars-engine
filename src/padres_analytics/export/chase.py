@@ -474,23 +474,23 @@ def build_story(conn: duckdb.DuckDBPyConnection, season: int) -> ChaseStory:
     big = max(pad_regs, key=lambda k: abs(pad_regs[k][1].rate - pad_regs[k][0].rate))
     title, weekly_title, highlight = {
         "less": (
-            f"Padres hitters chased less after {label}",
+            f"Padres hitters chased less since {label}",
             f"Hitters swung at a smaller share of pitches outside the zone since {label}",
             "chased less",
         ),
         "more": (
-            f"Padres hitters chased more after {label}",
+            f"Padres hitters chased more since {label}",
             f"Hitters swung at a larger share of pitches outside the zone since {label}",
             "chased more",
         ),
         "same": (
-            f"Padres hitters chased about as often after {label}",
+            f"Padres hitters chased about as often since {label}",
             f"Hitters swung at about the same share of pitches outside the zone since {label}",
             "about as often",
         ),
         "unclear": (
             f"We can't tell if the Padres chased {'less' if noise.change < 0 else 'more'} "
-            f"after {label}",
+            f"since {label}",
             f"Weekly swings at pitches outside the zone, before and since {label}",
             "can't tell",
         ),
@@ -567,11 +567,11 @@ def _verdict_line(tot: Totals, label: str, verdict: str, net_clears: bool = Fals
     now, before = tot.after.rate, tot.before.rate
     if verdict == "unclear":
         return (
-            f"Padres hitters swung at {now}% of pitches outside the zone after {label}, against "
+            f"Padres hitters swung at {now}% of pitches outside the zone since {label}, against "
             f"{before}% before. That gap could be chance, so we can't tell if they changed."
             + (
-                " Set against the league's own change it just clears chance, but only one of the"
-                " two tests passes, and we picked the date after seeing the season."
+                " Measured against the league's own change, the drop just clears chance. We need"
+                " both tests to agree, and we picked the date after seeing the season."
                 if net_clears
                 else ""
             )
@@ -581,7 +581,7 @@ def _verdict_line(tot: Totals, label: str, verdict: str, net_clears: bool = Fals
         "less": f"down from {before}% before",
         "more": f"up from {before}% before",
     }[verdict]
-    return f"Padres hitters swung at {now}% of pitches outside the zone after {label}, {tail}."
+    return f"Padres hitters swung at {now}% of pitches outside the zone since {label}, {tail}."
 
 
 def _gate_alt(story: ChaseStory, alt: str) -> None:

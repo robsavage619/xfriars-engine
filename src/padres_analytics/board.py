@@ -55,12 +55,11 @@ def add_card(
         The card id.
 
     Raises:
-        ValueError: If the post text holds a number none of the angle's stats back.
+        ValueError: If the caption or the card holds a number none of the angle's stats back.
     """
-    from padres_analytics.detect.angles import caption_facts
-    from padres_analytics.tweets.verify import digit_audit
+    from padres_analytics.detect.angles import unbacked_numbers
 
-    if offenders := digit_audit(caption or angle.headline, caption_facts(angle)):
+    if offenders := unbacked_numbers(angle, caption or ""):
         raise ValueError(f"The card's text holds numbers its stats do not: {offenders}")
     cid = _id(kind, angle.subject, angle.title)
     now = datetime.now(UTC)

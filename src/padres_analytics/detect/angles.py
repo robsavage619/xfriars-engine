@@ -201,7 +201,7 @@ def _pts(woba_delta: float) -> int:
 # here and were silently posting with no first reply.
 #
 # approach_outlier/power_outlier/league_control are covered below, reusing
-# existing GLOSSARY terms — chase_pct and brl_rank/hh_rank are percentile ranks,
+# existing GLOSSARY terms — chase_pct and the barrel and hard-hit keys are percentile ranks,
 # but explain() is always called value=None (definition only, see lead_gloss),
 # so there is no unit mismatch in passing a percentile-sourced key through a
 # rate-scaled term: only the plain-language sentence is used, never a numeric
@@ -227,8 +227,8 @@ _STAT_GLOSS_SLUG = {
     "chg_recent": "obp",
     "chg_prior": "obp",
     "chase_pct": "chase_pct",
-    "brl_rank": "barrel_pct",
-    "hh_rank": "hard_hit_pct",
+    "barrel_percentile": "barrel_pct",
+    "hard_hit_percentile": "hard_hit_pct",
     "lc_residual": "obp",
 }
 
@@ -920,8 +920,20 @@ def detect_power_outlier(ctx: _Ctx) -> StoryAngle | None:
     r = reliability(int(bbe), k=_POWER_ATTEMPTS_PRIOR)
     bars = _player_percentiles(ctx, pid)
     stats = [
-        Stat("brl_rank", round(float(brl_rank)), "pct", f"{full} barrel percentile", int(bbe)),
-        Stat("hh_rank", round(float(hh_rank)), "pct", f"{full} hard-hit percentile", int(bbe)),
+        Stat(
+            "barrel_percentile",
+            round(float(brl_rank)),
+            "pct",
+            f"{full} barrel percentile",
+            int(bbe),
+        ),
+        Stat(
+            "hard_hit_percentile",
+            round(float(hh_rank)),
+            "pct",
+            f"{full} hard-hit percentile",
+            int(bbe),
+        ),
     ]
     return StoryAngle(
         key="power_outlier",
@@ -1731,6 +1743,14 @@ def caption_facts(angle: StoryAngle) -> dict[str, object]:
         "caveats": angle.caveats,
         "supports": angle.supports,  # the claim kinds the detector's own test licenses
     }
+
+
+def unbacked_numbers(angle: StoryAngle, caption: str = "") -> list[str]:
+    """Numbers in the card's words, or its caption, that none of its stats or caveats back."""
+    from padres_analytics.tweets.verify import digit_audit
+
+    texts = (angle.title, angle.headline, angle.thesis, angle.subject, angle.rank_note, caption)
+    return digit_audit("\n".join(t for t in texts if t), caption_facts(angle))
 
 
 def audit_angle(angle: StoryAngle) -> list[str]:

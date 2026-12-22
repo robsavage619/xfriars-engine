@@ -110,7 +110,9 @@ def _reconcile_player(
 
     # approach_outlier / power_outlier: re-read the authoritative percentile.
     col, stat_key = (
-        ("chase_percent", "chase_pct") if key == "approach_outlier" else ("brl_percent", "brl_rank")
+        ("chase_percent", "chase_pct")
+        if key == "approach_outlier"
+        else ("brl_percent", "barrel_percentile")
     )
     row = conn.execute(
         f"SELECT {col} FROM statcast_batter_percentile_ranks WHERE player_id = ? AND year = ?",
@@ -123,7 +125,7 @@ def _reconcile_player(
         out.append(f"{key} {stat_key}: card={sm[stat_key]} source={source_pct}")
 
     if key == "power_outlier":
-        out += _crosscheck_barrel_rank(conn, season, pid, sm.get("brl_rank"))
+        out += _crosscheck_barrel_rank(conn, season, pid, sm.get("barrel_percentile"))
     return out
 
 
@@ -154,7 +156,7 @@ def _crosscheck_barrel_rank(
     computed = round(100 * below / len(league))
     if abs(computed - asserted) > _TOL_XRANK:
         return [
-            f"power_outlier brl_rank cross-check: card={asserted:.0f} "
+            f"power_outlier barrel_percentile cross-check: card={asserted:.0f} "
             f"re-ranked={computed} (raw exit-velo file vs percentile file)"
         ]
     return []
