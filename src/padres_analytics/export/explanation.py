@@ -769,6 +769,11 @@ def _conclude(
             )
         )  # fmt: skip
     pair = any("hitter_rate" in g.mechanisms for g in groups) and not arms
+    if pair and movers:
+        moved = ", ".join(m.name for m in movers)
+        notes = [*notes, f"Moved more than their teammates, by better hitting or by the pitchers"
+                 f" they drew: {moved}."]  # fmt: skip
+        movers = []
     return Explanation(
         headline=head,
         verdict=verdict,
