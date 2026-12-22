@@ -506,7 +506,7 @@ def basis_note(conn: duckdb.DuckDBPyConnection, as_of: date, basis: str) -> dict
     since = first_known(conn)
     can = basis == "dated" or (since is not None and as_of >= since)
     if basis == "dated":
-        text = f"Moves effective by {as_of}, as the feed words them now; not what was known then."
+        text = f"Moves the feed places by {as_of}, in its wording now; not what was known then."
     elif can:
         text = f"Moves this lab had observed by {as_of}."
     else:

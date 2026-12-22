@@ -1,4 +1,9 @@
-"""Who holds each player's rights on a date: one club, unsigned, disputed or unknown."""
+"""Who holds each player's rights on a date: one club, unsigned, disputed or unknown.
+
+Rights move on ``txn_date``. The feed's ``effective_date`` is often the player's next reporting
+day: a July trade can carry the following March, and until then would leave him with the club that
+sold him.
+"""
 
 from __future__ import annotations
 
@@ -32,10 +37,6 @@ def _organizations(conn: duckdb.DuckDBPyConnection) -> dict[tuple[int, int], int
     }
 
 
-def _day(leg: dict[str, Any]) -> date:
-    return leg.get("effective_date") or leg["txn_date"]
-
-
 def _from_legs(legs: list[dict[str, Any]], orgs: dict[tuple[int, int], int]) -> dict[str, Any]:
     """The state the newest rights leg leaves a player in."""
 
@@ -44,9 +45,9 @@ def _from_legs(legs: list[dict[str, Any]], orgs: dict[tuple[int, int], int]) -> 
             return team
         return None if team is None else orgs.get((season, team))
 
-    legs = sorted(legs, key=lambda x: (_day(x), x["transaction_id"], x["leg_index"]))
-    last = _day(legs[-1])
-    today = [x for x in legs if _day(x) == last]
+    legs = sorted(legs, key=lambda x: (x["txn_date"], x["transaction_id"], x["leg_index"]))
+    last = legs[-1]["txn_date"]
+    today = [x for x in legs if x["txn_date"] == last]
     ends = []
     for x in today:
         if x["type_code"] == RETIRED:
@@ -105,7 +106,7 @@ def resolve(
     Args:
         conn: Padres database connection.
         as_of: Required date.
-        basis: ``dated`` (effective by the date, in today's wording) or ``known`` (effective and
+        basis: ``dated`` (dated by then, in today's wording) or ``known`` (dated and
             observed by the date). See ``league_transactions.basis_note`` for what each can say;
             a known answer from before the first observation is empty because nothing is known.
         known_at: Knowledge time apart from ``as_of``: who held him on ``as_of``, judged only by
@@ -122,7 +123,7 @@ def resolve(
         raise ValueError(f"basis must be 'dated' or 'known', got {basis!r}")
     if known_at is None and basis == "known":
         known_at = as_of
-    legs = legs_as_of(conn, effective_by=as_of, known_at=known_at)
+    legs = [x for x in legs_as_of(conn, known_at=known_at) if x["txn_date"] <= as_of]
     moves: dict[int, list[dict[str, Any]]] = {}
     for leg in legs:
         if leg["player_id"] and leg["type_code"] in HELD | RELEASED | {RETIRED}:
