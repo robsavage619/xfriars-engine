@@ -169,3 +169,22 @@ def test_a_replay_before_the_first_observation_says_it_cannot_answer(db):
     assert note["answerable"] is False
     assert str(first.date()) in str(note)
     assert lt.basis_note(db, first.date(), "known")["answerable"] is True
+
+
+def test_the_command_says_what_a_players_answer_rests_on(db, monkeypatch):
+    import json
+
+    from typer.testing import CliRunner
+
+    from padres_analytics.cli import app
+
+    put(db, 1, "2026-01-10", "SFA", None, SD)
+    path = db.execute("SELECT path FROM duckdb_databases() WHERE path IS NOT NULL").fetchone()[0]
+    db.close()
+    monkeypatch.setattr(
+        "padres_analytics.storage.db.connect", lambda **_: duckdb.connect(path, read_only=True)
+    )
+    args = ["lab", "rights-holder", "--player", "7", "--as-of", "2026-07-01"]
+    out = json.loads(CliRunner().invoke(app, args).stdout)
+    assert (out["state"], out["team_id"]) == ("held", SD)
+    assert "not what was known then" in out["note"] and out["known_from"] == "2026-01-10"

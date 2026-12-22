@@ -3506,6 +3506,7 @@ def lab_rights_holder(
     player: int | None = typer.Option(None, "--player", help="One MLB player id."),
 ) -> None:
     """Who holds each player's rights on a date. Writes nothing."""
+    from padres_analytics.ingest.league_transactions import basis_note
     from padres_analytics.storage.db import connect
     from padres_analytics.study import rights_holder
 
@@ -3514,9 +3515,10 @@ def lab_rights_holder(
         if player is None:
             out = rights_holder.check(conn, day)
         else:
-            out = rights_holder.resolve(conn, day, "dated").get(
+            held = rights_holder.resolve(conn, day, "dated").get(
                 player, {"state": "unknown", "team_id": None, "evidence": "none"}
             )
+            out = {**basis_note(conn, day, "dated"), **held}
     typer.echo(json.dumps(out, sort_keys=True, indent=2, default=str))
 
 
