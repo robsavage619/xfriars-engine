@@ -25,6 +25,9 @@ Verdict = Literal["PASS", "REVISE", "BLOCK"]
 LensName = Literal["statistician", "causal", "coverage", "editor", "voice"]
 LENSES: tuple[LensName, ...] = get_args(LensName)
 
+# Opens a not_checked line the facts contradict; no panel vote can clear a packet with one.
+CLAIM_REFUSED = "Refused by the claim check"
+
 # Controlled vocabulary. A free-text reason can't be counted, so it can't be
 # learned from; these keys become features in the editorial prior (Phase 2) and
 # summary stats in the hypothesis context pack (Phase 4c).

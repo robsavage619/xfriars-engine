@@ -1,0 +1,152 @@
+"""The claim check: true digits in a false sentence must fail, true sentences must not."""
+
+from __future__ import annotations
+
+from typing import Any
+
+import pytest
+
+from padres_analytics.tweets.claims import (
+    CONTRADICTED,
+    SUPPORTED,
+    UNLICENSED,
+    UNVERIFIED,
+    check_claims,
+    refusals,
+)
+from padres_analytics.tweets.verify import digit_audit
+
+
+def _hr(**extra: Any) -> dict[str, Any]:
+    return {
+        "kind": "dataset",
+        "title": "PADRES ALL-TIME HR",
+        "subtitle": "Franchise career home runs, 1969-2026",
+        "as_of": "2026-12-11",
+        "columns": [{"key": "player", "label": "Player"}, {"key": "hr", "label": "HR"}],
+        "rows": [["Manny Machado", 224], ["Fernando Tatis Jr.", 177], ["Nate Colbert", 163]],
+        "population_label": "Padres franchise, 1969-2026",
+        "headline": "Manny Machado is the Padres' all-time home run leader (224 HR), 47 ahead",
+        "claim_scope": "franchise_1969",
+        "facts": {
+            "player_name": "Manny Machado",
+            "career_total": 224,
+            "franchise_rank": 1,
+            **extra,
+        },
+    }
+
+
+def _club(**extra: Any) -> dict[str, Any]:
+    return {
+        "kind": "dataset",
+        "title": "TEST KATSURA",
+        "as_of": "2025-10-01",
+        "columns": [{"key": "metric", "label": "Metric"}, {"key": "pct", "label": "Percentile"}],
+        "rows": [["xSLG", 97.0], ["Chase %", 93.0]],
+        "population_label": "400 qualified MLB hitters, 2025",
+        "headline": "Test Katsura is one of 2 players out of 400 qualified in the top 10% in both "
+        "xSLG and Chase % (2025)",
+        "claim_scope": "2025",
+        "facts": {"player_name": "Test Katsura", "players_meeting_all": 2, "season": 2025, **extra},
+    }
+
+
+def _split(**extra: Any) -> dict[str, Any]:
+    return {
+        "kind": "dataset",
+        "title": "PADRES CHASE RATE",
+        "as_of": "2026-09-28",
+        "columns": [
+            {"key": "period", "label": "Period"},
+            {"key": "rate", "label": "Chase rate %"},
+        ],
+        "rows": [["before June 24", 29.1], ["after June 24", 27.8]],
+        "population_label": "Padres hitters, 2026",
+        "headline": "Padres hitters chased 29.1% before June 24 and 27.8% after, a 1.3-point drop",
+        "claim_scope": "2026",
+        "facts": {"season": 2026, "delta": -1.3, **extra},
+    }
+
+
+@pytest.mark.parametrize(
+    ("facts", "text"),
+    [
+        (_hr(), "Manny Machado is the Padres' all-time home run leader at 224."),
+        (_hr(), "Fernando Tatis Jr. is next at 177, 47 back, with Nate Colbert behind them."),
+        (_hr(), "Nate Colbert has 163. Machado has 224."),
+        (_club(), "Test Katsura is one of 2 players in the top 10% in xSLG and Chase % in 2025."),
+        (_split(), "Padres hitters chased 29.1% before June 24 and 27.8% after."),
+        (_split(), "Padres hitters were down 1.3 points after June 24."),
+    ],
+)
+def test_true_sentences_are_supported(facts: dict[str, Any], text: str) -> None:
+    claims = check_claims(text, facts)
+    assert [c.status for c in claims] == [SUPPORTED] * len(claims), claims
+    assert digit_audit(text, facts) == []
+
+
+@pytest.mark.parametrize(
+    ("facts", "text", "status"),
+    [
+        # Right number, wrong player, known or never mentioned.
+        (_hr(), "Fernando Tatis Jr. has 224 home runs as a Padre.", CONTRADICTED),
+        (_hr(), "Xander Bogaerts has 224 home runs as a Padre.", CONTRADICTED),
+        (_hr(), "Fernando Tatis Jr. is the Padres' all-time home run leader.", CONTRADICTED),
+        # Right number, wrong period, unit, sign or direction.
+        (_split(), "Padres hitters chased 27.8% before June 24.", CONTRADICTED),
+        (_split(), "That is a 1.3% drop after June 24.", CONTRADICTED),
+        (_split(), "Padres hitters were up 1.3 points after June 24.", CONTRADICTED),
+        (_split(), "Chase rate was up from 29.1% to 27.8%.", CONTRADICTED),
+        (_club(), "Test Katsura is one of 2 players out of 97 in the top 10%.", CONTRADICTED),
+        # Wider than the data.
+        (_club(), "Nobody in baseball history has done what Test Katsura is doing.", UNLICENSED),
+        (_club(), "There has never been a hitter like Test Katsura.", UNLICENSED),
+        (_hr(), "Machado's 224 is the most in MLB history.", UNLICENSED),
+        # Evidence the facts do not carry.
+        (_club(), "The new hitting coach changed everything for Test Katsura.", UNLICENSED),
+        (_club(), "Test Katsura has fallen out of the top 10% in xSLG.", UNLICENSED),
+        (_club(), "Three straight years in the top 10% for Test Katsura.", UNLICENSED),
+        (_split(), "Padres hitters chased about as often after June 24.", UNLICENSED),
+        (_split(), "The Padres scout better than the clubs they trade with.", UNLICENSED),
+    ],
+)
+def test_true_digits_in_a_false_sentence_are_refused(
+    facts: dict[str, Any], text: str, status: str
+) -> None:
+    assert [c.status for c in check_claims(text, facts)] == [status]
+    assert refusals(check_claims(text, facts))
+
+
+@pytest.mark.parametrize(
+    ("license_", "text"),
+    [
+        ("cause", "Padres hitters chased less because of the new hitting staff."),
+        ("change", "Padres hitters have improved: 29.1% before June 24, 27.8% after."),
+        ("no_difference", "Padres hitters chased about as often after June 24."),
+    ],
+)
+def test_the_missing_evidence_restores_the_claim(license_: str, text: str) -> None:
+    """The refusal is about evidence, not vocabulary: supply the test and the sentence runs."""
+    assert refusals(check_claims(text, _split()))
+    assert not refusals(check_claims(text, _split(supports=[license_])))
+    other = "cannot_tell"
+    assert refusals(check_claims(text, _split(supports=[other])))
+
+
+def test_the_engine_headline_is_not_its_own_evidence() -> None:
+    facts = {**_club(), "headline": "Test Katsura has flipped a switch"}
+    assert refusals(check_claims("Test Katsura has flipped a switch.", facts))
+
+
+def test_prose_nothing_can_check_is_named_not_passed() -> None:
+    claims = check_claims("Machado plays every night with a sore elbow.", _hr())
+    assert [c.status for c in claims] == [UNVERIFIED]
+    assert "elbow" in claims[0].reason and not refusals(claims)
+
+
+def test_a_question_asserts_nothing_unless_it_presupposes_a_cause() -> None:
+    assert check_claims("Who catches him first?", _hr()) == []
+    assert [c.status for c in check_claims("Is this because of the new coach?", _hr())] == [
+        UNVERIFIED
+    ]

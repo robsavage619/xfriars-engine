@@ -178,6 +178,8 @@ def _ingest_draft_payload(
             if "Digit audit" in message
             else "scope_guard"
             if "Scope upgrade" in message
+            else "claims"
+            if "Claim check" in message
             else "verification"
             if "Verification failed" in message
             else "ingest"
@@ -204,6 +206,19 @@ def _ingest_draft_payload(
 
     for name in ("schema", "digit_audit", "scope_guard", "render", "verification"):
         gates.append({"name": name, "ok": True, "detail": "passed"})
+    row = conn.execute(
+        "SELECT verification_json FROM tweet_drafts WHERE draft_id = ?", [draft_id]
+    ).fetchone()
+    loose = json.loads(row[0]).get("unverified", []) if row and row[0] else []
+    gates.append(
+        {
+            "name": "claims",
+            "ok": not loose,
+            "detail": f"not verified, for the referee to judge: {'; '.join(loose)}"
+            if loose
+            else "every sentence is bound to the facts",
+        }
+    )
     gates.extend(advisory)
     humanizer, tells, shape = advisory
     flag = (

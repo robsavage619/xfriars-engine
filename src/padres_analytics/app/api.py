@@ -32,6 +32,7 @@ from padres_analytics.render.mlb_assets import (
     player_photo_path,
     team_logo_path,
 )
+from padres_analytics.tweets.claims import check_claims, refusals
 from padres_analytics.tweets.draft import StateTransitionError, transition
 from padres_analytics.tweets.verify import check_scope_upgrade, digit_audit
 
@@ -636,6 +637,8 @@ def update_draft_text(draft_id: str, body: DraftTextUpdate) -> dict[str, Any]:
     framing = facts.get("framing", "") if facts.get("kind") == "dataset" else ""
     if framing and (violations := check_scope_upgrade(framing, body.text)):
         raise HTTPException(status_code=422, detail=f"Scope upgrade detected: {violations}")
+    if refused := refusals(check_claims(body.text, facts)):
+        raise HTTPException(status_code=422, detail=f"Claim check failed: {'; '.join(refused)}")
 
     conn_w = _rw()
     try:

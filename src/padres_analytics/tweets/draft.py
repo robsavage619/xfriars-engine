@@ -13,6 +13,7 @@ from pydantic import ValidationError
 from padres_analytics.detect.base import outdated_by
 from padres_analytics.detect.candidates import ChartDataset, SpatialDataset, TablePayload
 from padres_analytics.render.cards import render
+from padres_analytics.tweets.claims import check_claims, refusals, unverified
 from padres_analytics.tweets.models import TweetDraft
 from padres_analytics.tweets.verify import (
     VerificationError,
@@ -120,6 +121,11 @@ def ingest_draft(
                     f"verbatim or narrow the claim."
                 )
 
+    # 3c — What each sentence asserts, not only which digits it holds
+    claims = check_claims(said, facts_json)
+    if refused := refusals(claims):
+        raise DraftIngestError(f"Claim check failed — {'; '.join(refused)}")
+
     # 4 — Render the card
     if payload_kind == "dataset":
         dataset = ChartDataset.model_validate(facts_json)
@@ -147,6 +153,7 @@ def ingest_draft(
             verification = verify_path_b(conn, draft.candidate_id, facts_json, prov_json)
     except VerificationError as exc:
         raise DraftIngestError(f"Verification failed: {exc}") from exc
+    verification["unverified"] = unverified(claims)
 
     # 6 — Write to tweet_drafts
     draft_id = str(uuid.uuid4())[:8]

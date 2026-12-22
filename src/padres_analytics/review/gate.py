@@ -12,6 +12,7 @@ from __future__ import annotations
 import logging
 
 from padres_analytics.review.models import (
+    CLAIM_REFUSED,
     LENSES,
     Adjudication,
     FailureMode,
@@ -202,6 +203,8 @@ def require_clearance(adjudication: Adjudication | None, packet: ReviewPacket) -
             f"{packet.target_kind} {packet.target_id} was cleared by a partial panel, "
             f"missing {', '.join(missing)}. Run the full review."
         )
+    if refused := [g for g in packet.not_checked if g.startswith(CLAIM_REFUSED)]:
+        raise NotClearedError(f"{packet.target_kind} {packet.target_id}: {'; '.join(refused)}")
     current = packet.packet_hash()
     if adjudication.packet_hash != current:
         raise NotClearedError(

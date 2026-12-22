@@ -14,7 +14,8 @@ import logging
 from datetime import date
 from typing import TYPE_CHECKING, Any
 
-from padres_analytics.review.models import ReviewPacket
+from padres_analytics.review.models import CLAIM_REFUSED, ReviewPacket
+from padres_analytics.tweets.claims import check_claims, refusals, unverified
 
 if TYPE_CHECKING:
     import duckdb
@@ -84,6 +85,14 @@ def _not_checked(facts: dict, coverage: list[dict], population_size: int | None)
     return gaps
 
 
+def _loose_claims(text: str, facts: dict) -> list[str]:
+    """Sentences no automatic check vouches for, in the words the panel will read."""
+    claims = check_claims(text, facts)
+    return [f"{CLAIM_REFUSED}: {r}" for r in refusals(claims)] + [
+        f"No automatic check covers this sentence: {u}" for u in unverified(claims)
+    ]
+
+
 def _card_packet(conn: duckdb.DuckDBPyConnection, card_id: str) -> ReviewPacket:
     """The packet for a story card, from what was stored when it was rendered."""
     from padres_analytics.detect.angles import NOISE_TESTED
@@ -105,13 +114,15 @@ def _card_packet(conn: duckdb.DuckDBPyConnection, card_id: str) -> ReviewPacket:
     gaps = [f"The engine searched {stored['searched']} subjects and kept the most extreme."]
     if key not in NOISE_TESTED:
         gaps.append(f"The {key} detector has not been tested against shuffled seasons.")
+    facts = {"subject": subject, "source": source, **stored["facts"]}
+    gaps += _loose_claims(caption or "", facts)
     return ReviewPacket(
         target_kind="card",
         target_id=card_id,
         as_of=date.fromisoformat(stored["as_of"]),
         claim=headline or "",
         caption=caption or "",
-        facts={"subject": subject, "source": source, **stored["facts"]},
+        facts=facts,
         detector=key or "",
         not_checked=gaps,
     )
@@ -217,5 +228,6 @@ def build_packet(
             inner_facts if isinstance(inner_facts, dict) else {},
             coverage,
             int(population_size) if isinstance(population_size, int | float) else None,
-        ),
+        )
+        + _loose_claims("\n".join(filter(None, (caption, reply))), facts_json),
     )
