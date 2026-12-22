@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -46,7 +46,7 @@ def _league(conn: duckdb.DuckDBPyConnection) -> None:
 
 
 def _cold_stretch(conn: duckdb.DuckDBPyConnection) -> None:
-    """One hitter: fifteen hot games (.500), then fifteen cold ones (.000)."""
+    """One hitter: 45 hot games (.500), then 45 cold ones (.125), April 5 to July 3."""
     _league(conn)
     conn.execute("INSERT INTO team_rosters VALUES (1, 'Sheets, Gavin')")
     _game = (
@@ -54,10 +54,9 @@ def _cold_stretch(conn: duckdb.DuckDBPyConnection) -> None:
         "ab, hits, bb, hbp, source, ingested_at) "
         "VALUES (1,'Sheets, Gavin',2026,?,?,4,?,0,0,'t',?)"
     )
-    for i in range(15):
-        conn.execute(_game, [f"2026-06-{i + 1:02d}", i, 2, _NOW])
-    for i in range(15):
-        conn.execute(_game, [f"2026-06-{i + 16:02d}", 100 + i, 0, _NOW])
+    for i in range(90):
+        day = date(2026, 4, 5) + timedelta(days=i)
+        conn.execute(_game, [day, i, 2 if i < 45 else i % 2, _NOW])
 
 
 def test_run_briefing_holds_a_detector_with_no_noise_test(

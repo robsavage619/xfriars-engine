@@ -3,7 +3,15 @@ from __future__ import annotations
 import duckdb
 import numpy as np
 
-from padres_analytics.export.turnaround import _COLS, _PA, best_break, build_outcomes, decompose
+from padres_analytics.export.turnaround import (
+    _COLS,
+    _PA,
+    best_break,
+    build_outcomes,
+    compose,
+    decompose,
+    search_test,
+)
 
 
 def _at_bat(
@@ -72,3 +80,42 @@ def test_decomposition_parts_sum_to_the_woba_change() -> None:
     named = ("strikeouts", "walks_and_hbp", "contact_quality", "results_over_expected")
     assert abs(sum(parts[k][0] for k in named) - parts["total"][0]) < 1e-9
     assert parts["strikeouts"][0] > 0 and parts["results_over_expected"][0] > 0
+
+
+def _season(seed: int, jump: float) -> tuple[np.ndarray, np.ndarray]:
+    rng = np.random.default_rng(seed)
+    runs = rng.poisson(4.4, 162) + np.where(np.arange(162) >= 78, rng.poisson(jump, 162), 0)
+    return runs[None, :].astype(float), np.arange(162) // 3
+
+
+def test_the_best_date_of_a_level_season_is_not_a_change() -> None:
+    """The search is inside the test: about 1 level season in 20 passes, not 1 in 2 (A5-10)."""
+    cuts, w = np.arange(20, 143), np.ones((1, 162))
+    level = jumped = 0
+    for seed in range(40):
+        for jump in (0.0, 2.0):
+            y, series = _season(seed, jump)
+            diff, half, top, p, _ = search_test(y, w, cuts, series, np.random.default_rng(seed))
+            apart = abs(diff[0, top[0]]) > half[0, top[0]]
+            assert apart == (p[0] <= 0.05) or abs(p[0] - 0.05) < 0.01
+            if jump:
+                jumped += apart
+            else:
+                level += apart
+    assert level <= 6
+    assert jumped >= 28
+
+
+def test_new_hitters_are_not_counted_as_the_same_hitters_improving() -> None:
+    """Three hitters repeat their rates exactly; one leaves and a better one arrives (A3-03)."""
+    den0 = np.array([[300.0, 300.0, 300.0, 100.0, 0.0]])
+    den1 = np.array([[250.0, 350.0, 200.0, 0.0, 200.0]])
+    rate = np.array([[0.300, 0.330, 0.360, 0.250, 0.420]])
+    parts = compose(rate * den0, den0, rate * den1, den1, (den0[0] > 0) & (den1[0] > 0))
+    named = ("same_hitters", "playing_time", "arrivals", "departures")
+    assert abs(sum(parts[k][0] for k in named) - parts["total"][0]) < 1e-12
+    assert abs(parts["same_hitters"][0]) < 1e-12
+    assert parts["arrivals"][0] > 0.01 and parts["departures"][0] > 0
+    better = compose(rate * den0, den0, (rate + 0.03) * den0, den0, den0[0] > 0)
+    assert abs(better["same_hitters"][0] - 0.03) < 1e-12
+    assert abs(better["playing_time"][0]) < 1e-12

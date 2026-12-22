@@ -9,8 +9,11 @@ import pytest
 
 from padres_analytics.detect.conjunction import (
     ScopeResult,
+    count_players_meeting_all,
     evaluate_franchise_scope,
     find_conjunctions,
+    link_marks,
+    mark_percentiles,
 )
 from padres_analytics.detect.lenses import LensResult, milestone_proximity_lens
 from padres_analytics.detect.registry import MetricSpec
@@ -138,8 +141,10 @@ def test_scope_graceful_fallback_on_error() -> None:
 # ── find_conjunctions ─────────────────────────────────────────────────────────
 
 
-def _make_hit(player_id: int, player_name: str, metric_id: str, rarity: float):
-    """Build a minimal _Hit-like object for conjunction tests."""
+def _make_hit(
+    player_id: int, player_name: str, metric_id: str, rarity: float, value: float = 100.0
+):
+    """A hit on a 100-player leaderboard where the others hold the values 1 to 99."""
     from padres_analytics.detect.registry import MetricSpec
     from padres_analytics.detect.scanner import _Hit
 
@@ -159,10 +164,11 @@ def _make_hit(player_id: int, player_name: str, metric_id: str, rarity: float):
         metric=metric,
         player_id=player_id,
         player_name=player_name,
-        focal_value=1.0,
+        focal_value=value,
         rank=1,
         population_size=100,
-        leaderboard=[],
+        leaderboard=[(player_id, player_name, value)]
+        + [(i, f"P{i}", float(i)) for i in range(1, 100)],
         resolved_table="t",
         metric_year=2024,
     )
@@ -209,6 +215,19 @@ def test_find_conjunctions_sorted_by_combined_rarity() -> None:
     groups = find_conjunctions(hits)
     assert len(groups) == 2
     assert groups[0].player_id == 1001  # higher combined rarity first
+
+
+def test_a_mark_outside_the_printed_cut_never_joins_a_card() -> None:
+    """The lenses fire from the top 20%; the card says top 10% (A5-07)."""
+    inside = _make_hit(1001, "A", "barrel_rate", 0.97)
+    near = _make_hit(1001, "A", "sprint_speed", 0.89, value=88.5)
+    assert find_conjunctions([inside, near]) == []
+    edge = _make_hit(1001, "A", "sprint_speed", 0.91, value=91.5)
+    (group,) = find_conjunctions([inside, edge])
+    qualifying, population = count_players_meeting_all(group.hits) or (0, 0)
+    assert population == 100
+    assert qualifying == 10  # he and the players holding 91 to 99, who beat 90 on both boards
+    assert mark_percentiles(edge)[1001] >= 90
 
 
 # ── milestone_proximity_lens ──────────────────────────────────────────────────
@@ -366,3 +385,46 @@ def test_scope_upgrade_negro_league_record_within_its_window_passes() -> None:
         ),
     )
     assert violations == []
+
+
+def _marks(third_of_subject: float, *, shared_cause: bool) -> tuple[list, list]:
+    """Player 0 tops bat speed and exit velocity; xISO follows the same hidden skill or nothing."""
+    from random import Random
+    from types import SimpleNamespace
+
+    rng = Random(7)
+
+    def board(metric_id: str, own: float, skill: list[float]) -> SimpleNamespace:
+        noise = [rng.gauss(0, 1) for _ in skill]
+        values = [
+            0.85 * s + 0.53 * e if shared_cause else e for s, e in zip(skill, noise, strict=True)
+        ]
+        rows = [(i, f"P{i}", own if i == 0 else v) for i, v in enumerate(values)]
+        metric = _make_metric().model_copy(update={"id": metric_id, "label": metric_id})
+        return SimpleNamespace(metric=metric, leaderboard=rows, player_id=0, metric_year=2026)
+
+    skill = [rng.gauss(0, 1) for _ in range(300)]
+    hits = [board("bat_speed", 3.0, skill), board("exit_velocity", 3.0, skill)]
+    return hits, [board("xiso", third_of_subject, skill), board("sprint_speed", 0.0, skill)]
+
+
+def test_a_third_mark_tells_a_shared_cause_from_two_lucky_marks() -> None:
+    hits, boards = _marks(2.0, shared_cause=True)
+    link = link_marks(hits, boards)
+    assert link is not None and link.kind == "linked_third_agrees" and link.third_id == "xiso"
+    assert "plausible but not verified" in link.sentence()
+    hits, boards = _marks(-0.2, shared_cause=True)
+    link = link_marks(hits, boards)
+    assert link is not None and link.kind == "linked_third_disagrees"
+    hits, boards = _marks(3.0, shared_cause=False)
+    link = link_marks(hits, boards)
+    assert link is not None and link.kind == "separate" and link.third_id is None
+
+
+def test_the_player_cannot_influence_which_third_mark_is_asked() -> None:
+    asked = set()
+    for own in (-3.0, 0.0, 3.0):
+        link = link_marks(*_marks(own, shared_cause=True))
+        assert link is not None
+        asked.add((link.third_id, link.third_expected))
+    assert len(asked) == 1

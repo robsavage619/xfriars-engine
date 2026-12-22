@@ -117,6 +117,33 @@ def test_valid_hypothesis_emits_candidate(padres_db: duckdb.DuckDBPyConnection) 
     assert store.pending(padres_db) == []
 
 
+@pytest.mark.parametrize(("own", "said"), [(95.0, "prediction held"), (80.0, "prediction failed")])
+def test_a_predicted_second_measure_is_read_and_logged(
+    padres_db: duckdb.DuckDBPyConnection, own: float, said: str
+) -> None:
+    _seed(padres_db)
+    padres_db.execute(
+        "UPDATE statcast_batter_exitvelo_barrels SET avg_hit_speed = ? WHERE player_id = 665487",
+        [own],
+    )
+    spec = _spec(cause="hits it harder", predicts={"value_col": "avg_hit_speed"})
+    store.enqueue(padres_db, [spec], AS_OF)
+    HypothesisScanDetector().run(padres_db, AS_OF)
+    assert store.explored(padres_db)[0].reason.startswith(said)
+
+
+def test_the_proposer_sees_questions_already_answered(padres_db: duckdb.DuckDBPyConnection) -> None:
+    from padres_analytics.detect.hypothesis.context import build_context_pack
+    from padres_analytics.study import questions
+
+    asked = {str(k): "bat speed and rebounds" for k in questions.REQUIRED}
+    qid = questions.propose(padres_db, asked)
+    questions.revise(padres_db, qid, {"state": "exploratory"})
+    questions.revise(padres_db, qid, {"state": "retired", "lesson": "playing time did as well"})
+    on_file = build_context_pack(padres_db, AS_OF)["questions_on_file"]
+    assert [(q["question_id"], q["lesson"]) for q in on_file] == [(qid, "playing time did as well")]
+
+
 def test_injection_hypothesis_is_logged_invalid_not_run(
     padres_db: duckdb.DuckDBPyConnection,
 ) -> None:
@@ -241,3 +268,14 @@ def test_thin_coverage_blocks_before_scan(padres_db: duckdb.DuckDBPyConnection) 
 
     assert candidates == []
     assert store.explored(padres_db)[0].outcome == "coverage_blocked"
+
+
+def test_a_cause_is_refused_or_kept_never_dropped() -> None:
+    with pytest.raises(ValueError, match="mechanism"):
+        _spec(mechanism="bat speed")
+    with pytest.raises(ValueError, match="predicts"):
+        _spec(cause="bat speed")
+    spec = _spec(cause="bat speed", predicts={"value_col": "avg_hit_speed"})
+    again = HypothesisSpec.model_validate_json(spec.model_dump_json())
+    assert again.predicts and again.predicts.value_col == "avg_hit_speed"
+    assert spec.spec_hash() != _spec().spec_hash()

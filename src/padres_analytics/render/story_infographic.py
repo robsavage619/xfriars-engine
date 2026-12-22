@@ -255,14 +255,17 @@ def _panel_gauge(c: _Canvas, x: float, y: float, w: float, d: dict) -> float:
 def _panel_sparkline(c: _Canvas, x: float, y: float, w: float, d: dict) -> float:
     vals = d["values"] or [0.0]
     span = d["span"]
-    c0 = _section_header(c, x, y + 12, "A STREAKY STRETCH", "team AVG by game")
+    c0 = _section_header(
+        c, x, y + 12, d.get("title", "A STREAKY STRETCH"), d.get("sub", "team AVG by game")
+    )
     sx0, sx1, top, bot = x, x + w, c0 + 6, c0 + 46
+    ceiling = max(0.400, *vals)
 
     def spx(i: int) -> float:
         return sx0 + (i / (len(vals) - 1) if len(vals) > 1 else 0) * (sx1 - sx0)
 
     def spy(v: float) -> float:
-        return bot - (v - 0.0) / 0.400 * (bot - top)
+        return bot - v / ceiling * (bot - top)
 
     mean = sum(vals) / len(vals)
     c.line(sx0, spy(mean), sx1, spy(mean), _MUTED, 1, dash="2 3")
@@ -275,6 +278,7 @@ def _panel_sparkline(c: _Canvas, x: float, y: float, w: float, d: dict) -> float
     sub = "variance, not a trend"
     if span and span[0]:
         sub = f"{span[0]} to {span[1]} — variance, not a trend"
+    sub = d.get("note", sub)
     c.text(x, bot + 16, sub, 9, _MUTED)
     return (bot + 20) - y
 

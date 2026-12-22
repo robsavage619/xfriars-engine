@@ -7,6 +7,7 @@ are distribution-free (empirical ECDF) by default.
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 
 
@@ -100,7 +101,8 @@ def extremeness_lens(
     if unit:
         val_str = f"{val_str} {unit}"
 
-    pct_rank = round(ecdf_pct * 100)
+    # Floored, so 89.6 never prints as the top 10%.
+    pct_rank = math.floor(ecdf_pct * 100 + 1e-9)
     direction = "top" if higher_is_better else "bottom"
     framing = (
         f"{player_name} is in the {direction} {100 - pct_rank}% of "

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from typing import TYPE_CHECKING
 
 from padres_analytics.detect.angles import Stat, StoryAngle, discover
@@ -207,13 +207,12 @@ def test_reconcile_change_reruns_windows(padres_db: duckdb.DuckDBPyConnection) -
         "INSERT INTO player_game_batting (player_id, player_name, season, game_date, game_pk, ab, "
         "hits, bb, hbp, source, ingested_at) VALUES (1,'Sheets, Gavin',2026,?,?,4,?,0,0,'t',?)"
     )
-    for i in range(15):
-        padres_db.execute(game, [f"2026-06-{i + 1:02d}", i, 2, _NOW])  # hot
-    for i in range(15):
-        padres_db.execute(game, [f"2026-06-{i + 16:02d}", 100 + i, 0, _NOW])  # cold
+    for i in range(90):  # April 5 to July 3: 45 hot games, then 45 cold ones
+        day = date(2026, 4, 5) + timedelta(days=i)
+        padres_db.execute(game, [day, i, 2 if i < 45 else i % 2, _NOW])
     for i in range(10):  # a lineup, so the coverage contract sees a team and not one hitter
         padres_db.execute(
-            game.replace("(1,'Sheets, Gavin'", f"({50 + i},'Bench'"), ["2026-06-30", 200, 1, _NOW]
+            game.replace("(1,'Sheets, Gavin'", f"({50 + i},'Bench'"), ["2026-07-03", 200, 1, _NOW]
         )
 
     angle = next(a for a in discover(padres_db, 2026, as_of=date(2026, 7, 5)) if a.key == "change")

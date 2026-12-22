@@ -11,10 +11,12 @@ from __future__ import annotations
 
 import logging
 from datetime import date
+from types import SimpleNamespace
 from typing import TYPE_CHECKING
 
 from padres_analytics.detect.base import register
 from padres_analytics.detect.candidates import StatCandidate, make_candidate_id
+from padres_analytics.detect.conjunction import mark_percentiles
 from padres_analytics.detect.hypothesis import store
 from padres_analytics.detect.hypothesis.spec import HypothesisSpec
 from padres_analytics.detect.hypothesis.validate import validate
@@ -24,7 +26,13 @@ from padres_analytics.detect.hypothesis.window import (
     min_events_for,
 )
 from padres_analytics.detect.registry import ScanConfig
-from padres_analytics.detect.scanner import _build_candidate, _Hit, _run_metric, lenses_over_rows
+from padres_analytics.detect.scanner import (
+    _build_candidate,
+    _fetch_rows,
+    _Hit,
+    _run_metric,
+    lenses_over_rows,
+)
 from padres_analytics.detect.sql import available_padre_ids, max_year
 from padres_analytics.storage.coverage import CONTRACT, CoverageReport, audit, default_season
 
@@ -83,6 +91,22 @@ def _retag(candidate: StatCandidate) -> StatCandidate:
     return candidate.model_copy(
         update={"candidate_id": cid, "detector": "hypothesis", "provenance_json": provenance}
     )
+
+
+def _check_prediction(conn: duckdb.DuckDBPyConnection, spec: HypothesisSpec, best: _Hit) -> str:
+    """Read the measure the proposal said would move too, for the player the scan picked."""
+    said = spec.predicts
+    if said is None:
+        return ""
+    metric = spec.to_metric_spec().model_copy(
+        update={"value_col": said.value_col, "derived_expr": None, "direction": said.direction}
+    )
+    rows, _ = _fetch_rows(conn, metric, best.metric_year)
+    pct = mark_percentiles(SimpleNamespace(metric=metric, leaderboard=rows)).get(best.player_id)
+    if pct is None:
+        return f"prediction on {said.value_col} not measurable. "
+    held = "held" if pct >= 75 else "failed"
+    return f"prediction {held}: {said.value_col} at percentile {pct:.0f}, 75 needed. "
 
 
 class HypothesisScanDetector:
@@ -163,6 +187,7 @@ class HypothesisScanDetector:
             return None
 
         candidate = _retag(_build_candidate(best, as_of))
+        checked = _check_prediction(conn, spec, best)
         store.log_outcome(
             conn,
             spec,
@@ -170,7 +195,7 @@ class HypothesisScanDetector:
             "emitted",
             max_rarity=best.lens_result.rarity,
             candidate_id=candidate.candidate_id,
-            reason=best.lens_result.framing[:80],
+            reason=f"{checked}{best.lens_result.framing[:80]}",
         )
         return candidate
 

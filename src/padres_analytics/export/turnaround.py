@@ -8,7 +8,8 @@ filter. The league is every game without the Padres in it.
 
 Savant stores its walk and hit-by-pitch values on the deciding pitch; the hit values are fit
 to Savant's stored season wOBA, and the fit error ships with the record. Intervals resample
-whole games with a fixed seed. Run
+whole games with a fixed seed, and hold only for a split date named in advance. A date found
+by looking is tested by ``search_test``, which repeats the whole search on shuffled seasons. Run
 ``python -m padres_analytics.export.turnaround <dir> <season> <last_before> [db_path]``.
 """
 
@@ -33,6 +34,7 @@ if TYPE_CHECKING:
 SEED = 2026
 REPS = 2000
 BREAK_REPS = 1000
+SEARCH_REPS = 1999
 MIN_SIDE_PA = 50
 MIN_SIDE_GAMES = 20
 NEAR_DAYS = 7
@@ -178,6 +180,17 @@ class Line(_Strict):
     bb_pct: float | None
 
 
+class Composition(_Strict):
+    """The wOBA change split by who batted; the four parts sum to ``total``."""
+
+    total: Band
+    same_hitters: Band
+    playing_time: Band
+    arrivals: Band
+    departures: Band
+    method: str
+
+
 class Hitter(_Strict):
     """A Padres hitter, before and after."""
 
@@ -237,6 +250,13 @@ class Profile(_Strict):
     break_low: date
     break_high: date
     share_near_chosen: float
+    best_change: Band
+    """Change at the best split, its interval widened for having searched dates and measures."""
+    p_best_date: float
+    """Share of shuffled seasons whose best split on this measure is at least as strong."""
+    p_any_measure: float
+    """The same, against the best split on any measure in ``profiles``."""
+    supports: list[Literal["change", "cannot_tell"]]
     method: str
 
 
@@ -295,6 +315,7 @@ class TurnaroundCase(_Strict):
     league: Side
     change: dict[str, Change]
     decomposition: Decomposition
+    composition: Composition
     hitters: list[Hitter]
     arrivals: list[Hitter]
     departures: list[Hitter]
@@ -404,6 +425,68 @@ def decompose(b: dict[str, np.ndarray], a: dict[str, np.ndarray]) -> dict[str, n
     return parts
 
 
+def compose(
+    num0: np.ndarray, den0: np.ndarray, num1: np.ndarray, den1: np.ndarray, both: np.ndarray
+) -> dict[str, np.ndarray]:
+    """Split a team rate change into the same hitters' own change and who got the at-bats.
+
+    Arrays are samples by hitters; ``both`` marks hitters who batted on each side. Shares and
+    rates are averaged over the two periods, so the parts sum exactly to ``total``.
+    """
+    t0, t1 = den0.sum(1, keepdims=True), den1.sum(1, keepdims=True)
+    s0, s1 = den0 / t0, den1 / t1
+    r0 = np.divide(num0, den0, out=np.zeros_like(num0), where=den0 > 0)
+    r1 = np.divide(num1, den1, out=np.zeros_like(num1), where=den1 > 0)
+    team0, team1 = num0.sum(1, keepdims=True) / t0, num1.sum(1, keepdims=True) / t1
+    mid = (team0 + team1) / 2
+    # A resample can leave a hitter no at-bats on one side; there he counts as an arrival.
+    stay = both & (den0 > 0) & (den1 > 0)
+    return {
+        "same_hitters": np.where(stay, (s0 + s1) / 2 * (r1 - r0), 0).sum(1),
+        "playing_time": np.where(stay, (s1 - s0) * ((r0 + r1) / 2 - mid), 0).sum(1),
+        "arrivals": np.where(stay, 0, s1 * (r1 - mid)).sum(1),
+        "departures": np.where(stay, 0, s0 * (mid - r0)).sum(1),
+        "total": (team1 - team0)[:, 0],
+    }
+
+
+def search_test(
+    y: np.ndarray, w: np.ndarray, cuts: np.ndarray, block: np.ndarray, rng: np.random.Generator
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """Test each measure's best split against the best split of shuffled seasons.
+
+    Looking at every date and quoting the best one makes a jump out of a level season, so the
+    search itself is repeated under no change: whole blocks (series against one opponent) are
+    put in random order and every date is tried again.
+
+    Args:
+        y: Per-game values, measures by games in date order.
+        w: Per-game weights, same shape.
+        cuts: Games before each candidate split.
+        block: Series label per game.
+        rng: Seeded generator.
+
+    Returns:
+        Change at every cut and its half-width after the search (measures by cuts), then per
+        measure the index of the best cut, its p over dates, and its p over dates and measures.
+    """
+    n = y.shape[1]
+    series = [np.flatnonzero(block == b) for b in np.unique(block)]
+    diffs = np.empty((SEARCH_REPS + 1, y.shape[0], len(cuts)))
+    for i in range(SEARCH_REPS + 1):
+        o = np.concatenate([series[j] for j in rng.permutation(len(series))]) if i else np.arange(n)
+        cw, cs = np.cumsum(w[:, o], 1), np.cumsum((w * y)[:, o], 1)
+        w1, s1 = cw[:, cuts - 1], cs[:, cuts - 1]
+        diffs[i] = (cs[:, -1:] - s1) / (cw[:, -1:] - w1) - s1 / w1
+    se = diffs[1:].std(0)
+    t = np.abs(diffs) / se
+    peak = t.max(2)
+    family = peak[1:].max(1)
+    p_date = (1 + (peak[1:] >= peak[0] - 1e-12).sum(0)) / (SEARCH_REPS + 1)
+    p_any = (1 + (family[:, None] >= peak[0] - 1e-12).sum(0)) / (SEARCH_REPS + 1)
+    return diffs[0], np.quantile(family, 0.95) * se, t[0].argmax(1), p_date, p_any
+
+
 def _boot(m: np.ndarray, rng: np.random.Generator, reps: int) -> dict[str, np.ndarray]:
     """Column sums under game resampling; row 0 is the observed sample."""
     n = m.shape[0]
@@ -449,11 +532,11 @@ def _profile(
     chosen: date,
     rng: np.random.Generator,
     places: int,
+    cuts: np.ndarray,
+    searched: tuple[float, float, float, float],
 ) -> Profile:
     n = len(days)
-    cuts = np.array(
-        [k for k in range(MIN_SIDE_GAMES, n - MIN_SIDE_GAMES + 1) if days[k - 1] != days[k]]
-    )
+    change, half, p_date, p_any = searched
     best, m1, m2, fit = best_break(y, w, cuts)
     rank = int(np.sum(fit > fit[[days[c - 1] for c in cuts].index(chosen)])) + 1
     picks = []
@@ -481,12 +564,23 @@ def _profile(
         break_low=days[int(lo) - 1],
         break_high=days[int(hi) - 1],
         share_near_chosen=round(float(near), 3),
+        best_change=Band(
+            value=round(change, places),
+            lo=round(change - half, places),
+            hi=round(change + half, places),
+        ),
+        p_best_date=round(p_date, 4),
+        p_any_measure=round(p_any, 4),
+        supports=["change"] if p_any <= 0.05 else ["cannot_tell"],
         method=(
             f"Every game day with {MIN_SIDE_GAMES} or more games on each side is a candidate;"
             " fit is the share of game-to-game variation two means explain. The break range is"
             f" the middle 95% of best splits over {BREAK_REPS} resamples of games within each"
             f" side of the best split; share_near_chosen counts those within {NEAR_DAYS} days"
-            " of the chosen date."
+            " of the chosen date. best_change is the change at the split that stands out most"
+            f" for its position; its p-values repeat the whole date search on {SEARCH_REPS}"
+            " seasons with the order of series shuffled, and its interval covers every date and"
+            " measure searched."
         ),
     )
 
@@ -683,11 +777,31 @@ def _build(
     with np.errstate(divide="ignore", invalid="ignore"):
         gw = np.nan_to_num(pm[:, ci["num"]] / pm[:, ci["den"]])
         gx = np.nan_to_num(pm[:, ci["xnum"]] / pm[:, ci["xden"]])
-    profiles = [
-        _profile("runs_per_game", pm[:, -3], ones, pdays, last_before, rng, 2),
-        _profile("woba", gw, pm[:, ci["den"]], pdays, last_before, rng, 3),
-        _profile("xwoba", gx, pm[:, ci["xden"]], pdays, last_before, rng, 3),
+    measures = [
+        ("runs_per_game", pm[:, -3], ones, 2),
+        ("woba", gw, pm[:, ci["den"]], 3),
+        ("xwoba", gx, pm[:, ci["xden"]], 3),
+        ("k_pct", 100 * pm[:, ci["k"]] / pm[:, ci["pa"]], pm[:, ci["pa"]], 1),
     ]
+    n = len(pdays)
+    cuts = np.array(
+        [k for k in range(MIN_SIDE_GAMES, n - MIN_SIDE_GAMES + 1) if pdays[k - 1] != pdays[k]]
+    )
+    new_series = [i == 0 or pad[i][2:4] != pad[i - 1][2:4] for i in range(n)]
+    diff, half, top, p_date, p_any = search_test(
+        np.array([m[1] for m in measures]),
+        np.array([m[2] for m in measures]),
+        cuts,
+        np.cumsum(new_series),
+        rng,
+    )
+    profiles = [
+        _profile(
+            name, y, w, pdays, last_before, rng, places, cuts,
+            (float(diff[i, top[i]]), float(half[i, top[i]]), float(p_date[i]), float(p_any[i])),
+        )
+        for i, (name, y, w, places) in enumerate(measures)
+    ]  # fmt: skip
     first_after = next(d for d in pdays if d > last_before)
     return TurnaroundCase(
         season=season,
@@ -717,6 +831,7 @@ def _build(
                 " expected wOBA. Intervals resample games; the parts' intervals do not add."
             ),
         ),
+        composition=_composition(conn, [r[0] for r in pad], pb, agg, rng),
         hitters=hitters,
         arrivals=arrivals,
         departures=departures,
@@ -729,6 +844,45 @@ def _build(
         coverage=_coverage(conn, season, proof),
         padres_filter=proof,
         not_measured=_NOT_MEASURED,
+    )
+
+
+def _composition(
+    conn: duckdb.DuckDBPyConnection,
+    game_pks: list[int],
+    before: np.ndarray,
+    agg: str,
+    rng: np.random.Generator,
+) -> Composition:
+    """The wOBA change by hitter group, with intervals from resampling games."""
+    rows = conn.execute(
+        f"""SELECT game_pk, batter_id, {agg} FROM {_PA}
+        JOIN {_LAB} l USING (game_pk, batter_id) WHERE l.side = 'P' GROUP BY 1, 2""",
+    ).fetchall()
+    gi = {g: i for i, g in enumerate(game_pks)}
+    bats = {b: i for i, b in enumerate(sorted({r[1] for r in rows}))}
+    num, den = np.zeros((len(gi), len(bats))), np.zeros((len(gi), len(bats)))
+    for r in rows:
+        num[gi[r[0]], bats[r[1]]] = r[2 + _COLS.index("num")]
+        den[gi[r[0]], bats[r[1]]] = r[2 + _COLS.index("den")]
+
+    def side(mask: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        n = int(mask.sum())
+        w = np.vstack([np.ones(n), rng.multinomial(n, np.full(n, 1 / n), size=REPS)])
+        return w @ num[mask], w @ den[mask]
+
+    (n0, d0), (n1, d1) = side(before), side(~before)
+    both = (den[before].sum(0) > 0) & (den[~before].sum(0) > 0)
+    return Composition(
+        **{k: _band(v, 3) for k, v in compose(n0, d0, n1, d1, both).items()},
+        method=(
+            "same_hitters is the change in each hitter's own wOBA, weighted by his average share"
+            " of plate appearances, for hitters who batted in both periods; playing_time is the"
+            " shift of plate appearances among them; arrivals and departures are hitters seen in"
+            " one period only, valued against the average of the team's two rates. Intervals"
+            " resample games. Results, not talent: a hitter dropped after a bad month leaves with"
+            " a rate lower than his true one. The intervals treat the split date as given."
+        ),
     )
 
 

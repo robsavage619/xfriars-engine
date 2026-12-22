@@ -358,6 +358,7 @@ def _briefing(
         # Keyed by stat so the audit can bind each number to the claim it states.
         "stats": [{s.key: sorted(_stat_tokens(s))} for s in chosen.stats],
         "caveats": chosen.caveats,
+        "supports": chosen.supports,  # the claim kinds the detector's own test licenses
     }
     offenders = digit_audit(caption, facts)
     if offenders:

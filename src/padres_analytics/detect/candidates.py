@@ -234,7 +234,8 @@ class RarityEvidence(BaseModel):
         """Tail probability, from an explicit value or a qualifying/population pair."""
         if self.tail_p is not None:
             return self.tail_p
-        if self.qualifying is not None and self.population:
+        # The subject always meets its own bar, so a count of 0 is a broken claim, not a rare one.
+        if self.qualifying and self.population:
             return self.qualifying / self.population
         return None
 
