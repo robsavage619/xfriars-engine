@@ -8,6 +8,7 @@ from padres_analytics.export import ExportError
 from padres_analytics.export.chase import _LAB
 from padres_analytics.export.turnaround import (
     _COLS,
+    _COMPOSITION_METHOD,
     _PA,
     _metrics,
     _search_measures,
@@ -140,6 +141,8 @@ def test_new_hitters_are_not_counted_as_the_same_hitters_improving() -> None:
     better = compose(rate * den0, den0, (rate + 0.03) * den0, den0, den0[0] > 0)
     assert abs(better["same_hitters"][0] - 0.03) < 1e-12
     assert abs(better["playing_time"][0]) < 1e-12
+    # An easier schedule lifts the same rates alike, so the record must not credit the hitters.
+    assert "not proof they improved" in _COMPOSITION_METHOD
 
 
 def _stored(conn: duckdb.DuckDBPyConnection) -> None:
