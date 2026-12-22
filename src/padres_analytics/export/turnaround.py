@@ -28,6 +28,7 @@ from pydantic import BaseModel, ConfigDict
 from padres_analytics.config import PADRES_TEAM_ID
 from padres_analytics.export import ExportError
 from padres_analytics.export.chase import _LAB, FilterProof, prove_padres_filter
+from padres_analytics.export.explanation import Explanation, explain
 
 if TYPE_CHECKING:
     import duckdb
@@ -78,13 +79,18 @@ _IN_W = (
 )
 
 
-def _agg(weights: dict[str, float]) -> str:
-    """SQL select list for ``_COLS``; ``_IN_W`` marks a plate appearance in wOBA's denominator."""
+def _value(weights: dict[str, float]) -> str:
+    """SQL for the wOBA value of one plate appearance."""
     val = " ".join(f"WHEN '{e}' THEN {weights[e]!r}" for e in _HITS)
-    v = (
+    return (
         f"CASE outcome WHEN 'bb' THEN {weights['bb']!r} WHEN 'hbp' THEN {weights['hbp']!r}"
         f" WHEN 'bip' THEN CASE events {val} ELSE 0 END ELSE 0 END"
     )
+
+
+def _agg(weights: dict[str, float]) -> str:
+    """SQL select list for ``_COLS``; ``_IN_W`` marks a plate appearance in wOBA's denominator."""
+    v = _value(weights)
     w = _IN_W
     xw = f"({w}) AND x IS NOT NULL"
     return f"""count(*) FILTER (WHERE outcome IS NOT NULL),
@@ -327,6 +333,7 @@ class TurnaroundCase(_Strict):
     change: dict[str, Change]
     decomposition: Decomposition
     composition: Composition
+    explanation: Explanation
     hitters: list[Hitter]
     arrivals: list[Hitter]
     departures: list[Hitter]
@@ -671,16 +678,15 @@ def _build(
     conn: duckdb.DuckDBPyConnection, season: int, last_before: date, proof: FilterProof
 ) -> TurnaroundCase:
     wts = _fit_weights(conn, season)
-    agg = _agg(
-        {
-            "bb": wts.walk,
-            "hbp": wts.hit_by_pitch,
-            "single": wts.single,
-            "double": wts.double,
-            "triple": wts.triple,
-            "home_run": wts.home_run,
-        }
-    )
+    values = {
+        "bb": wts.walk,
+        "hbp": wts.hit_by_pitch,
+        "single": wts.single,
+        "double": wts.double,
+        "triple": wts.triple,
+        "home_run": wts.home_run,
+    }
+    agg = _agg(values)
     pad = conn.execute(
         f"""WITH g AS (
           SELECT game_pk, game_date, home_team_id = ? AS home,
@@ -871,6 +877,14 @@ def _build(
             ),
         ),
         composition=_composition(conn, [r[0] for r in pad], pb, agg, rng),
+        explanation=explain(
+            conn,
+            season,
+            last_before,
+            _value(values),
+            _PA,
+            {h.player_id: h.name for h in (*hitters, *arrivals, *departures, *limited)},
+        ),
         hitters=hitters,
         arrivals=arrivals,
         departures=departures,
@@ -1068,8 +1082,11 @@ _NOT_MEASURED = [
         ),
     ),
     Missing(
-        item="Strength of opposing pitching and parks",
-        reason="No adjustment is made for who pitched or where; home games are counted only.",
+        item="Strength of opposing pitching and parks, in the rates and their changes",
+        reason=(
+            "Only the explanation block adjusts for them. Every other rate and change here is as"
+            " played."
+        ),
     ),
     Missing(
         item="Baserunning, stolen bases and sequencing",
