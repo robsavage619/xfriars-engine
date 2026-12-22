@@ -30,19 +30,22 @@ not tuned, because the honest way to fix it is the calibration table in
 
 from __future__ import annotations
 
+import logging
 import math
 import uuid
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import TYPE_CHECKING
+
+import duckdb
 
 from padres_analytics.config import PADRES_TEAM_ID
 from padres_analytics.storage.coverage import expected_through
 
 if TYPE_CHECKING:
-    import duckdb
-
     from padres_analytics.detect.angles import StoryAngle
+
+logger = logging.getLogger(__name__)
 
 DEFAULT_HORIZON_DAYS = 30
 
@@ -89,7 +92,8 @@ class GradableSpec:
     A prediction is only worth logging if the same number can be looked up again
     later without judgment. That means naming the table, column and keys up
     front — a claim whose resolution depends on interpretation is a take, not a
-    prediction.
+    prediction. The table must carry ``ingested_at``: a call is only graded on
+    numbers fetched once it was due.
     """
 
     baseline_key: str  # angle.stats key holding the value at prediction time
@@ -137,6 +141,11 @@ _GRADABLE: dict[str, GradableSpec] = {
         season_col="year",
     ),
 }
+
+
+def _today() -> date:
+    """The real date (UTC). A caller's date is checked against it, never trusted."""
+    return datetime.now(UTC).date()
 
 
 def _ensure_columns(conn: duckdb.DuckDBPyConnection) -> None:
@@ -250,7 +259,9 @@ def log_predictions(
     unchanged, so re-running on the same data doesn't double-log.
 
     A finished season logs nothing: its numbers cannot move, so a call on them
-    could only grade as a push.
+    could only grade as a push. Neither does a call dated any day but today, or one
+    whose stat has already moved since its baseline was read: part of its outcome
+    would be known when it was made.
 
     Args:
         conn: Write connection.
@@ -259,8 +270,9 @@ def log_predictions(
         as_of: Prediction date; defaults to today.
         horizon_days: Days until a call comes due. Must be at least 1.
         skipped: When given, filled with ``reason -> count`` for every gradable
-            angle that was not logged (``season_over``, ``missing_subject``,
-            ``missing_stat``, ``already_logged``).
+            angle that was not logged (``season_over``, ``not_today``,
+            ``missing_subject``, ``missing_stat``, ``already_logged``,
+            ``already_moved``).
 
     Raises:
         ValueError: If ``horizon_days`` leaves the call with no maturity window.
@@ -281,6 +293,11 @@ def log_predictions(
         for _ in gradable:
             skip("season_over")
         return 0
+    # A local date can trail UTC by one day.
+    if not _today() - timedelta(days=1) <= today <= _today():
+        for _ in gradable:
+            skip("not_today")
+        return 0
     logged = 0
     for angle in gradable:
         grade = gradable_spec(angle.key)
@@ -296,6 +313,10 @@ def log_predictions(
             continue
         if _already_logged(conn, angle.key, angle.subject_id, season, baseline, target):
             skip("already_logged")
+            continue
+        now_at = _remeasure(conn, grade, angle.subject_id, season)
+        if now_at is not None and abs(now_at[0] - baseline) >= grade.epsilon:
+            skip("already_moved")
             continue
         expected_dir = "down" if target < baseline else "up"
         conn.execute(
@@ -327,18 +348,22 @@ def log_predictions(
 
 
 def _remeasure(
-    conn: duckdb.DuckDBPyConnection, grade: _Grade, subject_id: int, season: int
-) -> float | None:
+    conn: duckdb.DuckDBPyConnection, grade: GradableSpec, subject_id: int, season: int
+) -> tuple[float, date | None] | None:
+    """The metric now and the day it was fetched, or None when it is not on file."""
     team = f" AND {grade.team_col} = {PADRES_TEAM_ID}" if grade.team_col else ""
-    row = conn.execute(
-        f"SELECT {grade.column} FROM {grade.table} "
-        f"WHERE {grade.id_col} = ? AND {grade.season_col} = ?{team} LIMIT 1",
-        [subject_id, season],
-    ).fetchone()
+    try:
+        row = conn.execute(
+            f"SELECT {grade.column}, ingested_at FROM {grade.table} "
+            f"WHERE {grade.id_col} = ? AND {grade.season_col} = ?{team} LIMIT 1",
+            [subject_id, season],
+        ).fetchone()
+    except duckdb.CatalogException:  # the table has never been ingested
+        return None
     if row is None or row[0] is None:
         return None
     try:
-        return float(row[0])
+        return float(row[0]), row[1].date() if row[1] is not None else None
     except (TypeError, ValueError):
         return None
 
@@ -358,36 +383,62 @@ def grade_predictions(
 ) -> dict[str, int]:
     """Grade every open, matured prediction by re-measuring its metric.
 
+    A call waits, still open, until its metric has been fetched on or after the day it
+    came due: grading older numbers would score the call on data from before its window
+    closed. All grades of a run are written together or not at all.
+
     Returns a tally ``{"correct", "incorrect", "push", "ungradeable"}`` of what
-    this pass resolved (ungradeable = metric no longer in the DB to re-measure).
+    this pass resolved. ``ungradeable`` calls stay open: the metric is missing, or was
+    last fetched too early.
+
+    Raises:
+        ValueError: If ``as_of`` is in the future, which would grade calls early.
     """
     _ensure_columns(conn)
     today = as_of or date.today()
+    if today > _today():
+        raise ValueError(f"cannot grade as of {today}: it is {_today()}")
     tally = {"correct": 0, "incorrect": 0, "push": 0, "ungradeable": 0}
     rows = conn.execute(
         """
-        SELECT prediction_id, detector, subject_id, season, baseline, target
+        SELECT prediction_id, detector, subject_id, season, baseline, target, resolves_by
         FROM predictions WHERE outcome = 'open' AND resolves_by <= ?
         """,
         [today],
     ).fetchall()
-    now = datetime.now()
-    for pid, detector, subject_id, season, baseline, target in rows:
+    grades: list[tuple[str, str, float]] = []
+    for pid, detector, subject_id, season, baseline, target, due in rows:
         grade = _GRADABLE.get(detector)
         if grade is None or subject_id is None:
             tally["ungradeable"] += 1
             continue
-        current = _remeasure(conn, grade, int(subject_id), int(season))
-        if current is None:
+        measured = _remeasure(conn, grade, int(subject_id), int(season))
+        if measured is None:
+            tally["ungradeable"] += 1
+            continue
+        current, fetched = measured
+        needed = expected_through(conn, int(season), due)
+        if fetched is None or fetched < needed:
+            logger.warning(
+                "predictions: %s %s waits: due %s, %s last fetched %s",
+                detector, subject_id, due, grade.table, fetched,
+            )  # fmt: skip
             tally["ungradeable"] += 1
             continue
         outcome = _verdict(float(baseline), float(target), current, grade.epsilon)
-        conn.execute(
-            "UPDATE predictions SET outcome = ?, resolved_value = ?, resolved_at = ? "
-            "WHERE prediction_id = ?",
-            [outcome, current, now, pid],
-        )
+        grades.append((pid, outcome, current))
         tally[outcome] += 1
+    if grades:
+        pids, outcomes, values = (list(column) for column in zip(*grades, strict=True))
+        conn.execute(
+            """
+            UPDATE predictions SET outcome = g.outcome, resolved_value = g.value, resolved_at = g.at
+            FROM (SELECT unnest(?::VARCHAR[]) AS pid, unnest(?::VARCHAR[]) AS outcome,
+                         unnest(?::DOUBLE[]) AS value, ?::TIMESTAMP AS at) g
+            WHERE prediction_id = g.pid AND predictions.outcome = 'open'
+            """,
+            [pids, outcomes, values, datetime.now()],
+        )
     return tally
 
 
@@ -409,9 +460,10 @@ def scorecard(conn: duckdb.DuckDBPyConnection) -> dict[str, object]:
     outcomes, not half-credit.
 
     Returns:
-        Counts, ``accuracy``, ``brier``, ``brier_naive``, ``skill``, and a
-        ``calibration`` list of per-bucket ``{stated, actual, n}`` rows. The
-        probabilistic keys are None until something has actually been graded.
+        Counts (``overdue`` calls are open and past due), ``accuracy``, ``brier``,
+        ``brier_naive``, ``skill``, and a ``calibration`` list of per-bucket
+        ``{stated, actual, n}`` rows. The probabilistic keys are None until something
+        has actually been graded.
     """
     _ensure_columns(conn)
     counts = {
@@ -420,12 +472,16 @@ def scorecard(conn: duckdb.DuckDBPyConnection) -> dict[str, object]:
             "SELECT outcome, COUNT(*) FROM predictions GROUP BY outcome"
         ).fetchall()
     }
+    overdue = conn.execute(
+        "SELECT COUNT(*) FROM predictions WHERE outcome = 'open' AND resolves_by < ?", [_today()]
+    ).fetchone()
     correct = int(counts.get("correct", 0))
     incorrect = int(counts.get("incorrect", 0))
     graded = correct + incorrect
 
     card: dict[str, object] = {
         "open": int(counts.get("open", 0)),
+        "overdue": overdue[0] if overdue else 0,
         "correct": correct,
         "incorrect": incorrect,
         "push": int(counts.get("push", 0)),

@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from padres_analytics import daily
+from padres_analytics import daily, predict
 from padres_analytics.detect.angles import Stat, StoryAngle
 from padres_analytics.predict import log_predictions
 
@@ -25,6 +25,12 @@ if TYPE_CHECKING:
 
 _IN_SEASON = date(2026, 6, 19)
 _OFFSEASON = date(2026, 12, 20)
+
+
+@pytest.fixture(autouse=True)
+def _clock(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The real date is the day these calls are made."""
+    monkeypatch.setattr(predict, "_today", lambda: _IN_SEASON)
 
 
 def _angle(pid: int, *, with_target: bool = True) -> StoryAngle:
@@ -123,6 +129,7 @@ def test_the_daily_record_carries_the_skip_and_its_reason(
     padres_db: duckdb.DuckDBPyConnection, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _finish_the_season(padres_db)
+    monkeypatch.setattr(predict, "_today", lambda: _OFFSEASON)
     monkeypatch.setattr(daily, "discover", lambda *a, **k: [_angle(1)])
     monkeypatch.setattr(daily, "gate_lenses", lambda c, a, s, t: (a, []))
     monkeypatch.setattr(daily, "verify_angle", lambda *a: None)

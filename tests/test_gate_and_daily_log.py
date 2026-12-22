@@ -21,6 +21,12 @@ if TYPE_CHECKING:
 _AS_OF = date(2026, 6, 19)
 
 
+@pytest.fixture(autouse=True)
+def _clock(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The real date is the day these calls are made."""
+    monkeypatch.setattr(predict, "_today", lambda: _AS_OF)
+
+
 def _angle(pid: int) -> StoryAngle:
     return StoryAngle(
         key="pitcher_luck",
@@ -45,10 +51,15 @@ def _angle(pid: int) -> StoryAngle:
 def _pitching(conn: duckdb.DuckDBPyConnection, players: int) -> None:
     conn.execute(
         "CREATE TABLE player_season_pitching "
-        "(player_id INTEGER, season INTEGER, ingested_at TIMESTAMP)"
+        "(player_id INTEGER, season INTEGER, ingested_at TIMESTAMP, "
+        "team_id INTEGER DEFAULT 135, era VARCHAR)"
     )
     for pid in range(players):
-        conn.execute("INSERT INTO player_season_pitching VALUES (?, 2026, ?)", [pid, _AS_OF])
+        conn.execute(
+            "INSERT INTO player_season_pitching (player_id, season, ingested_at) "
+            "VALUES (?, 2026, ?)",
+            [pid, _AS_OF],
+        )
 
 
 def _brief(
@@ -101,10 +112,11 @@ def test_daily_logs_every_call_once(
 
 
 def test_a_graded_call_is_not_relogged_on_unchanged_data(
-    padres_db: duckdb.DuckDBPyConnection,
+    padres_db: duckdb.DuckDBPyConnection, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     log_predictions(padres_db, [_angle(1)], 2026, as_of=_AS_OF)
     padres_db.execute("UPDATE predictions SET outcome = 'push'")
+    monkeypatch.setattr(predict, "_today", lambda: date(2026, 8, 1))
 
     assert log_predictions(padres_db, [_angle(1)], 2026, as_of=date(2026, 8, 1)) == 0
 

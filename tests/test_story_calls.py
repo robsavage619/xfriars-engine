@@ -17,6 +17,7 @@ import duckdb
 import pytest
 from fastapi.testclient import TestClient
 
+from padres_analytics import predict
 from padres_analytics.app import api
 from padres_analytics.board import add_card, log_published_call, set_card_status
 from padres_analytics.detect.angles import Stat, StoryAngle
@@ -27,6 +28,12 @@ from .conftest import clear_card
 
 _IN_SEASON = date(2026, 6, 20)
 _OFFSEASON = date(2026, 12, 20)
+
+
+@pytest.fixture(autouse=True)
+def _clock(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The real date is the day these calls are made."""
+    monkeypatch.setattr(predict, "_today", lambda: _IN_SEASON)
 
 
 def _pitcher(pid: int = 10, key: str = "pitcher_luck") -> StoryAngle:
@@ -98,7 +105,10 @@ def test_approving_the_card_logs_the_call_it_printed(
     assert run["counts"]["predictions_logged"] == 1
 
 
-def test_the_status_flip_is_the_seam(padres_db: duckdb.DuckDBPyConnection) -> None:
+def test_the_status_flip_is_the_seam(
+    padres_db: duckdb.DuckDBPyConnection, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(predict, "_today", date.today)
     cid = _card(padres_db, _pitcher())
 
     clear_card(padres_db, cid)
@@ -188,6 +198,7 @@ def test_a_live_moment_is_not_a_story_and_leaves_no_trace(
 def test_the_boards_approve_button_logs_the_call(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    monkeypatch.setattr(predict, "_today", date.today)
     db_path = tmp_path / "padres.db"
     conn = duckdb.connect(str(db_path))
     initialize(conn)
