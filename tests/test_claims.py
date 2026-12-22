@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from typing import Any
 
 import pytest
@@ -269,3 +270,81 @@ def test_seasons_places_and_comparisons_are_checked(
 ) -> None:
     (claim,) = check_claims(text, facts)
     assert claim.status == status or (not status and not refusals([claim])), claim
+
+
+def _home_road(**extra: Any) -> dict[str, Any]:
+    return {
+        "kind": "dataset",
+        "title": "MANNY MACHADO",
+        "subtitle": "2026, swing rate at home against on the road",
+        "as_of": "2026-09-28",
+        "columns": [
+            {"key": "split", "label": "Split"},
+            {"key": "value", "label": "Swing Rate", "unit": "%"},
+            {"key": "n", "label": "Pitches"},
+        ],
+        "rows": [["at home", 31.4, 614], ["on the road", 56.1, 567]],
+        "population_label": "Manny Machado, 2026",
+        "headline": "Manny Machado's swing rate is 31.4% at home against 56.1% on the road",
+        "claim_scope": "2026",
+        "facts": {"player_name": "Manny Machado", "season": 2026, **extra},
+    }
+
+
+@pytest.mark.parametrize(
+    ("text", "status"),
+    [
+        ("On the road, Manny Machado swings 31.4% of the time.", CONTRADICTED),
+        ("Away from Petco, Manny Machado swings 31.4% of the time.", CONTRADICTED),
+        ("Manny Machado swings 56.1% of the time in home games.", CONTRADICTED),
+        ("At home Machado swings 56.1% of the time, against 31.4% on the road.", CONTRADICTED),
+        ("Manny Machado's swing rate is 31.4%.", UNVERIFIED),  # true only at home
+        ("Manny Machado's swing rate is 31.4% against lefties.", UNVERIFIED),
+        ("On the road, Manny Machado swings 56.1% of the time.", SUPPORTED),
+        ("Manny Machado swings 31.4% of the time at home and 56.1% away from it.", SUPPORTED),
+        ("At home, Machado swings 31.4% of the time. It is 56.1% on the road.", SUPPORTED),
+    ],
+)
+def test_a_split_rate_answers_only_to_its_own_split(text: str, status: str) -> None:
+    """The number and the player can both be right and the place wrong (A5-04)."""
+    assert check_claims(text, _home_road())[0].status == status
+
+
+def test_the_zone_split_survives_being_pointed_at() -> None:
+    facts = _home_road()
+    raw = json.dumps(facts).replace("at home", "out of the zone")
+    facts = json.loads(raw.replace("on the road", "in the zone"))
+    text = "Machado swings at 56.1% of pitches in the zone and 31.4% out of it."
+    assert not refusals(check_claims(text, facts))
+    swapped = "Machado swings at 31.4% of pitches in the zone and 56.1% out of it."
+    assert refusals(check_claims(swapped, facts))
+
+
+def test_a_date_and_a_gap_between_sides_belong_to_no_side() -> None:
+    facts = {
+        "entity": "Manny Machado",
+        "headline": "Manny Machado swings at 56.1% of pitches in the zone and 31.4% out of the zone"
+        " since June 24",
+        "gap_note": "a 24.7-point gap in the zone",
+    }
+    for text in (
+        "Since June 24, Manny Machado swings at 31.4% of pitches out of the zone.",
+        "Manny Machado swings at 31.4% of pitches out of the zone, a 24.7-point gap.",
+    ):
+        assert not refusals(check_claims(text, facts))
+        assert all("kept only" not in c.reason for c in check_claims(text, facts))
+
+
+@pytest.mark.parametrize(
+    ("text", "ok"),
+    [
+        ("Manny Machado has two hundred twenty-four homers.", True),
+        ("Nate Colbert has one hundred sixty-three.", True),
+        ("Manny Machado has forty homers.", False),
+        ("Nate Colbert has 163% more.", False),
+        ("Nate Colbert is top 2 in franchise history with 163.", False),
+        ("Nate Colbert is top 3 in franchise history with 163.", True),
+    ],
+)
+def test_spelled_counts_percent_signs_and_top_places_are_read(text: str, ok: bool) -> None:
+    assert (not refusals(check_claims(text, _hr()))) == ok

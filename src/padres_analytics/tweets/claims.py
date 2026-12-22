@@ -223,6 +223,49 @@ def _digits_for_places(sentence: str) -> str:
     )
 
 
+_TENS = {
+    w: 10 * n
+    for n, w in enumerate(
+        ["twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety"], start=2
+    )
+}
+_TEENS = {
+    w: n
+    for n, w in enumerate(
+        ["thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen"],
+        start=13,
+    )
+}
+_UNITS = {"one": 1, **_WORDS}
+_BELOW_100 = (
+    rf"(?:(?:{'|'.join(_TENS)})(?:[\s-](?:one|two|three|four|five|six|seven|eight|nine))?"
+    rf"|{'|'.join(_TEENS)}|{'|'.join(_UNITS)})"
+)
+#: Counts spelled out above twelve. "twenties" and "twenty-something" are not counts.
+_SPELLED = re.compile(
+    rf"\b(?:(?:(?:{'|'.join(_UNITS)}|a)\s)?hundred(?:\s(?:and\s)?{_BELOW_100})?"
+    rf"|(?:{'|'.join(_TENS)})(?:[\s-](?:one|two|three|four|five|six|seven|eight|nine))?"
+    rf"|{'|'.join(_TEENS)})\b(?!-)",
+    re.IGNORECASE,
+)
+
+
+def _digits_for_counts(sentence: str) -> str:
+    """Write "forty-two homers" as "42 homers", so a spelled count meets the same checks."""
+
+    def value(m: re.Match[str]) -> str:
+        words = re.split(r"[\s-]+", m.group(0).lower())
+        total = 0
+        for w in words:
+            if w == "hundred":
+                total = 100 * (total or 1)
+            elif w not in {"a", "and"}:
+                total += _TENS.get(w) or _TEENS.get(w) or _UNITS[w]
+        return str(total)
+
+    return _SPELLED.sub(value, sentence)
+
+
 def _values_in(text: str) -> list[float]:
     return [float(m.group(0)) for m in _NUM.finditer(_THOUSANDS.sub("", text))]
 
@@ -502,7 +545,8 @@ def _binding(
             )
             # "56.1% in the zone and 31.4% outside it" names the other row by pointing at it.
             loose = loose or re.match(
-                r"%? (?:outside|off) it\b|%? (?:elsewhere|otherwise)\b", sentence[m.end() :].lower()
+                r"%? (?:outside|off|out of|away from) (?:it|there)\b|%? (?:elsewhere|otherwise)\b",
+                sentence[m.end() :].lower(),
             )
             if stranger:
                 return f"{m.group(0)} belongs to {owners[0].label}, not {stranger[-1]}", bound
@@ -550,6 +594,236 @@ def _binding(
                 return f"{m.group(0)} is positive in the facts", bound
     wrong = _order(sentence, mentions, strangers, entities, carried) or _versus(sentence, mentions)
     return wrong or _pair(sentence, facts), bound
+
+
+# Circumstances a number is measured under. A number kept for one side of a pair says nothing
+# about the other, and nothing about the two together.
+_SIDES: tuple[tuple[str, str, str], ...] = (
+    (
+        "place",
+        r"at home\b|\bhome (?:games?|park|dates?|crowd|split)\b|\b(?:at|in) petco\b"
+        r"|\bhome_(?!runs?)",
+        r"on the road\b|\broad\b|\baway (?:games?|from (?:home|petco|san diego))\b|\baway_",
+    ),
+    (
+        "zone",
+        r"\b(?:in|inside|within) the (?:strike )?zone\b|\bin-zone\b",
+        r"\b(?:out of|outside(?: of)?|off) the (?:strike )?(?:zone|plate)\b|\bout-of-zone\b",
+    ),
+    (
+        "hand",
+        r"\b(?:left-?hand\w*|lefty|lefties|southpaws?|lhp|vs_l)\b",
+        r"\b(?:right-?hand\w*|righty|righties|rhp|vs_r)\b",
+    ),
+    ("half", r"\bfirst[- ]half\b", r"\bsecond[- ]half\b"),
+    ("light", r"\bday games?\b|\bin the daytime\b", r"\bnight games?\b|\bunder the lights\b"),
+    ("result", r"\bin (?:\w+ )?wins\b", r"\bin (?:\w+ )?losses\b"),
+)
+_OTHER_SIDE = re.compile(
+    r"\b(?:away from|outside|out of|off) (?:it|there)\b|\b(?:elsewhere|otherwise)\b"
+)
+
+
+_MONTH_BEFORE = re.compile(
+    r"\b(?:jan|feb|mar|apr|may|june?|july?|aug|sept?|oct|nov|dec)[a-z]*\.? $", re.IGNORECASE
+)
+_ACROSS_AFTER = re.compile(
+    r"%?[\s-]*(?:percentage[\s-])?points?\b(?: \w+){0,2} (?:gap|difference|split|edge)\b"
+    r"|%? of (?:all |the )?(?:\d+ )?(?:\w+ ){0,3}(?:hitters|batters|pitchers|players)\b",
+    re.IGNORECASE,
+)
+_ACROSS_KEY = re.compile(r"(?:^|[ _])(?:gap|diff|difference|delta|percentile)(?:$|[ _])")
+
+
+def _has_no_side(text: str, m: re.Match[str]) -> bool:
+    """A day of the month, a gap between two sides, or a share of players has no side."""
+    return bool(_MONTH_BEFORE.search(text[: m.start()]) or _ACROSS_AFTER.match(text, m.end()))
+
+
+def _side_marks(text: str) -> list[tuple[int, int, str, int]]:
+    """Every circumstance a text names, as (start, end, pair, which side)."""
+    low = _fold(text)
+    marks = [
+        (m.start(), m.end(), pair, side)
+        for pair, *patterns in _SIDES
+        for side, pattern in enumerate(patterns)
+        for m in re.finditer(pattern, low)
+    ]
+    for m in _OTHER_SIDE.finditer(low):  # "56.1% in the zone and 31.4% out of it"
+        if before := [k for k in marks if k[0] < m.start()]:
+            _, _, pair, side = max(before)
+            marks.append((m.start(), m.end(), pair, 1 - side))
+    return sorted(marks)
+
+
+def _sides_at(text: str, m: re.Match[str]) -> dict[str, list[int]]:
+    """The side of each pair a number is said under, nearest first.
+
+    A mark across another number belongs to that number. Without one beside it, the number
+    takes the last mark before it, as in "On the road, he swings 31.4% of the time".
+    """
+    reals = _reals(text)
+    lo = max((r.end() for r in reals if r.end() <= m.start()), default=0)
+    hi = min((r.start() for r in reals if r.start() >= m.end()), default=len(text))
+    marks = _side_marks(text)
+    out: dict[str, list[int]] = {}
+    for pair in {k[2] for k in marks}:
+        mine = [k for k in marks if k[2] == pair]
+        near = sorted(
+            (min(abs(m.start() - e), abs(a - m.end())), s)
+            for a, e, _, s in mine
+            if e <= hi and a >= lo
+        )
+        last = [s for a, _, _, s in mine if a < m.start()][-1:]
+        if found := [s for _, s in near] or last:
+            out[pair] = list(dict.fromkeys(found))
+    return out
+
+
+def _stored_sides(facts: dict[str, Any]) -> dict[float, list[dict[str, set[int]]]]:
+    """For each number in the facts, the circumstances at every place it is stored."""
+    held: dict[float, list[dict[str, set[int]]]] = {}
+
+    def keep(size: float, sides: dict[str, set[int]]) -> None:
+        for v in {size, round(size * 100, 1) if size < 1 else size}:
+            held.setdefault(v, []).append(sides)
+
+    def named(text: str) -> dict[str, set[int]]:
+        out: dict[str, set[int]] = {}
+        for _, _, pair, side in _side_marks(text):
+            out.setdefault(pair, set()).add(side)
+        return out
+
+    # A card about one side says so once, in its title or subtitle.
+    whole = {
+        pair: sides
+        for pair, sides in named(
+            " ".join(str(facts.get(k) or "") for k in ("title", "subtitle", "population_label"))
+        ).items()
+        if len(sides) == 1
+    }
+    rows = facts.get("rows")
+    for row in rows if isinstance(rows, list) else []:
+        if isinstance(row, list) and row and isinstance(row[0], str):
+            own = whole | named(row[0])
+            names = [
+                f"{c.get('key', '')} {c.get('label', '')}" if isinstance(c, dict) else str(c)
+                for c in facts.get("columns") or []
+            ]
+            for i, cell in enumerate(row[1:], start=1):
+                for _, v in _keyed(cell):
+                    keep(abs(v), own | named(names[i] if i < len(names) else ""))
+    for path, v in _keyed({k: v for k, v in facts.items() if k not in {"rows", "columns"}}):
+        across = _ACROSS_KEY.search(path)
+        keep(abs(v), {} if across else whole | named(path.replace(" ", " | ")))
+    for text in _prose({k: v for k, v in facts.items() if k not in {"rows", "columns"}}):
+        plain = _THOUSANDS.sub("", text)
+        for m in _reals(plain):
+            sides = {p: {s[0]} for p, s in _sides_at(plain, m).items()}
+            across = _has_no_side(plain, m)
+            keep(abs(float(m.group(0))), {} if across else whole | sides)
+    return held
+
+
+def _circumstance(sentence: str, facts: dict[str, Any], before: str) -> tuple[str, str] | None:
+    """Whether each number is stated for the side of a split it was measured on.
+
+    Args:
+        sentence: The sentence judged.
+        facts: The facts behind it.
+        before: What the caption said earlier, which may have set the scene.
+    """
+    held = _stored_sides(facts)
+    words = {pair: patterns for pair, *patterns in _SIDES}
+    doubt: tuple[str, str] | None = None
+
+    def said_as(pair: str, side: int) -> str:
+        text = " ".join(_prose(facts)) + " " + sentence
+        m = re.search(words[pair][side], _fold(text))
+        return f"'{m.group(0).strip('_')}'" if m else f"the other side of its {pair} split"
+
+    for m in _reals(sentence):
+        size = abs(float(m.group(0)))
+        if (
+            size not in held
+            or _has_no_side(sentence, m)
+            or _ORDINAL.match(sentence, m.end())
+            or 1870 < size < 2100
+        ):
+            continue
+        stated, places = _sides_at(sentence, m), held[size]
+        for pair in stated.keys() | {p for place in places for p in place}:
+            kept = [place[pair] for place in places if pair in place]
+            own = set().union(*kept) if kept else set()
+            said = stated.get(pair, [])
+            if said and own and said[0] not in own:
+                if any(s in own for s in said[1:]):
+                    doubt = doubt or (UNVERIFIED, f"{m.group(0)} sits between two sides of a split")
+                    continue
+                theirs, mine = said_as(pair, next(iter(own))), said_as(pair, said[0])
+                return CONTRADICTED, f"{m.group(0)} is kept for {theirs}, not {mine}"
+            if said and not own:
+                where = said_as(pair, said[0])
+                doubt = doubt or (UNVERIFIED, f"the facts don't say {m.group(0)} is {where}")
+            # Every place that holds it is one side, so quoting it bare widens the claim.
+            if not said and len(own) == 1 and len(kept) == len(places):
+                scene = {s for _, _, p, s in _side_marks(before)[-1:] if p == pair}
+                if scene != own:
+                    where = said_as(pair, next(iter(own)))
+                    doubt = doubt or (UNVERIFIED, f"{m.group(0)} is kept only for {where}")
+    return doubt
+
+
+def _invented_count(sentence: str, facts: dict[str, Any]) -> str | None:
+    """A spelled count no fact holds. The digit audit reads only digits, so it is caught here."""
+    known = {abs(v) for _, v in _keyed(facts)} | {
+        abs(v) for v in _values_in(_THOUSANDS.sub("", " ".join(_prose(facts))))
+    }
+    for m in _SPELLED.finditer(sentence):
+        if float(_digits_for_counts(m.group(0))) not in known:
+            return f"no fact holds '{m.group(0)}'"
+    return None
+
+
+_IS_COUNT = re.compile(
+    r"(?:^|[ _])(?:hr|home runs?|hits|rbi|sb|wins|losses|games?|pitches|strikeouts|walks|n|"
+    r"total|career_total|pa|ab|runs|size|count)(?:$|[ _])"
+)
+
+
+def _count_as_percent(sentence: str, facts: dict[str, Any]) -> str | None:
+    """A count written with a percent sign: "up 38%" when 38 is a number of homers."""
+    share = re.compile(r"pct|percent|rate|share|%|ratio|avg|average")
+    for m in _reals(sentence):
+        if _unit(sentence, m.end()) != "%":
+            continue
+        size = abs(float(m.group(0)))
+        named = [k for k, v in _keyed(facts) if _same_size(v, size)]
+        written = any(
+            float(r.group(0)) == size and _unit(t, r.end()) == "%"
+            for t in _prose(facts)
+            for r in _reals(t)
+        )
+        counts = all(_IS_COUNT.search(k) and not share.search(k) for k in named)
+        if named and not written and counts:
+            return f"{m.group(0)} is a count in the facts, not a percent"
+    return None
+
+
+def _top(sentence: str, facts: dict[str, Any], mentions: list[tuple[int, _Entity]]) -> str | None:
+    """Hold "top 9" to a rank: a place is not any 9 on the card."""
+    prose = _fold(" ".join(_prose(facts)))
+    for m in re.finditer(r"\btop[\s-](\d+)\b(?!\s?%| percent)", _fold(sentence)):
+        if re.search(rf"\btop[\s-]{m.group(1)}\b", prose):
+            continue
+        place = int(m.group(1))
+        near = [e for p, e in mentions if p < m.start()][-1:] or [e for _, e in mentions[:1]]
+        ranks = [e.rank for e in near if e.rank]
+        if not ranks:
+            return f"no fact ranks anyone for '{m.group(0)}'"
+        if ranks[0] > place:
+            return f"{near[0].label} ranks {ranks[0]} in the facts, outside the {m.group(0)}"
+    return None
 
 
 def _same_size(stored: float, stated: float) -> bool:
@@ -870,10 +1144,11 @@ def check_claims(text: str, facts: dict[str, Any] | str) -> list[Claim]:
     entities = _entities(data)
     subject = next((e for e in entities if _fold(e.label) == _subject(data)), None)
     out: list[Claim] = []
+    said = ""
     guarded = _ABBREV.sub(lambda m: f"{m.group(1)}\u2024", _THOUSANDS.sub("", text))
     for raw in _SENTENCE.split(guarded):
         stated = raw.replace("\u2024", ".").strip()
-        sentence = _digits_for_places(stated)
+        sentence = _digits_for_counts(_digits_for_places(stated))
         if not re.search(r"\w", sentence):
             continue
         found = _license(sentence, data)
@@ -885,11 +1160,17 @@ def check_claims(text: str, facts: dict[str, Any] | str) -> list[Claim]:
             out.append(Claim(stated, UNLICENSED, wide))
             continue
         wrong, bound = _binding(sentence, data, subject)
-        wrong = _result(sentence, data) or wrong
+        wrong = _result(sentence, data) or wrong or _count_as_percent(sentence, data)
+        wrong = wrong or _top(sentence, data, _mentions(sentence, entities))
+        wrong = wrong or _invented_count(stated, data)
+        side = _circumstance(sentence, data, said)
+        said += f" {sentence}"
+        if side and side[0] == CONTRADICTED:
+            wrong = wrong or side[1]
         if wrong:
             out.append(Claim(stated, CONTRADICTED, wrong))
             continue
-        found = found or _number_words(sentence, data)
+        found = found or _number_words(sentence, data) or side
         if found:
             out.append(Claim(stated, *found))
             continue
