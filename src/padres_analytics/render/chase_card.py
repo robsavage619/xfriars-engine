@@ -106,7 +106,7 @@ def _numeral(x: float, y: float, text: str, size: int) -> str:
 
 def _range_text(story: ChaseStory) -> str:
     lo, hi = (f"{v:+.1f}".replace("-", "\N{MINUS SIGN}") for v in (story.noise.lo, story.noise.hi))
-    return f"95% range, game by game: {lo} to {hi} points"
+    return f"Change, 95% range: {lo} to {hi} points"
 
 
 def compose(story: ChaseStory) -> str:

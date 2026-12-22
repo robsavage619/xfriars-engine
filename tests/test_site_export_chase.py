@@ -164,6 +164,6 @@ def test_card_labels_the_league_line_and_drops_the_equals_claim() -> None:
     assert audit(story, svg) == []  # type: ignore[arg-type]
     assert "league 30.7%" in svg and "Padres 30.7%" in svg
     assert "= league" not in svg
-    assert "95% range, game by game: \N{MINUS SIGN}3.1 to +0.5 points" in svg
+    assert "Change, 95% range: \N{MINUS SIGN}3.1 to +0.5 points" in svg
     assert "TOO CLOSE TO CALL" in svg and "NO REAL DIFFERENCE" not in svg
     assert "32.0 · 28.8" not in svg
