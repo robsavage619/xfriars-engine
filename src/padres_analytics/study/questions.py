@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import hashlib
 import logging
+import math
 import re
+from collections import Counter
 from datetime import date, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
@@ -40,6 +42,8 @@ SCHEDULABLE = {"exploratory", "registered"}
 IMMINENT = timedelta(hours=72)
 PRIOR_SHOWN = ("question_id", "state", "relation", "look_spent", "verdict", "lesson")
 CLOSE = 0.6  # share of a question's ideas found in another before the two are compared
+SHOWN = 5  # filed questions listed when the wording cannot be read well enough to compare
+ALIAS_MATCH = 0.7  # share of a filed rewording found in a new question to call them the same
 
 
 class QuestionError(ValueError):
@@ -89,11 +93,27 @@ def prior_evidence(conn: duckdb.DuckDBPyConnection, fields: dict[str, Any]) -> l
     written before this existed are covered.
     """
     out = []
+    aliases = _aliases(conn)
+    mine = concepts.words(*(fields.get(k) for k in IDENTITY[1:]))
     for q in _newest(conn):
-        close = concepts.closeness(fields, q)
-        if close < CLOSE or q["question_id"] == fields.get("question_id"):
+        if q["question_id"] == fields.get("question_id"):
             continue
+        close = concepts.closeness(fields, q)
         parts = concepts.differences(fields, q)
+        # Someone already said this wording means that question, so the wording decides, unless
+        # it now says something neither of them did.
+        said = concepts.words(*(q[k] for k in IDENTITY))
+        for text in aliases.get(q["question_id"], ()):
+            known = concepts.words(text)
+            if (
+                len(known) > 2
+                and len(known & mine) / len(known) >= ALIAS_MATCH
+                and mine <= known | said
+                and not concepts.ruled_out(fields, q)
+            ):
+                close, parts = 1.0, {}
+        if close < CLOSE:
+            continue
         new_years = concepts.window(fields)[1] - concepts.window(q)[1]
         relation = "neighbor" if parts else "another_look" if new_years else "same"
         out.append(
@@ -101,6 +121,11 @@ def prior_evidence(conn: duckdb.DuckDBPyConnection, fields: dict[str, Any]) -> l
                 "question_id": q["question_id"], "relation": relation, "closeness": round(close, 2),
                 "differs_in": {p: sorted(v) for p, v in parts.items()},
                 "new_seasons": sorted(new_years),
+                "reworded": {
+                    p for p, cols in {**concepts.PARTS, "window": ("horizon",)}.items()
+                    if any(_norm(fields.get(k) or "") != _norm(q[k] or "") for k in cols)
+                },
+                "other_reason": _other_reason(fields, q),
                 "adds_nothing": concepts.adds_nothing(fields, q),
                 "look_spent": bool(q["verdict"]) and q["state"] in CLOSED,
                 **{k: q[k] for k in ("state", "decision", "verdict", "lesson", "recorded_at")},
@@ -109,27 +134,97 @@ def prior_evidence(conn: duckdb.DuckDBPyConnection, fields: dict[str, Any]) -> l
     return sorted(out, key=lambda p: (-p["closeness"], p["question_id"]))
 
 
-def _check_prior(fields: dict[str, Any], differs_in: list[str], prior: list[dict]) -> None:
-    """Refuse a question already on file until it says what is new about it."""
+def _aliases(conn: duckdb.DuckDBPyConnection) -> dict[str, list[str]]:
+    out: dict[str, list[str]] = {}
+    for qid, text in conn.execute(
+        "SELECT question_id, phrasing FROM lab_question_aliases ORDER BY question_id, phrasing"
+    ).fetchall():
+        out.setdefault(qid, []).append(text)
+    return out
+
+
+def nearest(
+    conn: duckdb.DuckDBPyConnection, fields: dict[str, Any], n: int = SHOWN
+) -> list[dict[str, Any]]:
+    """Filed questions this one might repeat, as far as the fixed word list can tell.
+
+    A question is left out only when ideas the list knows put it apart. The rest are ranked by
+    shared words, rare ones counting more. An empty list means nothing on file could be this
+    question; it never means a likeness was looked for and missed.
+    """
+    said = {q["question_id"]: concepts.words(*(q[k] for k in IDENTITY)) for q in _newest(conn)}
+    extra = {qid: concepts.words(*texts) for qid, texts in _aliases(conn).items()}
+    seen = Counter(w for qid, ws in said.items() for w in ws | extra.get(qid, frozenset()))
+    mine = concepts.words(*(fields.get(k) for k in IDENTITY))
+    out = []
+    for q in _newest(conn):
+        qid = q["question_id"]
+        if qid == fields.get("question_id") or (qid not in extra and concepts.ruled_out(fields, q)):
+            continue
+        theirs = said[qid] | extra.get(qid, frozenset())
+        weight = sum(math.log(1 + len(said) / seen[w]) for w in mine & theirs)
+        out.append((weight / math.sqrt(len(theirs) or 1), {**q, "question_id": qid}))
+    return [q for _, q in sorted(out, key=lambda t: (-t[0], t[1]["question_id"]))[:n]]
+
+
+def _told(q: dict[str, Any]) -> str:
+    return (
+        f"{q['question_id']} ({q['state']}) asks: {q['decision'][:160]}. "
+        f"Verdict: {q['verdict'] or 'none'}. Lesson: {q['lesson'] or 'none'}."
+    )
+
+
+def _other_reason(new: dict[str, Any], old: dict[str, Any]) -> str:
+    """What to do when only the proposed reason is new: one measurement cannot settle which."""
+    reasons = sorted(set(new.get("mechanisms") or []) - set(old.get("mechanisms") or []))
+    if not reasons:
+        return ""
+    return (
+        f"The reason is new ({', '.join(reasons)}) but the measurement is the same, so its answer "
+        "cannot tell the reasons apart. Add the reason to that question with revise, or propose "
+        "an outcome that only one of them would move. "
+    )
+
+
+def _check_unread(conn: duckdb.DuckDBPyConnection, fields: dict[str, Any], read: list[str]) -> None:
+    """Say so when the wording cannot be compared, rather than storing it as new in silence."""
+    left = [q for q in nearest(conn, fields) if q["question_id"] not in read]
+    if left and not latest(conn, fields.get("supersedes") or ""):
+        raise QuestionError(
+            "cannot tell from the wording whether this is new. Read these, then set repeats to the "
+            "ID it asks again, supersedes for another look at one, or read_against to the IDs you "
+            "read if it is none of them. " + " ".join(_told(q) for q in left)
+        )
+
+
+def _check_prior(
+    fields: dict[str, Any], differs_in: list[str], read: list[str], prior: list[dict]
+) -> None:
+    """Refuse a question already on file until it says what is new about it, having read it."""
     linked = next((p for p in prior if p["question_id"] == fields.get("supersedes")), None)
     for p in [linked] if linked else prior:
-        told = (
-            f"{p['question_id']} ({p['state']}) asks: {p['decision'][:160]}. "
-            f"Verdict: {p['verdict'] or 'none'}. Lesson: {p['lesson'] or 'none'}."
-        )
+        told = _told(p)
+        new = set(differs_in) if p["question_id"] in read else set()
         if linked:
             if p["state"] in CLOSED and not p["new_seasons"] and not fields.get("evidence_ids"):
                 raise QuestionError(
                     f"another look at a closed question needs new seasons or evidence_ids. {told}"
                 )
+        elif p["relation"] == "same" and not new & p["reworded"]:
+            raise QuestionError(
+                f"already asked. {p['other_reason']}{told} Set repeats to its ID to file this "
+                "wording under it, or revise it. If the list read it wrong, set read_against to "
+                "its ID and differs_in to the part that is new."
+            )
         elif p["relation"] == "same":
-            raise QuestionError(f"already asked. {told} Add the wording as an alias, or revise it.")
+            continue
         elif p["relation"] == "another_look":
             raise QuestionError(f"another look at one on file: set supersedes to its ID. {told}")
-        elif not set(differs_in) & set(p["differs_in"]):
+        elif not new & set(p["differs_in"]):
             raise QuestionError(
-                f"close to one on file. Set differs_in to the parts that are new "
-                f"({', '.join(p['differs_in'])}), or supersedes to its ID for another look. {told}"
+                "close to one on file. Set read_against to its ID and differs_in to the parts "
+                f"that are new ({', '.join(p['differs_in'])}), or supersedes to its ID for another "
+                f"look. {told}"
             )
 
 
@@ -138,18 +233,28 @@ def propose(
 ) -> str:
     """Write revision 1 in state proposed and return the question ID.
 
-    A question close to one on file must carry ``differs_in`` (a list from exposure,
-    comparison, population, outcome and window) or ``supersedes``. ``differs_in`` is checked,
-    not stored: :func:`prior_evidence` recomputes it.
+    A question close to one on file must carry ``supersedes``, or ``read_against`` with that
+    question's ID and ``differs_in`` (a list from exposure, comparison, population, outcome and
+    window). One whose wording cannot be compared must carry ``read_against``, the IDs of the
+    filed questions it was read against.
+    Both are checked, not stored. With ``repeats`` nothing new is proposed: the wording is filed
+    under that ID, so the next one like it is recognized.
 
     Raises:
         QuestionError: A required field is empty, an unknown field is given, the question
-            already exists, or it is close to one on file and does not say what is new.
+            already exists, is close to one on file and does not say what is new, or cannot be
+            compared with those on file and does not say it was.
     """
     now = now or datetime.now()
     fields = dict(fields)
     differs_in = fields.pop("differs_in", None) or []
     differs_in = [differs_in] if isinstance(differs_in, str) else differs_in
+    repeats = fields.pop("repeats", None)
+    if repeats:
+        alias(conn, repeats, "; ".join(str(fields.get(k) or "") for k in IDENTITY[1:]), now)
+        return repeats
+    read = fields.pop("read_against", None) or []
+    read = [read] if isinstance(read, str) else read
     unknown = set(fields) - set(REQUIRED) - set(OPTIONAL)
     if unknown:
         raise QuestionError(f"unknown fields: {sorted(unknown)}")
@@ -157,9 +262,13 @@ def propose(
     if missing:
         raise QuestionError(f"missing required fields: {missing}")
     qid = question_id(fields)
-    if latest(conn, qid) is not None:
-        raise QuestionError(f"already exists as {qid}")
-    _check_prior(fields, differs_in, prior_evidence(conn, fields))
+    old = latest(conn, qid)
+    if old is not None:
+        raise QuestionError(f"already exists as {qid}. {_other_reason(fields, old)}".strip())
+    prior = prior_evidence(conn, fields)
+    _check_prior(fields, differs_in, read, prior)
+    if not prior:
+        _check_unread(conn, fields, read)
     _insert(conn, {**fields, "question_id": qid, "revision": 1, "state": "proposed",
                    "recorded_at": now})  # fmt: skip
     logger.info("question %s proposed", qid)
@@ -345,7 +454,8 @@ def queue(
 
     Returns:
         ``taken``, ``waited`` and ``excluded`` lists of ``{question_id, reason, ...}``. Taken
-        and waited rows carry ``prior``, the closed questions close to them. One that adds
+        and waited rows carry ``prior``, the closed questions close to them, or ``not_compared``,
+        closed ones the wording could not be told apart from. One that adds
         nothing to a closed question waits behind the others in its tier. Every row,
         excluded ones too, carries ``days_open`` since the question was first proposed.
     """
@@ -424,6 +534,9 @@ def queue(
                 "rank": rank,
                 "days_open": days_open[qid],
                 "prior": [{k: p[k] for k in PRIOR_SHOWN} for p in closed],
+                "not_compared": [p["question_id"] for p in nearest(conn, q) if p["state"] in CLOSED]
+                if not closed
+                else [],
             }
         )
         detail = (

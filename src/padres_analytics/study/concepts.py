@@ -254,6 +254,27 @@ def differences(new: dict[str, Any], old: dict[str, Any]) -> dict[str, frozenset
     return {p: v for p, v in out.items() if v}
 
 
+def ruled_out(new: dict[str, Any], old: dict[str, Any]) -> bool:
+    """True when ideas the list does know put the two apart: another outcome or another subject.
+
+    A part with a word the list does not know settles nothing, because that word may be the
+    other question's idea said differently.
+    """
+    x, y = signature(new), signature(old)
+    for part in ("outcome", "population", "exposure"):
+        a, b = x[part], y[part]
+        if part == "exposure":
+            a, b = a | x["comparison"], b | y["comparison"]
+        if a and b and a == _known(a) and _known(b) and not a & b:
+            return True
+    return False
+
+
+def words(*texts: Any) -> frozenset[str]:
+    """Every idea and unlisted word in ``texts``, for ranking filed questions by likeness."""
+    return concepts(" ".join(str(t or "") for t in texts))
+
+
 def adds_nothing(new: dict[str, Any], old: dict[str, Any]) -> bool:
     """True when every known idea and the window length in ``new`` is already in ``old``."""
     x, y = signature(new), signature(old)

@@ -22,7 +22,7 @@ _CACHE_KEY = "_learned_priors_cache"
 
 
 def latest_stats(conn: duckdb.DuckDBPyConnection) -> dict[str, FeatureStat]:
-    """Load the most recent prior snapshot.
+    """Load the most recent editorial snapshot; graded forecasts are in :func:`latest_reliability`.
 
     Returns:
         Feature key -> FeatureStat; empty when no run has been recorded (the
@@ -33,7 +33,8 @@ def latest_stats(conn: duckdb.DuckDBPyConnection) -> dict[str, FeatureStat]:
             """
             SELECT feature, n_pos, n_total, multiplier
             FROM learned_priors
-            WHERE run_id = (SELECT run_id FROM learning_runs ORDER BY created_at DESC LIMIT 1)
+            WHERE kind = 'editorial'
+              AND run_id = (SELECT run_id FROM learning_runs ORDER BY created_at DESC LIMIT 1)
             """
         ).fetchall()
     except Exception as exc:

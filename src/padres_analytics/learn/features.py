@@ -41,6 +41,12 @@ REJECT_REASONS: dict[str, bool] = {
 }
 
 
+# One is made for every game, whatever happened in it. Clearing them away is housekeeping: as
+# labels they would swamp the few real decisions and lift every other kind of card.
+PER_GAME_KINDS = ("game_card", "start_card")
+CARD_LIFE_DAYS = 14
+
+
 @dataclass(frozen=True)
 class Observation:
     """One reviewed item: its feature keys, whether it survived, and when."""
@@ -235,6 +241,8 @@ def collect(conn: duckdb.DuckDBPyConnection) -> list[Observation]:
         conn,
         "SELECT kind, angle_key, status, created_at FROM board_cards WHERE status != 'new'",
     ):
+        if kind in PER_GAME_KINDS and status != "queued":
+            continue
         feats = [f"card_kind:{kind}"]
         if angle_key:
             feats.append(f"angle:{angle_key}")
@@ -260,6 +268,45 @@ def collect(conn: duckdb.DuckDBPyConnection) -> list[Observation]:
 
     logger.info("learn: collected %d labeled observation(s)", len(out))
     return out
+
+
+def backlog(conn: duckdb.DuckDBPyConnection, today: date) -> dict[str, Any]:
+    """Undecided Board cards: what still needs a person, in the order worth deciding.
+
+    Reads only; a status is changed by a person. A per-game card is ``past`` when its game (the
+    date its title ends with) is more than two weeks old. The rest are ordered by whether the
+    same subject and angle has a newer card, then newest first, because an old card's numbers
+    have to be drawn again before it can be used.
+    """
+    past = 0
+    rest: list[dict[str, Any]] = []
+    for cid, kind, angle, subject, title, headline, created in _rows(
+        conn,
+        "SELECT card_id, kind, angle_key, subject, title, headline, created_at "
+        "FROM board_cards WHERE status = 'new' ORDER BY created_at DESC, card_id",
+    ):
+        made = _as_date(created)
+        if kind in PER_GAME_KINDS:
+            try:
+                game = date.fromisoformat(str(title)[-10:])
+            except ValueError:
+                logger.warning("backlog: %s has no game date in its title", cid)
+                game = made
+            if (today - game).days > CARD_LIFE_DAYS:
+                past += 1
+                continue
+        rest.append(
+            {
+                "card_id": cid,
+                "headline": headline,
+                "days_waiting": (today - made).days,
+                "newer_card": any((r["subject"], r["angle"]) == (subject, angle) for r in rest),
+                "subject": subject,
+                "angle": angle,
+            }
+        )
+    rest.sort(key=lambda r: (r["newer_card"], r["days_waiting"], r["card_id"]))
+    return {"undecided": past + len(rest), "past": past, "to_decide": rest}
 
 
 def reject_reason_counts(conn: duckdb.DuckDBPyConnection) -> dict[str, int]:

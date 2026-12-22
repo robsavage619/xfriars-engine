@@ -48,6 +48,7 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 DEFAULT_HORIZON_DAYS = 30
+LATE_AFTER = timedelta(days=7)  # graded later than this, a call was scored on a longer window
 
 # How fast confidence rises with the gap, measured in push-thresholds. A gap of
 # exactly one epsilon is a coin flip on direction (it sits on the push band), and
@@ -378,6 +379,50 @@ def _verdict(baseline: float, target: float, current: float, epsilon: float) -> 
     return "correct" if (toward_down or toward_up) else "incorrect"
 
 
+def _correct_grades(conn: duckdb.DuckDBPyConnection, today: date) -> tuple[int, int]:
+    """Regrade calls whose source changed after they were graded; keep a record of the old grade.
+
+    A season stat also moves because more games are played, so a change counts as a correction
+    only once the season was over when the grade was given. Returns ``(corrected, not_checkable)``:
+    the second is graded calls whose number has moved while the season went on.
+    """
+    corrected = unclear = 0
+    for pid, detector, subject_id, season, baseline, target, old, outcome, at in conn.execute(
+        """
+        SELECT prediction_id, detector, subject_id, season, baseline, target, resolved_value,
+               outcome, resolved_at::DATE
+        FROM predictions
+        WHERE outcome IN ('correct', 'incorrect', 'push') AND resolved_value IS NOT NULL
+        ORDER BY prediction_id
+        """
+    ).fetchall():
+        grade = _GRADABLE.get(detector)
+        measured = _remeasure(conn, grade, int(subject_id), int(season)) if grade else None
+        if grade is None or measured is None or measured[0] == old:
+            continue
+        if expected_through(conn, int(season), today) >= min(today, at):  # still being played
+            unclear += 1
+            continue
+        new = _verdict(float(baseline), float(target), measured[0], grade.epsilon)
+        # ponytail: `corrections` names its key for tweets; a forecast's ID goes in the same column.
+        conn.execute(
+            "INSERT INTO corrections VALUES (?, ?, ?, 'source corrected after grading', ?)",
+            [
+                uuid.uuid4().hex,
+                pid,
+                f"{grade.metric} was {old}, now {measured[0]}; grade was {outcome}, now {new}",
+                datetime.now(),
+            ],
+        )
+        conn.execute(
+            "UPDATE predictions SET outcome = ?, resolved_value = ? WHERE prediction_id = ?",
+            [new, measured[0], pid],
+        )
+        logger.warning("predictions: %s %s regraded %s to %s", detector, subject_id, outcome, new)
+        corrected += 1
+    return corrected, unclear
+
+
 def grade_predictions(
     conn: duckdb.DuckDBPyConnection, *, as_of: date | None = None
 ) -> dict[str, int]:
@@ -385,7 +430,8 @@ def grade_predictions(
 
     A call waits, still open, until its metric has been fetched on or after the day it
     came due: grading older numbers would score the call on data from before its window
-    closed. All grades of a run are written together or not at all.
+    closed. All grades of a run are written together or not at all. Calls graded earlier are
+    then checked against the source once more, see :func:`_correct_grades`.
 
     Returns a tally ``{"correct", "incorrect", "push", "ungradeable"}`` of what
     this pass resolved. ``ungradeable`` calls stay open: the metric is missing, or was
@@ -439,6 +485,12 @@ def grade_predictions(
             """,
             [pids, outcomes, values, datetime.now()],
         )
+    corrected, unclear = _correct_grades(conn, today)
+    if corrected or unclear:
+        logger.warning(
+            "predictions: %d grade(s) corrected; %d graded number(s) moved while games go on, "
+            "which could be new games or a correction", corrected, unclear,
+        )  # fmt: skip
     return tally
 
 
@@ -460,8 +512,9 @@ def scorecard(conn: duckdb.DuckDBPyConnection) -> dict[str, object]:
     outcomes, not half-credit.
 
     Returns:
-        Counts (``overdue`` calls are open and past due), ``accuracy``, ``brier``,
-        ``brier_naive``, ``skill``, and a ``calibration`` list of per-bucket
+        Counts (``overdue`` calls are open and past due, ``late`` ones were graded more than a
+        week after that, ``corrected`` ones were regraded on a corrected source), ``accuracy``,
+        ``brier``, ``brier_naive``, ``skill``, and a ``calibration`` list of per-bucket
         ``{stated, actual, n}`` rows. The probabilistic keys are None until something
         has actually been graded.
     """
@@ -475,6 +528,15 @@ def scorecard(conn: duckdb.DuckDBPyConnection) -> dict[str, object]:
     overdue = conn.execute(
         "SELECT COUNT(*) FROM predictions WHERE outcome = 'open' AND resolves_by < ?", [_today()]
     ).fetchone()
+    late = conn.execute(
+        "SELECT COUNT(*) FROM predictions WHERE outcome <> 'open' "
+        "AND resolved_at::DATE > resolves_by + ?::INT",
+        [LATE_AFTER.days],
+    ).fetchone()
+    corrected = conn.execute(
+        "SELECT COUNT(DISTINCT p.prediction_id) FROM predictions p "
+        "JOIN corrections c ON c.original_tweet_id = p.prediction_id"
+    ).fetchone()
     correct = int(counts.get("correct", 0))
     incorrect = int(counts.get("incorrect", 0))
     graded = correct + incorrect
@@ -482,6 +544,8 @@ def scorecard(conn: duckdb.DuckDBPyConnection) -> dict[str, object]:
     card: dict[str, object] = {
         "open": int(counts.get("open", 0)),
         "overdue": overdue[0] if overdue else 0,
+        "late": late[0] if late else 0,
+        "corrected": corrected[0] if corrected else 0,
         "correct": correct,
         "incorrect": incorrect,
         "push": int(counts.get("push", 0)),
