@@ -299,10 +299,15 @@ def _reconcile_windowed(
         _pts,
         _subject_window_obp,
     )
+    from padres_analytics.storage.coverage import gate_lenses
 
     pid = angle.subject_id
     if pid is None:
         return [f"{angle.key}: no subject_id to reconcile against"]
+    # Re-deriving from the same stale rows agrees with itself, so the rows' own date comes first.
+    supported, notes = gate_lenses(conn, [angle], angle.as_of.year, angle.as_of)
+    if not supported:
+        return [f"{angle.key}: {n}" for n in notes if f" {angle.key}," in f"{n[:-1]},"]
     ctx = _context(conn, angle.as_of.year, angle.as_of)
     if ctx is None:
         return [f"{angle.key}: no context to reconcile against"]

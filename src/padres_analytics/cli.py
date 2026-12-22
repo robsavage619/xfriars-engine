@@ -147,7 +147,7 @@ def init() -> None:
     from padres_analytics.storage.schemas import initialize
 
     typer.echo(f"Initializing padres.db at {DUCKDB_PATH} …")
-    with connect() as conn:
+    with connect(migrate=True) as conn:
         initialize(conn)
         create_views(conn, temporary=False)
 
@@ -620,7 +620,7 @@ def ingest_gamebox_cmd(
     ref_season = season or _default_season()
     typer.echo(f"Ingesting game box scores for season {ref_season} …")
 
-    with connect() as conn:
+    with connect(migrate=True) as conn:
         initialize(conn)
         try:
             n = ingest_gamebox(conn, ref_season)
@@ -644,7 +644,7 @@ def ingest_pitching_lines_cmd(
     from padres_analytics.storage.schemas import initialize
 
     ref_season = season or _default_season()
-    with connect() as conn:
+    with connect(migrate=True) as conn:
         initialize(conn)
         try:
             n, missed = ingest_pitching_lines(conn, ref_season)
@@ -671,7 +671,7 @@ def ingest_win_probability_cmd(
     from padres_analytics.storage.schemas import initialize
 
     ref_season = season or _default_season()
-    with connect() as conn:
+    with connect(migrate=True) as conn:
         initialize(conn)
         try:
             n, missed = ingest_win_probability(conn, ref_season)
@@ -698,7 +698,7 @@ def ingest_lineups_cmd(
     from padres_analytics.storage.schemas import initialize
 
     ref_season = season or _default_season()
-    with connect() as conn:
+    with connect(migrate=True) as conn:
         initialize(conn)
         try:
             n, missed = ingest_lineups(conn, ref_season)
@@ -723,7 +723,7 @@ def ingest_transactions_cmd(
     from padres_analytics.storage.schemas import initialize
 
     start = date.fromisoformat(since) if since else date(_default_season(), 1, 1)
-    with connect() as conn:
+    with connect(migrate=True) as conn:
         initialize(conn)
         try:
             n = ingest_transactions(conn, start, _la_today())
@@ -754,7 +754,7 @@ def ingest_schedule_cmd(
     ref_season = season or _default_season()
     typer.echo(f"Ingesting league schedule + venues for season {ref_season} …")
 
-    with connect() as conn:
+    with connect(migrate=True) as conn:
         initialize(conn)
         try:
             n = ingest_schedule(conn, ref_season)
@@ -819,7 +819,7 @@ def ingest_statcast_cmd(
     ref_season = season or _default_season()
     typer.echo(f"Ingesting Statcast data for season {ref_season} from Baseball Savant …")
 
-    with connect() as conn:
+    with connect(migrate=True) as conn:
         initialize(conn)
         try:
             results = ingest_statcast(conn, ref_season)
@@ -848,7 +848,7 @@ def ingest_batted_balls_cmd(
     ref_season = season or _default_season()
     typer.echo(f"Ingesting batted balls for player {player}, season {ref_season} …")
 
-    with connect() as conn:
+    with connect(migrate=True) as conn:
         initialize(conn)
         try:
             n = ingest_batted_balls(conn, ref_season, player)
@@ -875,7 +875,7 @@ def ingest_batter_pitches_cmd(
     ref_season = season or _default_season()
     typer.echo(f"Ingesting faced pitches for batter {player}, season {ref_season} …")
 
-    with connect() as conn:
+    with connect(migrate=True) as conn:
         initialize(conn)
         try:
             n = ingest_batter_pitches(conn, ref_season, player)
@@ -902,7 +902,7 @@ def ingest_pitches_cmd(
     ref_season = season or _default_season()
     typer.echo(f"Ingesting pitches for pitcher {player}, season {ref_season} …")
 
-    with connect() as conn:
+    with connect(migrate=True) as conn:
         initialize(conn)
         try:
             n = ingest_pitches(conn, ref_season, player)
@@ -928,7 +928,7 @@ def ingest_all_events_cmd(
     ref_season = season or _default_season()
     typer.echo(f"Ingesting roster-wide events for season {ref_season} …")
 
-    with connect() as conn:
+    with connect(migrate=True) as conn:
         initialize(conn)
         try:
             summary = ingest_roster_events(conn, ref_season)
@@ -958,7 +958,7 @@ def statcast_append_cmd(
     from padres_analytics.storage.schemas import initialize
 
     last = date.fromisoformat(end) if end else _la_today() - timedelta(days=1)
-    with connect() as conn:
+    with connect(migrate=True) as conn:
         initialize(conn)
         try:
             result = run_append(conn, date.fromisoformat(start) if start else None, last)
@@ -978,7 +978,7 @@ def statcast_seed_cmd() -> None:
     from padres_analytics.storage.schemas import initialize
     from padres_analytics.storage.tracked import CutoverRefusedError, seed_tracked
 
-    with connect() as conn:
+    with connect(migrate=True) as conn:
         initialize(conn)
         try:
             added = seed_tracked(conn)
@@ -1020,7 +1020,7 @@ def statcast_cutover_cmd() -> None:
     from padres_analytics.storage.schemas import initialize
     from padres_analytics.storage.tracked import CutoverRefusedError, cutover
 
-    with connect() as conn:
+    with connect(migrate=True) as conn:
         initialize(conn)
         attach_trades(conn)
         try:
@@ -1049,7 +1049,7 @@ def metrics_record_cmd(
     from padres_analytics.storage.db import connect
     from padres_analytics.storage.schemas import initialize
 
-    with connect() as conn:
+    with connect(migrate=True) as conn:
         initialize(conn)
         record_metrics(
             conn,
@@ -1077,12 +1077,16 @@ def predictions_log_cmd(
     configure_logging()
     from padres_analytics.detect.angles import discover
     from padres_analytics.predict import log_predictions
+    from padres_analytics.storage.coverage import gate_lenses
     from padres_analytics.storage.db import connect
 
     ref_season = season or _default_season()
     with connect() as conn:
         _require_fresh(conn, ref_season)
         angles = discover(conn, ref_season, as_of=_la_today())
+        angles, refused = gate_lenses(conn, angles, ref_season, _la_today())
+        for note in refused:
+            typer.echo(note, err=True)
         skipped: dict[str, int] = {}
         n = log_predictions(
             conn, angles, ref_season, as_of=_la_today(), horizon_days=horizon, skipped=skipped
@@ -1163,7 +1167,7 @@ def ingest_league_windows_cmd(
 
     ref_season = season or _default_season()
 
-    with connect() as conn:
+    with connect(migrate=True) as conn:
         initialize(conn)
         try:
             # Anchored to the last game: windows ending "today" are empty all winter.
@@ -1591,7 +1595,7 @@ def daily_cmd(
     from padres_analytics.storage.schemas import initialize
 
     yr = season or _default_season()
-    with connect() as conn:
+    with connect(migrate=True) as conn:
         initialize(conn)
         _require_fresh(conn, yr)
         b = run_briefing(conn, yr, as_of=_la_today(), out_dir=CARDS_DIR, site_dir=SITE_DATA_DIR)
@@ -1658,7 +1662,7 @@ def final_cards_cmd(
     from padres_analytics.storage.db import connect
     from padres_analytics.storage.schemas import initialize
 
-    with connect() as conn:
+    with connect(migrate=True) as conn:
         initialize(conn)
         since_date = date.fromisoformat(since) if since else None
         fc = (
@@ -1690,7 +1694,7 @@ def sync_cmd(
     from padres_analytics.storage.schemas import initialize
 
     yr = season or _default_season()
-    with connect() as conn:
+    with connect(migrate=True) as conn:
         initialize(conn)
         results = run_sync(conn, yr)
     for r in results:
@@ -1723,7 +1727,7 @@ def scout_cmd(
 
     ref_season = season or _default_season()
     today = _la_today()
-    with connect() as conn:
+    with connect(migrate=True) as conn:
         initialize(conn)
         leads = scout(conn, ref_season, as_of=today)
         add_leads(conn, leads)  # surface on the board's Leads lane
@@ -1791,7 +1795,7 @@ def story_infographic_cmd(
     from padres_analytics.board import add_card
     from padres_analytics.storage.schemas import initialize
 
-    with connect() as conn:
+    with connect(migrate=True) as conn:
         initialize(conn)
         add_card(conn, chosen, str(out), kind="season_story", reconciled=True)
 
@@ -1858,7 +1862,7 @@ def live_watch_cmd(
 
     on_date = on or _la_today().isoformat()
     try:
-        with MlbStatsClient() as client, connect() as conn:
+        with MlbStatsClient() as client, connect(migrate=True) as conn:
             initialize(conn)  # ensure live_pitches exists (schema v10+)
             game_pk = resolve_game_pk(client, on_date)
             if game_pk is None:
@@ -1917,7 +1921,7 @@ def live_serve_cmd(
     on_date = on or _la_today().isoformat()
     cap = max_cycles or None
     try:
-        with MlbStatsClient() as client, connect() as conn:
+        with MlbStatsClient() as client, connect(migrate=True) as conn:
             initialize(conn)  # ensure live_pitches exists (schema v10+)
             if game_pk:
                 polls = serve(
@@ -1981,7 +1985,7 @@ def live_card_cmd(
     from padres_analytics.storage.db import connect
     from padres_analytics.storage.schemas import initialize
 
-    with connect() as conn:
+    with connect(migrate=True) as conn:
         initialize(conn)
         add_card(conn, angle, str(out), kind="live_moment", reconciled=False)
 
@@ -2244,7 +2248,7 @@ def ingest_league_pitching_cmd(
 
     ref_end = end or _default_season()
     rows = teams = failed = 0
-    with connect() as conn:
+    with connect(migrate=True) as conn:
         initialize(conn)
         for season in range(start, ref_end + 1):
             tally = ingest_league_pitcher_seasons(conn, season, delay_seconds=delay)
@@ -3224,7 +3228,7 @@ def metrics_from_board(
     from padres_analytics.storage.db import connect
     from padres_analytics.storage.schemas import initialize
 
-    with connect() as conn:
+    with connect(migrate=True) as conn:
         initialize(conn)
         cards = conn.execute(
             """
@@ -4924,7 +4928,7 @@ def ingest_league_events_cmd(
     if cutoff:
         typer.echo(f"Skipping players already current through {cutoff}.")
 
-    with connect() as conn:
+    with connect(migrate=True) as conn:
         initialize(conn)
         for name in groups:
             typer.echo(f"\n[{name}] {LEAGUE_GROUPS[name].describes}")
@@ -4961,7 +4965,7 @@ def ingest_league_pitcher_seasons_cmd(
 
     ref_end = end or _default_season()
     rows = failed = 0
-    with connect() as conn:
+    with connect(migrate=True) as conn:
         initialize(conn)
         for season in range(start, ref_end + 1):
             tally = ingest_league_pitcher_seasons(conn, season, delay_seconds=delay)
@@ -4994,7 +4998,7 @@ def ingest_league_seasons_cmd(
     ref_end = end or _default_season()
     typer.echo(f"League player seasons: {start}-{ref_end}, {delay}s between teams …")
 
-    with connect() as conn:
+    with connect(migrate=True) as conn:
         initialize(conn)
         tally = ingest_league_player_seasons(conn, start, ref_end, delay_seconds=delay)
 

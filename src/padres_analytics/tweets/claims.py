@@ -108,7 +108,7 @@ _CHANGED = re.compile(
     r"\b(?:fixed|fixing|figured (?:it|something) out|flipped (?:a |the )?switch|turned (?:a |the )?"
     r"corner|turned (?:it|things) around|turnaround|breakout|broke out|broken out|"
     r"(?:has|have|had) (?:fallen|risen|dropped|jumped|climbed|slipped|improved|declined|"
-    r"cooled|heated|changed|become|gotten|collapsed|surged|lost|found)|"
+    r"cooled|heated|changed|become|gotten|collapsed|surged|(?:lost|found)(?! \d))|"
     r"fell out|fallen out|dropped out|no longer|not the (?:same )?\w+ he was|"
     r"(?:is|are|getting) (?:better|worse) (?:than|now)|a different (?:hitter|pitcher|team|club)|"
     r"(?:twice|double|triple|half) the \w+ he was|adjusted to)\b"
@@ -469,6 +469,11 @@ def _binding(
             loose = _RELATIVE.match(sentence, m.end()) or re.search(
                 r"\b(?:year|season|month) before\b|\bthe other\b", sentence.lower()
             )
+            # "down from 29.1%" quotes the other side of the comparison on purpose.
+            loose = loose or re.search(
+                r"\b(?:from|than|against|vs\.?|versus|compared (?:to|with)) [$]?$",
+                sentence[: m.start()].lower(),
+            )
             if stranger:
                 return f"{m.group(0)} belongs to {owners[0].label}, not {stranger[-1]}", bound
             # A metric row and the player it describes are not rivals for a number.
@@ -491,7 +496,7 @@ def _binding(
                 if size not in named:
                     return f"no fact holds {m.group(0)} with '{bare}'", bound
 
-        signs = {v > 0 for k, v in keyed if abs(v) == size and v != 0 and _SIGNED_KEY.search(k)}
+        signs = {v > 0 for k, v in keyed if v and _same_size(v, size) and _SIGNED_KEY.search(k)}
         if len(signs) == 1:
             clause = re.split(r"[;:]|, (?:and|but|while)\b", _fold(sentence))
             here = next((c for c in clause if m.group(0).lstrip("+-") in c), _fold(sentence))
@@ -511,6 +516,12 @@ def _binding(
             if positive and value < 0:
                 return f"{m.group(0)} is positive in the facts", bound
     return _order(sentence, mentions, strangers, entities, carried) or _pair(sentence, facts), bound
+
+
+def _same_size(stored: float, stated: float) -> bool:
+    """Equal in size, or a stored share stated in percentage points."""
+    size = abs(stored)
+    return size == stated or (size < 1 and round(size * 100, 1) == stated)
 
 
 def _beside(text: str, m: re.Match[str]) -> tuple[str, str]:
@@ -568,7 +579,9 @@ def _pair(sentence: str, facts: dict[str, Any]) -> str | None:
         rose = float(m.group(3)) > float(m.group(2))
         if rose != bool(re.fullmatch(_UP, m.group(1))) and m.group(2) != m.group(3):
             return f"from {m.group(2)} to {m.group(3)} is not {m.group(1)}"
-    for m in re.finditer(rf"{n},? (?:which is |is )?(up|down) from \$?{n}", low):
+    # "18.1% in 2026, down from 23.3%": the year is when, not how much.
+    undated = re.sub(r"(?:,? (?:in|for|this|since))? \b(?:18[7-9]\d|19\d\d|20\d\d)\b", "", low)
+    for m in re.finditer(rf"{n},? (?:which is |is )?(up|down) from \$?{n}", undated):
         rose = float(m.group(1)) > float(m.group(3))
         if rose != (m.group(2) == "up"):
             return f"{m.group(1)} is not {m.group(2)} from {m.group(3)}"
@@ -598,6 +611,13 @@ def _scope(sentence: str, facts: dict[str, Any]) -> str | None:
     for m in _SINCE.finditer(low):
         if start is not None and int(m.group(1)) < start and m.group(1) not in prose:
             return f"'{m.group(0)}' starts before the data, which covers {_window(facts)}"
+    # The day the facts were pulled is not the season they describe.
+    named = {str(v) for k, v in _scalars(facts).items() if re.search(r"season|year", k)}
+    pulled = str(facts.get("as_of") or "")[:4]
+    elsewhere = json.dumps({k: v for k, v in facts.items() if k != "as_of"}, default=str)
+    outside = pulled and named and pulled not in named and pulled not in elsewhere
+    if outside and (m := re.search(rf"\bin {pulled}\b", low)):
+        return f"'{m.group(0)}' is when the facts were pulled; they describe {_window(facts)}"
     if re.search(r"\blast (?:season|year)\b", low):
         year = str(facts.get("as_of") or "")[:4]
         if year.isdigit() and str(int(year) - 1) not in prose and "last" not in prose:
@@ -659,6 +679,36 @@ def _number_words(sentence: str, facts: dict[str, Any]) -> tuple[str, str] | Non
     return None
 
 
+# Ways a writer says what a column key says. One word of a row in the facts admits the rest.
+_SAME_STAT = tuple(
+    set(row.split())
+    for row in (
+        "hr home homer homers homered",
+        "sb stolen steal steals stole bases bags swiped",
+        "k so strikeout strikeouts struck strike",
+        "bb walk walks walked",
+        "wins win won w winning",
+        "losses loss lost lose l losing",
+        "avg average batting ba",
+        "chase chases chased swing swings swung swinging outside zone strike",
+        "obp reached reaches base onbase",
+        "war value",
+        "pct percent percentage rate share",
+        "payroll spent spend spends spending paid pay pays dollars",
+        "trade trades traded deal deals deadline",
+        "acquired added adds adding additions",
+        "standings race division place",
+    )
+)
+
+
+def _vocabulary(facts: dict[str, Any]) -> set[str]:
+    raw = json.dumps(facts, default=str, ensure_ascii=False)
+    held = set(re.findall(r"[a-z']+", _fold(raw)))
+    held |= {w.rstrip("s") for w in held}
+    return held.union(*(row for row in _SAME_STAT if row & held))
+
+
 def check_claims(text: str, facts: dict[str, Any] | str) -> list[Claim]:
     """Give every sentence in ``text`` a verdict against the facts behind it.
 
@@ -671,10 +721,7 @@ def check_claims(text: str, facts: dict[str, Any] | str) -> list[Claim]:
         skipped unless they presuppose a cause or a change.
     """
     data = json.loads(facts) if isinstance(facts, str) else facts
-    vocabulary = set(
-        re.findall(r"[a-z']+", _fold(json.dumps(data, default=str, ensure_ascii=False)))
-    )
-    vocabulary |= {w.rstrip("s") for w in vocabulary}
+    vocabulary = _vocabulary(data)
     entities = _entities(data)
     subject = next((e for e in entities if _fold(e.label) == _subject(data)), None)
     out: list[Claim] = []
@@ -701,13 +748,18 @@ def check_claims(text: str, facts: dict[str, Any] | str) -> list[Claim]:
             continue
         if named := _mentions(sentence, entities):
             subject = named[0][1]
-        signed = {abs(v) for k, v in _keyed(data) if v and _SIGNED_KEY.search(k)}
+        signed = [v for k, v in _keyed(data) if v and _SIGNED_KEY.search(k)]
         # A direction word was checked only if the facts hold that number with a sign.
-        checked = any(abs(float(m.group(0))) in signed for m in _reals(sentence))
+        checked = any(
+            _same_size(v, abs(float(m.group(0)))) for m in _reals(sentence) for v in signed
+        )
+        bound = bound or checked
+        # _pair has already held "up from" and "down from" to the two numbers.
+        checked = checked or bool(re.search(r"\b(?:up|down) from \$?\d", _fold(sentence)))
         loose = sorted(
             {
                 w
-                for w in re.findall(r"[a-z][a-z']+", _fold(sentence))
+                for w in re.findall(r"(?<![a-z\d'])[a-z][a-z']+", _fold(sentence))
                 if w not in _NEUTRAL
                 and not (checked and re.fullmatch(rf"{_UP}|{_DOWN}", w))
                 and w not in vocabulary

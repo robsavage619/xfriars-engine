@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import math
 from datetime import date, datetime
 from typing import TYPE_CHECKING, Any
 
@@ -31,7 +32,10 @@ SECTIONS = {
 FORECAST_KEYS = (
     "source_snapshot_ids", "code_version", "model_version", "seed", "assumptions",
     "projected_roles", "outcome_distribution", "binding_constraints", "sensitivity",
+    "transaction_status", "price",
 )  # fmt: skip
+TRANSACTION_STATUSES = {"possible", "blocked", "unknown"}
+PRICE_STATUSES = {"priced", "unpriced", "free"}
 REASONS = {"transaction", "correction", "role_change", "expired_source"}
 LINK_KINDS = {"roster_board", "dossier", "scorecard", "article"}
 NEEDS = {"forecast": "cutoff", "verdict": "forecast", "resolution": "verdict"}
@@ -59,6 +63,89 @@ def _need(payload: dict[str, Any], keys: tuple[str, ...], label: str) -> None:
     missing = [k for k in keys if _blank(payload.get(k))]
     if missing:
         raise DecisionError(f"{label} is missing {missing}")
+
+
+def _number(value: Any) -> float | None:
+    """A finite, non-negative amount, or None."""
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        return None
+    return float(value) if math.isfinite(value) and value >= 0 else None
+
+
+def _check_forecast(alt: str, entry: dict[str, Any]) -> None:
+    """Whether an alternative can be done, what it costs and what it is worth, or a refusal."""
+    if entry["transaction_status"] not in TRANSACTION_STATUSES:
+        raise DecisionError(
+            f"forecast for {alt}: transaction_status must be one of {sorted(TRANSACTION_STATUSES)}"
+        )
+    price = entry["price"]
+    if not isinstance(price, dict) or price.get("status") not in PRICE_STATUSES:
+        raise DecisionError(
+            f"forecast for {alt}: price needs a status, one of {sorted(PRICE_STATUSES)}"
+        )
+    low, high = _number(price.get("low")), _number(price.get("high"))
+    if price["status"] == "priced" and (low is None or high is None or low > high):
+        raise DecisionError(f"forecast for {alt}: a priced alternative needs a low and a high")
+    if "expected_value" not in entry:
+        raise DecisionError(f"forecast for {alt} is missing ['expected_value'] (null if unknown)")
+    worth = entry["expected_value"]
+    if worth is not None and (
+        isinstance(worth, bool) or not isinstance(worth, int | float) or not math.isfinite(worth)
+    ):
+        raise DecisionError(f"forecast for {alt}: expected_value must be a number or null")
+
+
+def _check_verdict(
+    payload: dict[str, Any], forecast: dict[str, Any], alternatives: list[str], status_quo: str
+) -> None:
+    """Hold a recommendation to the forecast it rests on.
+
+    Acting on something blocked, unknown or unpriced is refused outright. Acting against
+    the forecast's own numbers needs a written ``contradiction_reason``.
+    """
+    choice, ceiling = payload["recommendation"], payload.get("max_price")
+    if ceiling is not None and _number(ceiling) is None:
+        raise DecisionError("max_price must be a non-negative number, or null when nothing is paid")
+    if choice == "abstain":
+        return
+    entry = forecast[choice]
+    if choice != status_quo:
+        if entry["transaction_status"] != "possible":
+            raise DecisionError(
+                f"the forecast has {choice} as {entry['transaction_status']}, so abstain"
+            )
+        if entry["price"]["status"] == "unpriced":
+            raise DecisionError(f"the forecast has no price for {choice}, so abstain")
+    against: list[str] = []
+    if entry["price"]["status"] == "priced":
+        if ceiling is None:
+            raise DecisionError(f"{choice} has a price, so the verdict needs a max_price")
+        low, high = entry["price"]["low"], entry["price"]["high"]
+        if not low <= ceiling <= high:
+            against.append(f"max_price {ceiling} is outside the forecast's {low} to {high}")
+    elif ceiling:
+        against.append(f"max_price {ceiling} on {choice}, which the forecast has as free")
+    worth = {
+        a: forecast[a]["expected_value"]
+        for a in alternatives
+        if a == status_quo
+        or (
+            forecast[a]["transaction_status"] == "possible"
+            and forecast[a]["price"]["status"] != "unpriced"
+        )
+    }
+    mine = worth.get(choice)
+    if mine is None:
+        if choice != status_quo:
+            against.append(f"the forecast puts no value on {choice}")
+    else:
+        against += [
+            f"the forecast has {a} worth more ({v} against {mine})"
+            for a, v in worth.items()
+            if v is not None and v > mine
+        ]
+    if against and _blank(str(payload.get("contradiction_reason") or "").strip()):
+        raise DecisionError(f"verdict needs a contradiction_reason: {'; '.join(against)}")
 
 
 def decision_id(question_id: str, action_deadline: str) -> str:
@@ -182,13 +269,22 @@ def add_section(
             raise DecisionError(f"forecast skips alternatives {missing}")
         for alt in cutoff["feasible_alternatives"]:
             _need(payload[alt], FORECAST_KEYS, f"forecast for {alt}")
+            _check_forecast(alt, payload[alt])
     else:
-        _need(payload, SECTIONS[section], section)
+        # Nothing is paid when abstaining, so a price is checked with the recommendation.
+        _need(payload, tuple(k for k in SECTIONS[section] if k != "max_price"), section)
     if section == "verdict" and payload["recommendation"] not in (
         *cutoff["feasible_alternatives"],
         "abstain",
     ):
         raise DecisionError("recommendation must be an alternative or abstain")
+    if section == "verdict":
+        _check_verdict(
+            payload,
+            json.loads(cur["forecast"]),
+            cutoff["feasible_alternatives"],
+            cutoff["status_quo"],
+        )
     if section == "resolution":
         verdict = json.loads(cur["verdict"])
         if payload["scoring_rule"] != verdict["frozen_scoring_rule"]:

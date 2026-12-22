@@ -78,6 +78,10 @@ def _split(**extra: Any) -> dict[str, Any]:
         (_club(), "Test Katsura is one of 2 players in the top 10% in xSLG and Chase % in 2025."),
         (_split(), "Padres hitters chased 29.1% before June 24 and 27.8% after."),
         (_split(), "Padres hitters were down 1.3 points after June 24."),
+        (_split(), "Padres hitters swung at 27.8% after June 24, down from 29.1%."),
+        (_hr(), "Manny Machado leads the Padres with 224 homers, and ranks 1st."),
+        (_hr(losses=50, wins=48), "The Padres have lost 50 and won 48."),
+        (_split(share_change=-0.052), "Padres hitters were down 5.2 points."),
     ],
 )
 def test_true_sentences_are_supported(facts: dict[str, Any], text: str) -> None:
@@ -97,8 +101,16 @@ def test_true_sentences_are_supported(facts: dict[str, Any], text: str) -> None:
         (_split(), "Padres hitters chased 27.8% before June 24.", CONTRADICTED),
         (_split(), "That is a 1.3% drop after June 24.", CONTRADICTED),
         (_split(), "Padres hitters were up 1.3 points after June 24.", CONTRADICTED),
+        (_split(share_change=-0.052), "Padres hitters were up 5.2 points.", CONTRADICTED),
+        (_split(), "Padres hitters swung at 27.8% after June 24, up from 29.1%.", CONTRADICTED),
         (_split(), "Chase rate was up from 29.1% to 27.8%.", CONTRADICTED),
         (_club(), "Test Katsura is one of 2 players out of 97 in the top 10%.", CONTRADICTED),
+        # The day the facts were pulled is not the season they describe.
+        (
+            {**_club(), "as_of": "2026-07-19"},
+            "In 2026, Test Katsura was in the top 10% in xSLG.",
+            UNLICENSED,
+        ),
         # Wider than the data.
         (_club(), "Nobody in baseball history has done what Test Katsura is doing.", UNLICENSED),
         (_club(), "There has never been a hitter like Test Katsura.", UNLICENSED),

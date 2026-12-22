@@ -31,6 +31,10 @@ def _lock_wait() -> float:
     return 0.0 if sys.stdin.isatty() else 900.0
 
 
+class SchemaVersionError(RuntimeError):
+    """Raised when a write targets a store older than the code that would write to it."""
+
+
 class TradesDbNotFoundError(FileNotFoundError):
     """Raised when the savage-trade-evaluator trades.db cannot be located."""
 
@@ -39,18 +43,25 @@ class TradesDbNotFoundError(FileNotFoundError):
 def connect(
     path: Path | None = None,
     read_only: bool = False,
+    *,
+    migrate: bool = False,
 ) -> Iterator[duckdb.DuckDBPyConnection]:
     """Open a padres.db connection scoped to a ``with`` block.
 
     Args:
         path: Database path. Defaults to config.DUCKDB_PATH.
         read_only: Open in read-only mode.
+        migrate: Allow a store older than this code, because the caller runs
+            ``initialize`` before it writes. Everyone else is refused.
 
     Without a terminal (a scheduled job) a lock held by another process is retried for up to
     ``PADRES_DB_LOCK_WAIT`` seconds (default 900) instead of failing at once.
 
     Yields:
         An open DuckDB connection, closed on context exit.
+
+    Raises:
+        SchemaVersionError: On a write to a store whose schema is older than the code's.
     """
     target = path or DUCKDB_PATH
     if not read_only:
@@ -66,9 +77,26 @@ def connect(
             logger.warning("database locked, retrying in %ds: %s", LOCK_RETRY_SECONDS, exc)
             time.sleep(LOCK_RETRY_SECONDS)
     try:
+        if not read_only and not migrate:
+            require_current_schema(conn, target)
         yield conn
     finally:
         conn.close()
+
+
+def require_current_schema(conn: duckdb.DuckDBPyConnection, target: Path) -> None:
+    """Refuse a store older than this code; a column it lacks would fail mid-write instead."""
+    from padres_analytics.storage.schemas import SCHEMA_VERSION
+
+    try:
+        row = conn.execute("SELECT max(version) FROM schema_version").fetchone()
+    except duckdb.CatalogException:
+        return  # never initialized: there is no older schema to write into
+    if row and row[0] is not None and row[0] < SCHEMA_VERSION:
+        raise SchemaVersionError(
+            f"{target} is at schema {row[0]} and this code writes schema {SCHEMA_VERSION}. "
+            "Back it up, then run 'pad init' to migrate it."
+        )
 
 
 def attach_trades(conn: duckdb.DuckDBPyConnection) -> None:

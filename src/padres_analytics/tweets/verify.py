@@ -560,7 +560,10 @@ def digit_audit(text: str, facts_json: dict | str) -> list[str]:
     offenders: list[str] = []
     for match in _NUMBER.finditer(text):
         tok = match.group(0).rstrip("stndrhxXmMkK")
-        percent = re.match(r"\s?(?:%|percent\b)", text[match.end() :]) is not None
+        percent = (
+            re.match(r"\s?(?:%|percent\b|(?:percentage )?points?\b)", text[match.end() :])
+            is not None
+        )
         dated = _DATE_LEAD.search(text[: match.start()]) or re.match(r"[/-]\d", text[match.end() :])
         if not _held(tok, percent, known) and not (dated and float(tok) in dates):
             offenders.append(tok)

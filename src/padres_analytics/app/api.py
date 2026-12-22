@@ -82,9 +82,17 @@ def _ro() -> duckdb.DuckDBPyConnection:
 
 def _rw() -> duckdb.DuckDBPyConnection:
     """Open a read-write padres.db connection. Caller must close."""
+    from padres_analytics.storage.db import SchemaVersionError, require_current_schema
+
     _require_db()
     DUCKDB_PATH.parent.mkdir(parents=True, exist_ok=True)
-    return duckdb.connect(str(DUCKDB_PATH))
+    conn = duckdb.connect(str(DUCKDB_PATH))
+    try:
+        require_current_schema(conn, DUCKDB_PATH)
+    except SchemaVersionError as exc:
+        conn.close()
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    return conn
 
 
 def _attach_hist(conn: duckdb.DuckDBPyConnection) -> bool:

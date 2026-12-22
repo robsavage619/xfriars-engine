@@ -133,7 +133,7 @@ def _persist(run: JobRun) -> None:
     from padres_analytics.storage.schemas import initialize
 
     try:
-        with connect() as conn:
+        with connect(migrate=True) as conn:
             initialize(conn)
             conn.execute(
                 "INSERT OR REPLACE INTO studio_jobs "

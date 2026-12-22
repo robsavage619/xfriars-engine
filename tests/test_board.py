@@ -150,3 +150,28 @@ def test_a_card_without_stored_facts_cannot_queue(padres_db: duckdb.DuckDBPyConn
 def test_a_box_score_card_queues_without_a_panel(padres_db: duckdb.DuckDBPyConnection) -> None:
     cid = add_card(padres_db, _angle(), "/tmp/x.png", kind="game_card", reconciled=True)
     assert set_card_status(padres_db, cid, "queued")
+
+
+def test_a_story_card_expires_when_the_games_move_on(padres_db: duckdb.DuckDBPyConnection) -> None:
+    """A July card judged on June games cannot be queued in July, cleared panel or not."""
+    from datetime import timedelta
+
+    from padres_analytics.board import _require_current_data
+    from padres_analytics.review.gate import NotClearedError
+
+    def game(pk: int, day: date) -> None:
+        padres_db.execute(
+            "INSERT INTO game_box (game_pk, game_date, home_team_id, away_team_id, home_score, "
+            "away_score) VALUES (?, ?, 135, 137, 3, 2)",
+            [pk, day],
+        )
+
+    drawn = date(_angle().as_of.year, 6, 19)
+    game(1, drawn)
+    cid = add_card(padres_db, _angle(), "/tmp/x.png", kind="season_story", reconciled=True)
+    _require_current_data(padres_db, cid)
+    game(2, drawn + timedelta(days=3))
+    _require_current_data(padres_db, cid)  # a few days on is still this card
+    game(3, drawn + timedelta(days=28))
+    with pytest.raises(NotClearedError, match=r"games through .*06-19.*Render it again"):
+        _require_current_data(padres_db, cid)

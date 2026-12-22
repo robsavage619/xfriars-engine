@@ -13,6 +13,8 @@ import json
 from datetime import UTC, date, datetime
 from typing import TYPE_CHECKING, Any
 
+from padres_analytics.storage.coverage import STALE_AFTER, data_through
+
 if TYPE_CHECKING:
     import duckdb
 
@@ -75,17 +77,18 @@ def add_card(
             "new",
             now,
             _call_json(angle),
-            _review_json(angle),
+            _review_json(angle, data_through(conn, angle.as_of.year)),
         ],
     )
     return cid
 
 
-def _review_json(angle: StoryAngle) -> str:
+def _review_json(angle: StoryAngle, through: date | None) -> str:
     """What the referee needs to judge the card's argument, as it stood when rendered."""
     return json.dumps(
         {
             "as_of": angle.as_of.isoformat(),
+            "data_through": through.isoformat() if through else None,
             "facts": {
                 "thesis": angle.thesis,
                 "direction": angle.direction,
@@ -387,6 +390,27 @@ def _require_card_clearance(conn: duckdb.DuckDBPyConnection, card_id: str) -> No
     except ValueError as exc:
         raise NotClearedError(str(exc)) from exc
     require_clearance(latest(conn, "card", card_id), packet)
+    if row[0] == "season_story":
+        _require_current_data(conn, card_id)
+
+
+def _require_current_data(conn: duckdb.DuckDBPyConnection, card_id: str) -> None:
+    """Refuse a story card once the season's games have moved on from the ones it was drawn on."""
+    from padres_analytics.review.gate import NotClearedError
+
+    row = conn.execute(
+        "SELECT review_json FROM board_cards WHERE card_id = ?", [card_id]
+    ).fetchone()
+    stored = json.loads(row[0]) if row and row[0] else {}
+    if "data_through" not in stored:
+        raise NotClearedError(f"Card {card_id} has no data date. Render it again.")
+    now = data_through(conn, date.fromisoformat(stored["as_of"]).year)
+    then = date.fromisoformat(stored["data_through"]) if stored["data_through"] else None
+    if now and (then is None or now - then > STALE_AFTER):
+        raise NotClearedError(
+            f"Card {card_id} was drawn on games through {then or 'an unknown date'} and the store "
+            f"now runs through {now}. Render it again."
+        )
 
 
 def set_lead_status(conn: duckdb.DuckDBPyConnection, lead_id: str, status: str) -> bool:

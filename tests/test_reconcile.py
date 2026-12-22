@@ -211,9 +211,17 @@ def test_reconcile_change_reruns_windows(padres_db: duckdb.DuckDBPyConnection) -
         padres_db.execute(game, [f"2026-06-{i + 1:02d}", i, 2, _NOW])  # hot
     for i in range(15):
         padres_db.execute(game, [f"2026-06-{i + 16:02d}", 100 + i, 0, _NOW])  # cold
+    for i in range(10):  # a lineup, so the coverage contract sees a team and not one hitter
+        padres_db.execute(
+            game.replace("(1,'Sheets, Gavin'", f"({50 + i},'Bench'"), ["2026-06-30", 200, 1, _NOW]
+        )
 
     angle = next(a for a in discover(padres_db, 2026, as_of=date(2026, 7, 5)) if a.key == "change")
     assert not reconcile(padres_db, angle)  # clean
+
+    # The same logs a month later agree with themselves and are still refused.
+    late = replace(angle, as_of=date(2026, 7, 28))
+    assert any("game-trend unsupported" in p for p in reconcile(padres_db, late))
 
     sm = {s.key: s for s in angle.stats}
     bad = replace(

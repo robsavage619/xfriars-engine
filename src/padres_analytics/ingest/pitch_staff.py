@@ -192,7 +192,7 @@ def main(argv: list[str]) -> int:
     logging.basicConfig(level=logging.INFO)
     season = int(argv[0])
     what = argv[1] if len(argv) > 1 else "all"
-    with connect() as conn:
+    with connect(migrate=True) as conn:
         initialize(conn)
         if what in ("staff", "all"):
             ingest_staff_pitches(conn, season)

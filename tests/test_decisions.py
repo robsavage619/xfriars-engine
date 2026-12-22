@@ -52,9 +52,17 @@ def cutoff(db, **extra):
     }  # fmt: skip
 
 
-def forecast():
-    one = dict.fromkeys(FORECAST_KEYS, "x")
-    return {"hold": one, "extend": one}
+def entry(**extra):
+    return {
+        **dict.fromkeys(FORECAST_KEYS, "x"),
+        "transaction_status": "possible", "price": {"status": "priced", "low": 4, "high": 6},
+        "expected_value": 2.0, **extra,
+    }  # fmt: skip
+
+
+def forecast(**extend):
+    hold = entry(price={"status": "free"}, expected_value=1.0)
+    return {"hold": hold, "extend": entry(**extend)}
 
 
 def verdict(**extra):
@@ -110,7 +118,7 @@ def test_forecast_must_cover_every_alternative_and_sections_need_predecessors(db
     did = dc.open_decision(db, cutoff(db), T0)["decision_id"]
     with pytest.raises(dc.DecisionError, match="needs a forecast"):
         dc.add_section(db, did, "verdict", verdict(), T0)
-    half = {"hold": dict.fromkeys(FORECAST_KEYS, "x")}
+    half = {"hold": entry()}
     with pytest.raises(dc.DecisionError, match="skips"):
         dc.add_section(db, did, "forecast", half, T0)
     dc.add_section(db, did, "forecast", forecast(), T0)
@@ -179,3 +187,57 @@ def test_links_validate_kind_and_dossier(db):
     with pytest.raises(dc.DecisionError, match="unknown study"):
         dc.link(db, did, "dossier", "nope", T0)
     assert db.execute("SELECT COUNT(*) FROM lab_decision_links").fetchone()[0] == 1
+
+
+@pytest.mark.parametrize(
+    ("extend", "call", "why"),
+    [
+        ({"transaction_status": "blocked"}, {}, "blocked"),
+        ({"transaction_status": "unknown"}, {}, "unknown"),
+        ({"price": {"status": "unpriced"}}, {}, "no price"),
+        ({}, {"max_price": 999}, "contradiction_reason.*outside"),
+        ({}, {"max_price": "unknown"}, "number"),
+        ({}, {"max_price": float("nan")}, "number"),
+        ({}, {"max_price": None}, "needs a max_price"),
+        ({"expected_value": 0.5}, {}, "contradiction_reason.*hold worth more"),
+        ({"expected_value": None}, {}, "contradiction_reason.*no value"),
+        ({"expected_value": 0.5}, {"contradiction_reason": "  "}, "contradiction_reason"),
+    ],
+)
+def test_a_verdict_cannot_act_against_its_own_forecast(db, extend, call, why):
+    did = dc.open_decision(db, cutoff(db), T0)["decision_id"]
+    dc.add_section(db, did, "forecast", forecast(**extend), T0)
+    with pytest.raises(dc.DecisionError, match=why):
+        dc.add_section(db, did, "verdict", verdict(**call), T0)
+    assert current(db, did)["status"] == "forecast"
+
+
+@pytest.mark.parametrize(
+    ("extend", "call"),
+    [
+        ({"transaction_status": "blocked"}, {"recommendation": "abstain", "max_price": None}),
+        ({"price": {"status": "unpriced"}}, {"recommendation": "hold", "max_price": None}),
+        ({}, {}),
+        ({"expected_value": 0.5}, {"contradiction_reason": "hold leaves the 40-man short"}),
+    ],
+)
+def test_a_verdict_the_forecast_allows_is_kept(db, extend, call):
+    did = dc.open_decision(db, cutoff(db), T0)["decision_id"]
+    dc.add_section(db, did, "forecast", forecast(**extend), T0)
+    dc.add_section(db, did, "verdict", verdict(**call), T0)
+    assert current(db, did)["status"] == "verdict"
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"transaction_status": "maybe"},
+        {"price": "5 to 7"},
+        {"price": {"status": "priced", "low": 9, "high": 2}},
+        {"expected_value": "good"},
+    ],
+)
+def test_a_forecast_must_say_what_can_be_done_and_at_what_price(db, bad):
+    did = dc.open_decision(db, cutoff(db), T0)["decision_id"]
+    with pytest.raises(dc.DecisionError):
+        dc.add_section(db, did, "forecast", forecast(**bad), T0)

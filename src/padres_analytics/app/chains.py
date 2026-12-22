@@ -136,7 +136,7 @@ def discovery_worker(season: int) -> Worker:
         from padres_analytics.storage.schemas import initialize
 
         ref_date = _today()
-        with connect() as conn:
+        with connect(migrate=True) as conn:
             initialize(conn)
             try:
                 attach_trades(conn)
@@ -182,7 +182,7 @@ def daily_worker(season: int) -> Worker:
         from padres_analytics.storage.schemas import initialize
 
         ref_date = _today()
-        with connect() as conn:
+        with connect(migrate=True) as conn:
             initialize(conn)
             try:
                 attach_trades(conn)
@@ -218,7 +218,7 @@ def events_worker(season: int) -> Worker:
         from padres_analytics.storage.db import connect
         from padres_analytics.storage.schemas import initialize
 
-        with connect() as conn:
+        with connect(migrate=True) as conn:
             initialize(conn)
             summary = ingest_roster_events(conn, season)
 
@@ -249,7 +249,7 @@ def sync_worker(season: int, only: frozenset[str] | None = None) -> Worker:
         from padres_analytics.storage.db import connect
         from padres_analytics.storage.schemas import initialize
 
-        with connect() as conn:
+        with connect(migrate=True) as conn:
             initialize(conn)
             results = run_sync(conn, season, only)
 
