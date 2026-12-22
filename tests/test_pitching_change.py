@@ -99,11 +99,17 @@ def test_a_split_is_found_where_it_happened() -> None:
     assert strongest_split([1.0] * 9, [1.0] * 9, 0.25, 1.0) is None  # five outings a side
 
 
-def _looks(seed: int, jump: float) -> bool:
-    """A 15-man staff looked at after every outing: does anyone's velocity ever stand out?"""
+def _looks(seed: int, jump: float, alike: float = 0.0) -> bool:
+    """A 15-man staff looked at after every outing: does anyone's velocity ever stand out?
+
+    ``alike`` is the correlation between one outing and the next.
+    """
     rng = Random(seed)
     for pid in range(15):
-        velos = [94 + rng.gauss(0, 0.56) + jump * (i >= 15 and pid == 0) for i in range(30)]
+        level, velos = rng.gauss(0, 1), []
+        for i in range(30):
+            velos.append(94 + 0.56 * level + jump * (i >= 15 and pid == 0))
+            level = alike * level + (1 - alike**2) ** 0.5 * rng.gauss(0, 1)
         games = [
             pc._Game(i, date(2026, 4, 1) + timedelta(days=5 * i), {"FF": 40}, {"FF": v})
             for i, v in enumerate(velos)
@@ -117,6 +123,11 @@ def test_a_season_of_daily_looks_rarely_finds_velocity_that_did_not_move() -> No
     """Each look used to be tested as if it were the only one of the year (A3-08)."""
     assert sum(_looks(seed, 0.0) for seed in range(30)) <= 3
     assert sum(_looks(seed, 1.8) for seed in range(30)) >= 20
+
+
+def test_outings_that_resemble_their_neighbors_are_not_a_velocity_change() -> None:
+    """Arm strength comes and goes for weeks at a time, which is not a lasting change (A3-08)."""
+    assert sum(_looks(seed, 0.0, alike=0.3) for seed in range(100)) <= 5
 
 
 def test_velo_change_fires_with_evidence_and_family(conn) -> None:
