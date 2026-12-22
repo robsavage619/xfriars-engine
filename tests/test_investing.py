@@ -225,7 +225,7 @@ def _candidate(cid: str, tail: float | None, facts: dict | None = None) -> StatC
         rarity_evidence=(
             RarityEvidence(kind="none")
             if tail is None
-            else RarityEvidence(kind="extremeness", tail_p=tail, search_space=1)
+            else RarityEvidence(kind="extremeness", tail_p=tail, search_space=1, tested=True)
         ),
     )
 
@@ -288,6 +288,24 @@ def test_stakes_only_candidates_survive_strict_mode(
     assert [r[0] for r in rows] == ["countdown"]
     n = padres_db.execute("SELECT COUNT(*) FROM discovery_ledger").fetchone()
     assert n is not None and n[0] == 0
+
+
+def test_a_place_in_a_list_is_never_a_discovery(padres_db: duckdb.DuckDBPyConnection) -> None:
+    """First of 5,000 identical hitters is still first (A3-02).
+
+    The rank may reach the Board. It may not spend the season's budget, earn from it, or
+    be counted as a test that came back positive.
+    """
+    first = _candidate("first", None)
+    first.rarity_evidence = RarityEvidence(kind="rank", qualifying=1, population=5000)
+    tested = _candidate("tested", FUNDED_TAIL)
+    _emit(padres_db, [first, tested], "strict")
+    kept = padres_db.execute(
+        "SELECT candidate_id, novelty_components->>'tested' FROM stat_candidates ORDER BY 1"
+    ).fetchall()
+    assert [(cid, float(t)) for cid, t in kept] == [("first", 0.0), ("tested", 1.0)]
+    charged = padres_db.execute("SELECT count(*), count(*) FILTER (rejected) FROM discovery_ledger")
+    assert charged.fetchone() == (1, 1)
 
 
 def test_off_mode_touches_the_ledger_not_at_all(

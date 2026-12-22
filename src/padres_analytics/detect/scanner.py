@@ -1176,12 +1176,12 @@ class GenericScanner:
         largest_population = max((h.population_size for h in all_hits), default=0)
         floored = self._apply_fdr(floored, scan_cfg, battery_size, largest_population, tests)
         after_fdr = len(floored)
-        # On the record even while nothing is refused: what clears the correction. Strict
-        # mode keeps more, because it passes a family too large to correct straight through.
+        # On the record even while nothing is refused: how many places in a list clear the
+        # correction. These are ranks, not tests, so none of them is a discovery.
         by_family: dict[str, list[float]] = {}
         for h in floored:
             by_family.setdefault(metric_family(h.metric.id), []).append(h.lens_result.rarity)
-        fdr_survivors = sum(
+        rank_cut = sum(
             len(bh_surviving_indices(r, scan_cfg.fdr_alpha, tests[f])) for f, r in by_family.items()
         )
         best: dict[tuple[int, str], _Hit] = {}
@@ -1297,8 +1297,8 @@ class GenericScanner:
             "contrasts": len(contrast_candidates),
             "above_rarity_floor": above_floor,
             "after_fdr": after_fdr,
-            "tests_run": battery_size,
-            "fdr_survivors": fdr_survivors,
+            "comparisons": battery_size,
+            "rank_cut_survivors": rank_cut,
             "after_dedup": len(surviving_hits),
             "candidates_built": len(candidates),
         }
