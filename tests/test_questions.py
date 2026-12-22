@@ -271,3 +271,14 @@ def test_a_closed_verdict_needs_new_evidence_to_change(db):
     with pytest.raises(qs.QuestionError, match="closed verdict"):
         qs.revise(db, qid, {"verdict": "supported"}, NOW)
     assert qs.revise(db, qid, {"verdict": "corrected", "evidence_ids": ["e9"]}, NOW) == 4
+
+
+def test_an_undecided_question_shows_how_long_it_has_waited(db):
+    old = _live(db, "old", expires_on=date(2027, 6, 1))
+    new = _live(db, "new")
+    set_date = "UPDATE lab_questions SET recorded_at = ? WHERE question_id = ?"
+    db.execute(set_date, [NOW - timedelta(days=40), old])
+    db.execute(set_date, [NOW, new])
+    out = qs.queue(db, NOW)
+    assert [(r["question_id"], r["days_open"]) for r in out["excluded"]] == [(old, 40)]
+    assert [(r["question_id"], r["days_open"]) for r in out["taken"]] == [(new, 0)]

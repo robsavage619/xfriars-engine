@@ -89,6 +89,41 @@ def test_cannot_change_answers_or_view_a_future_record(padres_db):
         lab.history(padres_db, TODAY)
 
 
+def test_a_dated_exam_from_forecast_to_resolution(padres_db, monkeypatch):
+    """Register, try to peek, resolve once it is over, retry, then get a correction."""
+
+    def on(days):
+        class Clock(datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return datetime.now(tz) + timedelta(days=days)
+
+        monkeypatch.setattr(lab, "datetime", Clock)
+
+    e = exam(3)
+    on(3)  # the outcome window has opened
+    with pytest.raises(ValueError, match="before outcomes begin"):
+        lab.record(padres_db, e)
+    on(0)
+    lab.record(padres_db, e)
+    for early in (1, 3):
+        on(early)
+        with pytest.raises(ValueError, match="immature"):
+            lab.record(padres_db, close(e))
+    on(4)
+    changed = e.model_copy(update={"minimum_gain": 0.02})
+    with pytest.raises(ValueError, match="Frozen"):
+        lab.record(padres_db, changed)
+    with pytest.raises(ValueError, match="does not match"):
+        lab.record(padres_db, close(changed))
+    first = lab.record(padres_db, close(e))
+    assert lab.record(padres_db, close(e)) == first  # a retry adds nothing
+    with pytest.raises(ValueError, match="Frozen"):
+        lab.record(padres_db, close(e, 0.0))  # a late correction cannot replace the result
+    assert padres_db.execute("SELECT count(*) FROM lab_events").fetchone() == (2,)
+    assert lab.monthly(padres_db, TODAY)["exams"][e.id]["verdict"] == "improved"
+
+
 def test_memory_promotion_and_rollback(padres_db, monkeypatch):
     from padres_analytics.detect.hypothesis.context import build_context_pack
 
