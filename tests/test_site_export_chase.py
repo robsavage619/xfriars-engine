@@ -109,6 +109,7 @@ def test_verdict_line_follows_the_noise_verdict_and_uses_only_the_totals() -> No
         "about as often as before (32.0%)."
     )
     unclear = _verdict_line(tot, "June 24", "unclear")
+    assert "against the league" in _verdict_line(tot, "June 24", "unclear", net_clears=True)
     assert "can't tell" in unclear and "as often" not in unclear and "down" not in unclear
     assert _verdict_line(tot, "June 24", "less").endswith("down from 32.0% before.")
     assert _verdict_line(tot, "June 24", "more").endswith("up from 32.0% before.")

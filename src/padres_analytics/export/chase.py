@@ -540,7 +540,7 @@ def build_story(conn: duckdb.DuckDBPyConnection, season: int) -> ChaseStory:
         noise=noise,
         filter=proof,
         depths=Depths(
-            verdict=_verdict_line(pad_tot, label, verdict),
+            verdict=_verdict_line(pad_tot, label, verdict, noise.netLo > 0 or noise.netHi < 0),
             gloss=Gloss(text=_CHASE_GLOSS),
             proof=Proof(
                 control=(
@@ -562,13 +562,19 @@ _CHASE_GLOSS = (
 )
 
 
-def _verdict_line(tot: Totals, label: str, verdict: str) -> str:
-    """One sentence with one number, matched to the noise verdict."""
+def _verdict_line(tot: Totals, label: str, verdict: str, net_clears: bool = False) -> str:
+    """The verdict in words. ``net_clears``: the range net of the league excludes zero."""
     now, before = tot.after.rate, tot.before.rate
     if verdict == "unclear":
         return (
             f"Padres hitters swung at {now}% of pitches outside the zone after {label}, against "
             f"{before}% before. That gap could be chance, so we can't tell if they changed."
+            + (
+                " Set against the league's own change it just clears chance, but only one of the"
+                " two tests passes, and we picked the date after seeing the season."
+                if net_clears
+                else ""
+            )
         )
     tail = {
         "same": f"about as often as before ({before}%)",
