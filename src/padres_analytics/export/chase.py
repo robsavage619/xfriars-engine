@@ -7,9 +7,13 @@ opponent, and the opponent in the reverse case. Batter-games that are ambiguous 
 excluded and counted. The export refuses if the structural checks in
 :func:`prove_padres_filter` fail.
 
-The split date is the calendar midpoint (13 weeks from opening day), a rule fixed
-before any rate is read. No other split is offered, so none can be chosen after
-seeing the numbers.
+The split date is the calendar midpoint, 13 weeks from opening day. The season had been
+seen by the time it was chosen, and ``splitReason`` says so; the turnaround page prints the
+same sentence.
+
+A verdict is "less" or "more" only when the change clears chance on its own and net of the
+league, and "same" only when both ranges sit inside a stated margin. Anything else is
+"unclear": failing to find a change is not finding there was none.
 """
 
 from __future__ import annotations
@@ -33,6 +37,8 @@ if TYPE_CHECKING:
 _HALF_WEEKS = 13
 _ZONE_X = 0.83  # rulebook half-width in feet, as detect/spatial.py
 _LAB = "_chase_lab"
+_Z95 = 1.96
+_MARGIN = 1.0  # points: one extra swing per hundred pitches off the plate is no change
 _REGIONS = {
     "up": ("High", "above"),
     "down": ("Low", "below"),
@@ -123,11 +129,40 @@ class Titles(_Strict):
     zone: str
 
 
-class Noise(_Strict):
-    """Two-proportion z for the split and its verdict."""
+Verdict = Literal["less", "more", "same", "unclear"]
 
-    z: float
-    verdict: Literal["less", "more", "same"]
+
+class Noise(_Strict):
+    """The change in points with its 95% range, alone and net of the league.
+
+    Pitches in one game share a pitcher and an umpire, so games are the unit.
+    """
+
+    change: float
+    lo: float
+    hi: float
+    netChange: float  # noqa: N815
+    netLo: float  # noqa: N815
+    netHi: float  # noqa: N815
+    margin: float
+    verdict: Verdict
+
+    @model_validator(mode="after")
+    def _verdict_follows(self) -> Noise:
+        if self.verdict != _judge((self.lo, self.hi), (self.netLo, self.netHi), self.margin):
+            raise ValueError("the verdict must follow from the ranges")
+        return self
+
+
+def _judge(own: tuple[float, float], net: tuple[float, float], margin: float) -> Verdict:
+    """What two 95% ranges allow to be said."""
+    if own[1] < 0 and net[1] < 0:
+        return "less"
+    if own[0] > 0 and net[0] > 0:
+        return "more"
+    if max(map(abs, (*own, *net))) <= margin:
+        return "same"
+    return "unclear"
 
 
 class FilterProof(_Strict):
@@ -315,7 +350,7 @@ def _counts(
     where = "AND l.side = 'P'" if padres else ""
     sql = f"""
       WITH p AS (
-        SELECT b.game_date, {_REGION_CASE} AS region, ({_SWING})::int AS swung,
+        SELECT b.game_date, b.game_pk, {_REGION_CASE} AS region, ({_SWING})::int AS swung,
                LEAST({2 * _HALF_WEEKS - 1}, date_diff('day', ?::date, game_date) // 7) AS week,
                CASE WHEN game_date < ?::date + {7 * _HALF_WEEKS} THEN 'before' ELSE 'after' END
                  AS period
@@ -339,10 +374,41 @@ def _series(rows: list[tuple[Any, ...]]) -> tuple[list[float], list[int]]:
     return [round(100 * by[w][1] / by[w][0], 1) for w in by], [by[w][0] for w in by]
 
 
-def _z(a: Rate, b: Rate) -> float:
-    p = (a.swings + b.swings) / (a.outside + b.outside)
-    se = math.sqrt(p * (1 - p) * (1 / a.outside + 1 / b.outside))
-    return round((b.swings / b.outside - a.swings / a.outside) / se, 2)
+def _change(games: list[tuple[str, int, int]]) -> tuple[float, float]:
+    """After minus before in points, and its variance with games as the unit.
+
+    Args:
+        games: One (period, outside, swings) row per game.
+    """
+    rate: dict[str, float] = {}
+    var = 0.0
+    for period in ("before", "after"):
+        rows = [(o, s) for p, o, s in games if p == period]
+        outside = sum(o for o, _ in rows)
+        if len(rows) < 2 or not outside:
+            raise ExportError(f"too few games {period} the split to size the noise")
+        r = rate[period] = sum(s for _, s in rows) / outside
+        var += sum((s - r * o) ** 2 for o, s in rows) / outside**2 * len(rows) / (len(rows) - 1)
+    return 100 * (rate["after"] - rate["before"]), 100**2 * var
+
+
+def _noise(padres: list[tuple[str, int, int]], league: list[tuple[str, int, int]]) -> Noise:
+    own, own_var = _change(padres)
+    lg, lg_var = _change(league)
+    net, half = own - lg, _Z95 * math.sqrt(own_var)
+    # ponytail: the Padres are one of the league's 30 clubs, so adding the variances errs wide.
+    net_half = _Z95 * math.sqrt(own_var + lg_var)
+    ranges = [round(v, 1) for v in (own - half, own + half, net - net_half, net + net_half)]
+    return Noise(
+        change=round(own, 1),
+        lo=ranges[0],
+        hi=ranges[1],
+        netChange=round(net, 1),
+        netLo=ranges[2],
+        netHi=ranges[3],
+        margin=_MARGIN,
+        verdict=_judge((ranges[0], ranges[1]), (ranges[2], ranges[3]), _MARGIN),
+    )
 
 
 def _day(d: date) -> str:
@@ -390,13 +456,16 @@ def build_story(conn: duckdb.DuckDBPyConnection, season: int) -> ChaseStory:
         lg_tot, _ = totals(False)
         pad_rate, pad_n = _series(_counts(conn, season, opener, padres=True, group="week"))
         lg_rate, _n = _series(_counts(conn, season, opener, padres=False, group="week"))
+
+        def by_game(padres: bool) -> list[tuple[str, int, int]]:
+            rows = _counts(conn, season, opener, padres=padres, group="period, game_pk")
+            return [(str(r[0]), int(r[2]), int(r[3])) for r in rows]
+
+        noise = _noise(by_game(True), by_game(False))
     finally:
         conn.execute(f"DROP TABLE IF EXISTS {_LAB}")
 
-    z = _z(pad_tot.before, pad_tot.after)
-    verdict: Literal["less", "more", "same"] = (
-        "less" if z <= -1.96 else "more" if z >= 1.96 else "same"
-    )
+    verdict = noise.verdict
     label = _day(split)
     regions = [
         Region(key=k, label=_REGIONS[k][0], before=b, after=a) for k, (b, a) in pad_regs.items()
@@ -417,6 +486,12 @@ def build_story(conn: duckdb.DuckDBPyConnection, season: int) -> ChaseStory:
             f"Padres hitters chased about as often after {label}",
             f"Hitters swung at about the same share of pitches outside the zone since {label}",
             "about as often",
+        ),
+        "unclear": (
+            f"We can't tell if Padres hitters chased {'less' if noise.change < 0 else 'more'} "
+            f"after {label}",
+            f"Weekly swings at pitches outside the zone, before and since {label}",
+            "can't tell",
         ),
     }[verdict]
     story = ChaseStory(
@@ -456,13 +531,13 @@ def build_story(conn: duckdb.DuckDBPyConnection, season: int) -> ChaseStory:
         ),
         regions=regions,
         splitReason=(
-            f"The split is the halfway point of the schedule: the first {_HALF_WEEKS} weeks "
-            f"from opening day against the last {_HALF_WEEKS}. The calendar set the date, "
-            "not the numbers."
+            f"{label} is the halfway point of the schedule, {_HALF_WEEKS} weeks from opening "
+            "day. We picked it after seeing the season, and it falls near the split with the "
+            "biggest jump in hitting."
         ),
         gloss=_CHASE_GLOSS,
         league=lg_tot,
-        noise=Noise(z=z, verdict=verdict),
+        noise=noise,
         filter=proof,
         depths=Depths(
             verdict=_verdict_line(pad_tot, label, verdict),
@@ -490,6 +565,11 @@ _CHASE_GLOSS = (
 def _verdict_line(tot: Totals, label: str, verdict: str) -> str:
     """One sentence with one number, matched to the noise verdict."""
     now, before = tot.after.rate, tot.before.rate
+    if verdict == "unclear":
+        return (
+            f"Padres hitters swung at {now}% of pitches outside the zone after {label}, against "
+            f"{before}% before. That gap could be chance, so we can't tell if they changed."
+        )
     tail = {
         "same": f"about as often as before ({before}%)",
         "less": f"down from {before}% before",

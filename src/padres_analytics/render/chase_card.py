@@ -2,7 +2,7 @@
 
 The card draws only numbers already in the exported story. Each week is one dot on a
 shared rate axis, so the two halves of the season sit on the same span and their overlap
-is the "no real difference" verdict, without a computed band. The layout is landscape
+is visible without a computed band. The layout is landscape
 because it is the link preview and the story page's ``og:image``.
 """
 
@@ -104,8 +104,9 @@ def _numeral(x: float, y: float, text: str, size: int) -> str:
     )
 
 
-def _z_text(story: ChaseStory) -> str:
-    return f"z {story.noise.z:.2f}".replace("-", "\N{MINUS SIGN}")
+def _range_text(story: ChaseStory) -> str:
+    lo, hi = (f"{v:+.1f}".replace("-", "\N{MINUS SIGN}") for v in (story.noise.lo, story.noise.hi))
+    return f"95% range, game by game: {lo} to {hi} points"
 
 
 def compose(story: ChaseStory) -> str:
@@ -115,7 +116,6 @@ def compose(story: ChaseStory) -> str:
     start = story.headline.startLabel
     through = f"{_MONTHS[story.through.month]} {story.through.day}"
     tb, ta, lg = story.totals.before, story.totals.after, story.league
-    zed = _z_text(story)
     c1, c2 = 228, 392
 
     p: list[str] = [
@@ -169,11 +169,15 @@ def compose(story: ChaseStory) -> str:
     )
 
     rx = 770
-    verdict = {"same": "NO REAL DIFFERENCE", "less": "A REAL DROP", "more": "A REAL RISE"}[
-        story.noise.verdict
-    ]
+    verdict = {
+        "same": "NO REAL DIFFERENCE",
+        "less": "A REAL DROP",
+        "more": "A REAL RISE",
+        "unclear": "TOO CLOSE TO CALL",
+    }[story.noise.verdict]
     support = {
-        "same": "A gap this small is within chance.",
+        "same": f"Any change is under {story.noise.margin:g} point.",
+        "unclear": "It could be chance, or a small real change.",
         "less": "A gap this large is beyond chance.",
         "more": "A gap this large is beyond chance.",
     }[story.noise.verdict]
@@ -201,7 +205,7 @@ def compose(story: ChaseStory) -> str:
         f'<text x="{rx}" y="476" font-size="17" font-weight="600" fill="{BROWN}">'
         f"{_esc(support)}</text>"
         f'<text x="{rx}" y="500" font-size="15" fill="{INK}" opacity="0.8">'
-        f"Two-proportion test, {zed}</text>"
+        f"{_range_text(story)}</text>"
     )
     p.append(
         f'<text x="{_ML}" y="562" font-size="16" fill="{INK}" opacity="0.8">'
@@ -227,7 +231,7 @@ def audit(story: ChaseStory, svg: str) -> list[str]:
     needed = [
         f"{tb.rate:.1f}%", f"{ta.rate:.1f}%", f"{tb.swings:,} of {tb.outside:,}",
         f"{ta.swings:,} of {ta.outside:,}", f"league {lg.before.rate:.1f}%",
-        f"league {lg.after.rate:.1f}%", _z_text(story),
+        f"league {lg.after.rate:.1f}%", _range_text(story),
         story.headline.startLabel.upper(),
     ]  # fmt: skip
     return [n for n in needed if n not in svg]

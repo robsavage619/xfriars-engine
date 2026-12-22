@@ -6,7 +6,15 @@ import duckdb
 import pytest
 
 from padres_analytics.export import ExportError
-from padres_analytics.export.chase import Rate, Totals, _verdict_line, _z, build_story
+from padres_analytics.export.chase import (
+    Rate,
+    Totals,
+    _change,
+    _judge,
+    _noise,
+    _verdict_line,
+    build_story,
+)
 
 
 def _team_table(conn: duckdb.DuckDBPyConnection) -> None:
@@ -48,11 +56,42 @@ def test_rate_must_match_counts() -> None:
         Rate(outside=200, swings=60, rate=31.0)
 
 
-def test_z_sign_follows_direction() -> None:
-    assert (
-        _z(Rate(outside=1000, swings=350, rate=35.0), Rate(outside=1000, swings=300, rate=30.0))
-        < -1.96
-    )
+def _games(before: list[int], after: list[int], outside: int = 40) -> list[tuple[str, int, int]]:
+    return [("before", outside, s) for s in before] + [("after", outside, s) for s in after]
+
+
+def test_change_follows_direction_and_counts_games_not_pitches() -> None:
+    steady, _ = _change(_games([14] * 80, [12] * 80))
+    assert round(steady, 1) == -5.0
+    _, tight = _change(_games([11, 13] * 40, [11, 13] * 40))
+    _, loose = _change(_games([4, 20] * 40, [4, 20] * 40))  # same totals, lumpier games
+    assert loose > 10 * tight
+
+
+@pytest.mark.parametrize(
+    ("own", "net", "verdict"),
+    [
+        ((-4.0, -1.0), (-4.5, -0.5), "less"),
+        ((1.0, 4.0), (0.5, 4.5), "more"),
+        ((-0.6, 0.5), (-0.9, 0.8), "same"),
+        ((-3.1, 0.5), (-3.8, -0.1), "unclear"),  # June 24, 2026
+        ((-4.0, -1.0), (-2.0, 1.5), "unclear"),  # the whole league moved with them
+        ((-0.6, 0.5), (-1.4, 0.8), "unclear"),
+        ((-9.0, 9.0), (-9.0, 9.0), "unclear"),
+    ],
+)
+def test_only_a_tight_range_may_say_same(
+    own: tuple[float, float], net: tuple[float, float], verdict: str
+) -> None:
+    assert _judge(own, net, 1.0) == verdict
+
+
+def test_noise_finds_a_real_drop_and_a_real_standstill() -> None:
+    """The unclear verdict must not swallow the findings it sits between."""
+    league = _games([11, 13] * 1200, [11, 13] * 1200)
+    assert _noise(_games([14, 16] * 40, [10, 12] * 40), league).verdict == "less"
+    assert _noise(_games([11, 13] * 200, [11, 13] * 200), league).verdict == "same"
+    assert _noise(_games([4, 21] * 40, [4, 20] * 40), league).verdict == "unclear"
 
 
 def test_verdict_line_follows_the_noise_verdict_and_uses_only_the_totals() -> None:
@@ -64,6 +103,8 @@ def test_verdict_line_follows_the_noise_verdict_and_uses_only_the_totals() -> No
         "Padres hitters swung at 30.7% of pitches outside the zone after June 24, "
         "about as often as before (32.0%)."
     )
+    unclear = _verdict_line(tot, "June 24", "unclear")
+    assert "can't tell" in unclear and "as often" not in unclear and "down" not in unclear
     assert _verdict_line(tot, "June 24", "less").endswith("down from 32.0% before.")
     assert _verdict_line(tot, "June 24", "more").endswith("up from 32.0% before.")
 
@@ -109,7 +150,7 @@ def _card_story() -> object:
         totals=ns(before=rate(1911, 5972), after=rate(2000, 6513)),
         league=ns(before=ns(rate=30.0), after=ns(rate=30.7)),
         weekly=ns(firstHalf=[30.0, 31.0, 32.0], secondHalf=[29.0, 30.5, 31.5]),
-        noise=ns(z=-1.55, verdict="same"),
+        noise=ns(lo=-3.1, hi=0.5, margin=1.0, verdict="unclear"),
         gloss="Chase rate is how often a hitter swings at a pitch outside the zone.",
         window=ns(source="Baseball Savant (Statcast)"),
     )
@@ -123,5 +164,6 @@ def test_card_labels_the_league_line_and_drops_the_equals_claim() -> None:
     assert audit(story, svg) == []  # type: ignore[arg-type]
     assert "league 30.7%" in svg and "Padres 30.7%" in svg
     assert "= league" not in svg
-    assert "Two-proportion test, z \N{MINUS SIGN}1.55" in svg
+    assert "95% range, game by game: \N{MINUS SIGN}3.1 to +0.5 points" in svg
+    assert "TOO CLOSE TO CALL" in svg and "NO REAL DIFFERENCE" not in svg
     assert "32.0 · 28.8" not in svg
