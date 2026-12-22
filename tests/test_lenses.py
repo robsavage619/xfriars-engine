@@ -197,6 +197,17 @@ def test_bh_all_strong_signals_survive() -> None:
     assert surviving == {0, 1, 2, 3}
 
 
+def test_bh_steps_up_past_a_result_that_missed_its_own_line() -> None:
+    """p = .03, .034, .04, .045 against lines .0125, .025, .0375, .05: the last one clears."""
+    assert bh_surviving_indices([0.97, 0.966, 0.96, 0.955]) == {0, 1, 2, 3}
+
+
+def test_bh_counts_tests_that_never_reached_the_floor() -> None:
+    """Correcting for only the winners is how noise survived the strict mode (A3-02)."""
+    assert bh_surviving_indices([0.99], tests=1) == {0}
+    assert bh_surviving_indices([0.99], tests=40) == set()
+
+
 def test_bh_weak_signals_pruned() -> None:
     # 3 tests, alpha=0.05: BH threshold for rank-1 = (1/3)*0.05 = 0.0167
     # rarity 0.99 -> p-proxy 0.01 < 0.0167 -> survives
