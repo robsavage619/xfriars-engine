@@ -180,10 +180,13 @@ def test_a_named_cohort_is_judged_on_its_own_people(season: duckdb.DuckDBPyConne
     assert season_of([999]).status == "UNMEASURED"
 
 
-def test_mid_season_allows_the_feed_lag_and_no_more(season: duckdb.DuckDBPyConnection) -> None:
-    on = date(2026, 6, 1)  # 61 days in
+JUNE = date(2026, 6, 1)  # 61 days in
+
+
+def _as_of_june(season: duckdb.DuckDBPyConnection) -> Callable[[str, int], object]:
+    """Wind the store back to June 1; the result drops a table's last days before then."""
     cut: Callable[[str, int], object] = lambda table, days: season.execute(  # noqa: E731
-        f"DELETE FROM {table} WHERE game_date > DATE '{on}' - {days} AND year(game_date) = 2026"
+        f"DELETE FROM {table} WHERE game_date > DATE '{JUNE}' - {days} AND year(game_date) = 2026"
     )
     cut("game_schedule", 0)
     cut("game_box", 0)
@@ -192,8 +195,13 @@ def test_mid_season_allows_the_feed_lag_and_no_more(season: duckdb.DuckDBPyConne
         "UPDATE player_season_batting SET pa = 244, ab = 220, so = 45 WHERE season = 2026"
     )
     season.execute("UPDATE statcast_batting_expected SET pa = 244, bip = 170 WHERE year = 2026")
+    return cut
+
+
+def test_mid_season_allows_the_feed_lag_and_no_more(season: duckdb.DuckDBPyConnection) -> None:
+    cut = _as_of_june(season)
     cut("statcast_batter_pitches", 3)
-    ok, why = _ok(season, TREND, on)
+    ok, why = _ok(season, TREND, JUNE)
     assert ok, why
     cut("statcast_batter_pitches", 20)
     season.execute(  # one late game keeps the newest date fresh
@@ -201,8 +209,26 @@ def test_mid_season_allows_the_feed_lag_and_no_more(season: duckdb.DuckDBPyConne
         "DATE '2026-05-31', game_pk, at_bat_number, pitch_number FROM statcast_batter_pitches "
         "WHERE season = 2026 LIMIT 1"
     )
-    ok, why = _ok(season, TREND, on)
+    ok, why = _ok(season, TREND, JUNE)
     assert not ok and "plate appearances" in why
+
+
+def test_the_feed_lag_does_not_excuse_a_hole_in_an_earlier_week(
+    season: duckdb.DuckDBPyConnection,
+) -> None:
+    cut = _as_of_june(season)
+    cut("game_box", 3)
+    cut("statcast_batter_pitches", 3)
+    for cap in (TREND, cov.TEAM_RESULTS):
+        ok, why = _ok(season, cap, JUNE)
+        assert ok, why
+    for table in ("game_box", "statcast_batter_pitches"):
+        season.execute(
+            f"DELETE FROM {table} WHERE game_date BETWEEN DATE '2026-05-04' AND DATE '2026-05-06'"
+        )
+    for cap in (TREND, cov.TEAM_RESULTS):
+        ok, why = _ok(season, cap, JUNE)
+        assert not ok and "missing 2026-05-04 game" in why
 
 
 def test_two_short_feeds_cannot_vouch_for_each_other(season: duckdb.DuckDBPyConnection) -> None:

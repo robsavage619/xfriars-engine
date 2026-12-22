@@ -49,6 +49,8 @@ class Measure:
         gates: Whether a shortfall in this unit makes the season partial.
         exact: The expected count is a total, not a minimum, so holding clearly more than it
             means duplicated rows.
+        dated: The source says which day each missing unit belongs to, so feed lag is already
+            taken out and no further shortfall is allowed for it.
     """
 
     unit: str
@@ -58,6 +60,7 @@ class Measure:
     missing: tuple[str, ...] = ()
     gates: bool = True
     exact: bool = False
+    dated: bool = False
 
     @property
     def share(self) -> float:
@@ -129,9 +132,23 @@ def _rows(conn: duckdb.DuckDBPyConnection, sql: str, args: list[object]) -> list
 class Official:
     """The independent counts for one season. Reads each source once."""
 
-    def __init__(self, conn: duckdb.DuckDBPyConnection, season: int, finished: bool = True) -> None:
-        """Bind to a season. ``finished`` turns on the public league floor."""
-        self.conn, self.season, self.finished = conn, season, finished
+    def __init__(
+        self,
+        conn: duckdb.DuckDBPyConnection,
+        season: int,
+        finished: bool = True,
+        late_from: date | None = None,
+    ) -> None:
+        """Bind to a season.
+
+        Args:
+            conn: Read connection to padres.db.
+            season: Season to count.
+            finished: Turn on the public league floor.
+            late_from: While the season is being played, the first day whose games may not have
+                arrived yet. A game missing from an earlier day is a hole, not a late feed.
+        """
+        self.conn, self.season, self.finished, self.late_from = conn, season, finished, late_from
 
     @property
     def clubs(self) -> int:
@@ -313,11 +330,17 @@ def _floor(units: Measure, least: int, basis: str, total: int) -> Measure:
 
 
 def _missing_games(
-    have: set[int], want: dict[int, tuple[date, int, int]], basis: str = "schedule"
+    have: set[int], want: dict[int, tuple[date, int, int]], late_from: date | None
 ) -> Measure:
-    gone = sorted((want[g][0], g) for g in want.keys() - have)
+    due = {g for g, v in want.items() if g in have or late_from is None or v[0] < late_from}
+    gone = sorted((want[g][0], g) for g in due - have)
     return Measure(
-        "games", len(want) - len(gone), len(want), basis, tuple(f"{d} game {g}" for d, g in gone)
+        "games",
+        len(due) - len(gone),
+        len(due),
+        "schedule",
+        tuple(f"{d} game {g}" for d, g in gone),
+        dated=late_from is not None,
     )
 
 
@@ -359,7 +382,7 @@ def _measures(
             got = _rows(conn, f"SELECT DISTINCT game_pk FROM {table} WHERE {where}", [season])
             own = padres or table in _PADRES_ONLY
             want = {g: v for g, v in off.schedule.items() if not own or PADRES_TEAM_ID in v[1:]}
-            out.append(_missing_games({int(g[0]) for g in got}, want))
+            out.append(_missing_games({int(g[0]) for g in got}, want, off.late_from))
         return out
     if table in _LISTED:
         got = _rows(
@@ -417,7 +440,9 @@ def _measures(
         want = {g: v for g, v in off.schedule.items() if PADRES_TEAM_ID in v[1:]}
         games, basis = off.team_games(PADRES_TEAM_ID)
         out = [Measure("Padres games", len({g[0] for g in got}), games, basis)]
-        return [*out, _missing_games({int(g[0]) for g in got}, want)] if want else out
+        return (
+            [*out, _missing_games({int(g[0]) for g in got}, want, off.late_from)] if want else out
+        )
     if table == "game_schedule":
         games, basis = off.games(skip="schedule")
         return [Measure("finished games", len(off.schedule), games, basis)]
@@ -431,13 +456,19 @@ def _current_clubs(off: Official) -> set[int]:
 
 
 def judge(measures: Iterable[Measure], need: float = COMPLETE) -> str:
-    """Status for a set of measures: every gating unit must be at least ``need`` complete."""
+    """Status for a set of measures.
+
+    Every gating unit must be at least ``need`` complete, or :data:`COMPLETE` when it is dated.
+    """
     gating = [m for m in measures if m.gates and m.expected]
     if not gating:
         return "UNMEASURED"
     if all(m.observed == 0 for m in gating):
         return "EMPTY"
-    whole = all(m.share >= need and not (m.exact and m.share > OVER) for m in gating)
+    whole = all(
+        m.share >= (COMPLETE if m.dated else need) and not (m.exact and m.share > OVER)
+        for m in gating
+    )
     return "COMPLETE" if whole else "PARTIAL"
 
 
