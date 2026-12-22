@@ -53,7 +53,15 @@ def add_card(
 
     Returns:
         The card id.
+
+    Raises:
+        ValueError: If the post text holds a number none of the angle's stats back.
     """
+    from padres_analytics.detect.angles import caption_facts
+    from padres_analytics.tweets.verify import digit_audit
+
+    if offenders := digit_audit(caption or angle.headline, caption_facts(angle)):
+        raise ValueError(f"The card's text holds numbers its stats do not: {offenders}")
     cid = _id(kind, angle.subject, angle.title)
     now = datetime.now(UTC)
     conn.execute("DELETE FROM board_cards WHERE card_id = ?", [cid])

@@ -241,6 +241,7 @@ def live_angle(
             Stat("pitches", n, "count", "pitches", n, shown=True),
             Stat("whiffs", whiffs, "count", "whiffs", n, shown=True),
             Stat("k", k, "count", "strikeouts", n, shown=True),
+            Stat("inning", snap.inning or 0, "count", "inning", 1, shown=False),
         ],
         caveats=["live · unofficial — preliminary, revised after the game"],
         source="MLB GUMBO feed (live)",

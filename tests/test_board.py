@@ -187,3 +187,16 @@ def test_a_story_card_expires_when_the_games_move_on(padres_db: duckdb.DuckDBPyC
     game(3, drawn + timedelta(days=28))
     with pytest.raises(NotClearedError, match=r"games through .*06-19.*Render it again"):
         _require_current_data(padres_db, cid)
+
+
+def test_a_card_whose_text_its_stats_do_not_back_is_refused(
+    padres_db: duckdb.DuckDBPyConnection,
+) -> None:
+    angle = replace(_angle(), headline="He is owed 47 points.")
+    with pytest.raises(ValueError, match="47"):
+        add_card(padres_db, angle, "/tmp/x.png", kind="season_story", reconciled=True)
+    with pytest.raises(ValueError, match="47"):
+        add_card(padres_db, _angle(), "/x", kind="live_moment", reconciled=False, caption="47 pts")
+    assert list_cards(padres_db) == []
+    angle = replace(_angle(), headline="He is owed 43 points.")
+    assert add_card(padres_db, angle, "/tmp/x.png", kind="season_story", reconciled=True)

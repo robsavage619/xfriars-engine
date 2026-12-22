@@ -1723,6 +1723,16 @@ def _stat_tokens(st: Stat) -> set[str]:
     return toks
 
 
+def caption_facts(angle: StoryAngle) -> dict[str, object]:
+    """What a card's caption is checked against: stats and caveats, never the angle's own prose."""
+    return {
+        # Keyed by stat so the audit can bind each number to the claim it states.
+        "stats": [{s.key: sorted(_stat_tokens(s))} for s in angle.stats],
+        "caveats": angle.caveats,
+        "supports": angle.supports,  # the claim kinds the detector's own test licenses
+    }
+
+
 def audit_angle(angle: StoryAngle) -> list[str]:
     """Self-consistency audit on the corpus, before rendering.
 

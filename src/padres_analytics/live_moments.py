@@ -175,6 +175,7 @@ def hitter_moment(
             Stat("hr", hr, "count", "home runs", ab, shown=True),
             Stat("rbi", rbi, "count", "RBI", ab, shown=True),
             Stat("ab", ab, "count", "at-bats", ab, shown=True),
+            Stat("inning", snap.inning or 0, "count", "inning", 1, shown=False),
         ],
         caveats=["live · unofficial — preliminary, revised after the game"],
         source="MLB GUMBO feed (live)",

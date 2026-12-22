@@ -2,12 +2,18 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
+from padres_analytics.board import add_card
 from padres_analytics.live_moments import (
     discover_live,
     hitter_moment,
     pitcher_moment,
 )
 from padres_analytics.render.story_infographic import audit_rendered, compose
+
+if TYPE_CHECKING:
+    import duckdb
 
 PADRES = 135
 RANGERS = 140
@@ -163,3 +169,11 @@ def test_discover_ranks_homer_over_solid_start() -> None:
     angles = discover_live(_feed(pitcher_pitches=30, pitcher_csw_each=True, padres_hr=2))
     assert angles  # both fire
     assert angles[0].key == "live_hitter"  # 2 HR night wins
+
+
+def test_live_headlines_reach_the_board(padres_db: duckdb.DuckDBPyConnection) -> None:
+    """The inning is in the headline, so it has to be in the stats the Board checks."""
+    for feed in (_feed(), _feed(padres_hr=1)):
+        for angle in discover_live(feed):
+            assert "6" in angle.headline
+            assert add_card(padres_db, angle, "/x.png", kind="live_moment", reconciled=False)

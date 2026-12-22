@@ -20,7 +20,7 @@ from typing import TYPE_CHECKING, Any
 
 from padres_analytics.board import add_card
 from padres_analytics.caption import build_caption, caption_audit, first_reply
-from padres_analytics.detect.angles import NOISE_TESTED, StoryAngle, _stat_tokens, discover
+from padres_analytics.detect.angles import NOISE_TESTED, StoryAngle, caption_facts, discover
 from padres_analytics.detect.reconcile import ReconcileError, check_coherence, verify_angle
 from padres_analytics.ingest.runs import record_run
 from padres_analytics.predict import (
@@ -353,14 +353,7 @@ def _briefing(
         notes.append(f"Coherence: {complaint}")
 
     caption = build_caption(chosen)
-    # Stats and caveats only: auditing against the angle's own prose would pass anything.
-    facts = {
-        # Keyed by stat so the audit can bind each number to the claim it states.
-        "stats": [{s.key: sorted(_stat_tokens(s))} for s in chosen.stats],
-        "caveats": chosen.caveats,
-        "supports": chosen.supports,  # the claim kinds the detector's own test licenses
-    }
-    offenders = digit_audit(caption, facts)
+    offenders = digit_audit(caption, caption_facts(chosen))
     if offenders:
         notes.append(f"Top story ({chosen.key}) failed the caption digit audit: {offenders}")
         return Briefing(None, None, None, None, logged, graded, card, [], notes, skips)

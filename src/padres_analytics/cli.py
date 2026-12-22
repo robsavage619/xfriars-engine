@@ -1797,7 +1797,11 @@ def story_infographic_cmd(
 
     with connect(migrate=True) as conn:
         initialize(conn)
-        add_card(conn, chosen, str(out), kind="season_story", reconciled=True)
+        try:
+            add_card(conn, chosen, str(out), kind="season_story", reconciled=True)
+        except ValueError as exc:
+            typer.echo(f"Not put on the Board: {exc}", err=True)
+            raise typer.Exit(ERR) from exc
 
     typer.echo(f"[{chosen.key}] {chosen.headline}")
     typer.echo(f"Rendered story → {out}  (reconciled ✓ · on the board)")
@@ -1987,7 +1991,11 @@ def live_card_cmd(
 
     with connect(migrate=True) as conn:
         initialize(conn)
-        add_card(conn, angle, str(out), kind="live_moment", reconciled=False)
+        try:
+            add_card(conn, angle, str(out), kind="live_moment", reconciled=False)
+        except ValueError as exc:
+            typer.echo(f"Not put on the Board: {exc}", err=True)
+            raise typer.Exit(ERR) from exc
 
     typer.echo(f"[{angle.key}] {angle.headline}")
     typer.echo(f"Rendered live moment → {out}  (on the board)")
