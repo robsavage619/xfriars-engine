@@ -46,7 +46,10 @@ def _hit(
         focal_value=value,
         rank=1,
         population_size=300,
-        leaderboard=[],
+        leaderboard=[
+            (player_id, player_name, value),
+            *((9000 + i, f"P{i}", value - i) for i in range(1, 100)),
+        ],
         resolved_table="statcast_sprint_speed",
         metric_year=2026,
     )
@@ -335,7 +338,7 @@ def test_unknown_metric_is_its_own_family_never_merged() -> None:
 def _hit_for(metric_id: str, rarity: float) -> _Hit:
     m = _sprint_metric().model_copy(update={"id": metric_id, "label": metric_id})
     return _hit(
-        player_id=42, player_name="P", value=1.0, lens="extremeness", rarity=rarity, metric=m
+        player_id=42, player_name="P", value=99.0, lens="extremeness", rarity=rarity, metric=m
     )
 
 

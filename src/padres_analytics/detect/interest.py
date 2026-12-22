@@ -135,9 +135,9 @@ def _score_conjunction(facts: dict[str, Any]) -> tuple[float, float, list[str]]:
     qualifying = facts.get("players_meeting_all")
     population = facts.get("population_size")
 
-    if qualifying is None or not population:
-        # Without a denominator "one of N" is not a verifiable claim, so the
-        # conjunction earns nothing on rarity.
+    if not qualifying or not population:
+        # No denominator, or a count of 0 that leaves out the subject himself: "one of N"
+        # is not a verifiable claim, so the conjunction earns nothing on rarity.
         flags.append("no-denominator: conjunction cannot support a uniqueness claim")
         return 0.0, _search_bits_for_conjunction(n_metrics), flags
 

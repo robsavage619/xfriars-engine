@@ -31,6 +31,7 @@ from padres_analytics.detect.conjunction import (
     count_players_meeting_all,
     evaluate_franchise_scope,
     find_conjunctions,
+    mark_percentiles,
     metric_family,
 )
 from padres_analytics.detect.discovery import discover_metrics
@@ -888,7 +889,8 @@ def _build_conjunction_candidate(
         # beside our own ECDF percentile puts two different percentiles on one
         # row and reads as a contradiction. Show the rank only.
         is_percentile_metric = metric.is_percentile
-        pct = round(hit.focal_value if is_percentile_metric else hit.lens_result.measured * 100)
+        # Floored: 89.6 must not print as the 90th.
+        pct = math.floor(mark_percentiles(hit)[hit.player_id])
         rows.append(
             [
                 metric.label,
@@ -1182,7 +1184,7 @@ class GenericScanner:
         spent: set[tuple[int, str]] = set()
         for group in conjunctions:
             try:
-                peers = count_players_meeting_all(conn, group.hits)
+                peers = count_players_meeting_all(group.hits)
                 candidates.append(_build_conjunction_candidate(group, peers, as_of))
                 spent.update((group.player_id, h.metric.id) for h in group.hits)
                 logger.info(

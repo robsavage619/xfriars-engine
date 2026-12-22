@@ -9,8 +9,10 @@ import pytest
 
 from padres_analytics.detect.conjunction import (
     ScopeResult,
+    count_players_meeting_all,
     evaluate_franchise_scope,
     find_conjunctions,
+    mark_percentiles,
 )
 from padres_analytics.detect.lenses import LensResult, milestone_proximity_lens
 from padres_analytics.detect.registry import MetricSpec
@@ -138,8 +140,10 @@ def test_scope_graceful_fallback_on_error() -> None:
 # ── find_conjunctions ─────────────────────────────────────────────────────────
 
 
-def _make_hit(player_id: int, player_name: str, metric_id: str, rarity: float):
-    """Build a minimal _Hit-like object for conjunction tests."""
+def _make_hit(
+    player_id: int, player_name: str, metric_id: str, rarity: float, value: float = 100.0
+):
+    """A hit on a 100-player leaderboard where the others hold the values 1 to 99."""
     from padres_analytics.detect.registry import MetricSpec
     from padres_analytics.detect.scanner import _Hit
 
@@ -159,10 +163,11 @@ def _make_hit(player_id: int, player_name: str, metric_id: str, rarity: float):
         metric=metric,
         player_id=player_id,
         player_name=player_name,
-        focal_value=1.0,
+        focal_value=value,
         rank=1,
         population_size=100,
-        leaderboard=[],
+        leaderboard=[(player_id, player_name, value)]
+        + [(i, f"P{i}", float(i)) for i in range(1, 100)],
         resolved_table="t",
         metric_year=2024,
     )
@@ -209,6 +214,19 @@ def test_find_conjunctions_sorted_by_combined_rarity() -> None:
     groups = find_conjunctions(hits)
     assert len(groups) == 2
     assert groups[0].player_id == 1001  # higher combined rarity first
+
+
+def test_a_mark_outside_the_printed_cut_never_joins_a_card() -> None:
+    """The lenses fire from the top 20%; the card says top 10% (A5-07)."""
+    inside = _make_hit(1001, "A", "barrel_rate", 0.97)
+    near = _make_hit(1001, "A", "sprint_speed", 0.89, value=88.5)
+    assert find_conjunctions([inside, near]) == []
+    edge = _make_hit(1001, "A", "sprint_speed", 0.91, value=91.5)
+    (group,) = find_conjunctions([inside, edge])
+    qualifying, population = count_players_meeting_all(group.hits) or (0, 0)
+    assert population == 100
+    assert qualifying == 10  # he and the players holding 91 to 99, who beat 90 on both boards
+    assert mark_percentiles(edge)[1001] >= 90
 
 
 # ── milestone_proximity_lens ──────────────────────────────────────────────────

@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import logging
 import math
+from bisect import bisect_left, bisect_right
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Literal
 
@@ -286,8 +287,32 @@ def metric_family(metric_id: str) -> str:
     return metric_id
 
 
+def mark_percentiles(hit: Any) -> dict[int, float]:
+    """Every player's percentile on the hit's own leaderboard, 0 to 100, 100 best.
+
+    A Savant percentile column is its own answer; any other metric is the share of
+    the leaderboard the player beats. Admission, the printed rank and the peer count
+    all read this, so a card cannot name a hitter its own count leaves out.
+    """
+    rows = hit.leaderboard
+    if hit.metric.is_percentile:
+        return {pid: float(v) for pid, _, v in rows}
+    ordered, n = sorted(v for _, _, v in rows), len(rows)
+    if hit.metric.direction == "higher":
+        return {pid: 100.0 * bisect_left(ordered, v) / n for pid, _, v in rows}
+    return {pid: 100.0 * (n - bisect_right(ordered, v)) / n for pid, _, v in rows}
+
+
+def players_at_cut(hit: Any, cut: float = CONJUNCTION_PERCENTILE_CUT) -> set[int]:
+    """Players in the printed top share on one metric."""
+    return {pid for pid, pct in mark_percentiles(hit).items() if pct >= 100.0 * cut}
+
+
 def find_conjunctions(hits: list) -> list[ConjunctionGroup]:
     """Group _Hit objects by player; return groups with 2+ distinct metrics.
+
+    Only marks inside the printed cut count: the lenses fire from the top 20%, and a
+    card that says "top 10%" cannot be built from those.
 
     Combined rarity is the geometric mean of individual lens rarities — a
     pessimistic estimate that ensures conjunctions don't inflate weak singles.
@@ -309,7 +334,7 @@ def find_conjunctions(hits: list) -> list[ConjunctionGroup]:
         # One hit per *family* (best rarity), not per metric — see _METRIC_FAMILIES.
         best_per_family: dict[str, Any] = {}
         for h in player_hits:
-            if not is_skill_metric(h.metric.id):
+            if not is_skill_metric(h.metric.id) or pid not in players_at_cut(h):
                 continue
             fam = metric_family(h.metric.id)
             if (
@@ -352,9 +377,7 @@ def find_conjunctions(hits: list) -> list[ConjunctionGroup]:
 
 
 def count_players_meeting_all(
-    conn: duckdb.DuckDBPyConnection,
-    hits: list,
-    cut: float = CONJUNCTION_PERCENTILE_CUT,
+    hits: list, cut: float = CONJUNCTION_PERCENTILE_CUT
 ) -> tuple[int, int] | None:
     """Count MLB players in the top ``cut`` of *every* member metric.
 
@@ -362,83 +385,23 @@ def count_players_meeting_all(
     **pre-registered** (a conventional top-10% cut), not read off the focal
     player's own value: a cut fitted to the subject makes his membership true by
     construction and turns the count into an artifact of where the line was
-    drawn. With a fixed cut, the count is a fact about the league that the
-    subject happens to satisfy.
+    drawn. It reads the leaderboards the hits were ranked on, so a split, a window
+    or a park adjustment counts the same population it names.
 
     Args:
-        conn: DB connection.
         hits: Member _Hit objects (one per family).
         cut: Percentile cut in (0, 1); 0.90 means top 10%.
 
     Returns:
-        ``(qualifying_players, population_size)``, or None when the members span
-        years or any query fails — callers must then fall back to framing that
-        asserts no uniqueness.
+        ``(qualifying_players, population_size)``, the population being players on
+        every member leaderboard, or None when the members span years; callers must
+        then fall back to framing that asserts no uniqueness.
     """
     if len(hits) < 2:
         return None
-
-    years = {h.metric_year for h in hits}
-    if len(years) != 1:
-        logger.debug("conjunction.count: members span years %s; no uniqueness claim", years)
+    if len({h.metric_year for h in hits}) != 1:
+        logger.debug("conjunction.count: members span years; no uniqueness claim")
         return None
-    year = years.pop()
-
-    selects: list[str] = []
-    params: list[Any] = []
-    for hit in hits:
-        metric = hit.metric
-        src = resolve_table(conn, metric.table)
-        value_expr = metric.derived_expr or metric.value_col
-        where = f"AND ({metric.filter_sql})" if metric.filter_sql else ""
-        # The cut is a quantile of the live population, so it means the same
-        # thing across metrics on different scales.
-        quantile = cut if metric.direction == "higher" else 1.0 - cut
-        cmp_op = ">=" if metric.direction == "higher" else "<="
-        selects.append(
-            f"""
-            SELECT {metric.id_col} AS pid
-            FROM {src}
-            WHERE {metric.year_col} = ?
-              AND {value_expr} IS NOT NULL
-              AND {value_expr} {cmp_op} (
-                  SELECT QUANTILE_CONT({value_expr}, ?)
-                  FROM {src}
-                  WHERE {metric.year_col} = ? AND {value_expr} IS NOT NULL {where}
-              )
-              {where}
-            """
-        )
-        params.extend([year, quantile, year])
-
-    joined = " INTERSECT ".join(f"({s})" for s in selects)
-
-    # The denominator is the universe the intersection was taken over: players
-    # present in every member table that season. "5 players" without an N is
-    # not a verifiable claim.
-    pop_selects = []
-    pop_params: list[Any] = []
-    for hit in hits:
-        metric = hit.metric
-        src = resolve_table(conn, metric.table)
-        value_expr = metric.derived_expr or metric.value_col
-        where = f"AND ({metric.filter_sql})" if metric.filter_sql else ""
-        pop_selects.append(
-            f"""
-            SELECT {metric.id_col} AS pid FROM {src}
-            WHERE {metric.year_col} = ? AND {value_expr} IS NOT NULL {where}
-            """
-        )
-        pop_params.append(year)
-    pop_joined = " INTERSECT ".join(f"({s})" for s in pop_selects)
-
-    try:
-        hit_row = conn.execute(f"SELECT COUNT(*) FROM ({joined})", params).fetchone()
-        pop_row = conn.execute(f"SELECT COUNT(*) FROM ({pop_joined})", pop_params).fetchone()
-    except Exception as exc:
-        logger.debug("conjunction.count: query failed: %s", exc)
-        return None
-
-    if not hit_row or hit_row[0] is None or not pop_row or pop_row[0] is None:
-        return None
-    return int(hit_row[0]), int(pop_row[0])
+    meeting = set.intersection(*(players_at_cut(h, cut) for h in hits))
+    population = set.intersection(*({pid for pid, _, _ in h.leaderboard} for h in hits))
+    return len(meeting), len(population)
