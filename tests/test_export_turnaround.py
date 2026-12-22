@@ -6,6 +6,8 @@ import numpy as np
 from padres_analytics.export.turnaround import (
     _COLS,
     _PA,
+    _metrics,
+    _search_measures,
     best_break,
     build_outcomes,
     compose,
@@ -95,7 +97,9 @@ def test_the_best_date_of_a_level_season_is_not_a_change() -> None:
     for seed in range(40):
         for jump in (0.0, 2.0):
             y, series = _season(seed, jump)
-            diff, half, top, p, _ = search_test(y, w, cuts, series, np.random.default_rng(seed))
+            diff, half, top, p, _ = search_test(
+                y, w, cuts, series, np.random.default_rng(seed), 1999
+            )
             apart = abs(diff[0, top[0]]) > half[0, top[0]]
             assert apart == (p[0] <= 0.05) or abs(p[0] - 0.05) < 0.01
             if jump:
@@ -104,6 +108,19 @@ def test_the_best_date_of_a_level_season_is_not_a_change() -> None:
                 level += apart
     assert level <= 6
     assert jumped >= 28
+
+
+def test_the_date_search_covers_every_measure_the_record_compares() -> None:
+    """Showing eight measures and searching four makes the best one look rarer than it is."""
+    rng = np.random.default_rng(3)
+    m = rng.integers(20, 40, (30, len(_COLS) + 3)).astype(float)
+    m[:, _COLS.index("xden")] = m[:, _COLS.index("den")]
+    m[:, -1] = 1
+    sums = {c: m[:, i].sum(keepdims=True) for i, c in enumerate((*_COLS, "rf", "ra", "tg"))}
+    compared = {k: v[0] for k, v in _metrics(sums).items() if k != "runs_against_per_game"}
+    searched = {name: np.average(y, weights=w) for name, y, w, _ in _search_measures(m)}
+    assert searched.keys() == compared.keys()
+    assert all(abs(searched[k] - compared[k]) < 1e-9 for k in compared)
 
 
 def test_new_hitters_are_not_counted_as_the_same_hitters_improving() -> None:
