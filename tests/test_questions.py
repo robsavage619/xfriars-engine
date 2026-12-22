@@ -307,3 +307,52 @@ def test_opposite_ends_are_different_questions(db, part, one, other):
     with pytest.raises(qs.QuestionError, match="close to one on file"):
         qs.propose(db, fields(**{part: other}), NOW)
     qs.propose(db, fields(**{part: other, "differs_in": name}), NOW)
+
+
+PLAIN_TALK = {
+    "intervention": "Guys who came up empty all summer but have done it before",
+    "comparison": "Guys who simply got the most trips",
+    "population": "Big leaguers coming off a dud",
+    "outcome": "Being a plus at the dish",
+    "horizon": "The year ahead",
+}
+
+
+def test_a_wording_the_list_cannot_read_is_never_stored_in_silence(db):
+    qid = _closed(db)
+    plain = fields(**PLAIN_TALK, decision="Find comeback guys")
+    with pytest.raises(qs.QuestionError, match=f"cannot tell.*{qid}.*PA alone did as well"):
+        qs.propose(db, plain, NOW)
+    assert qs.propose(db, {**plain, "read_against": [qid]}, NOW)
+
+
+def test_a_filed_rewording_is_recognized_the_next_time(db):
+    qid = _closed(db)
+    assert qs.propose(db, fields(**PLAIN_TALK, repeats=qid), NOW) == qid
+    assert db.execute("SELECT COUNT(DISTINCT question_id) FROM lab_questions").fetchone()[0] == 1
+    again = {**PLAIN_TALK, "horizon": "Next year", "population": "Big leaguers after a dud"}
+    with pytest.raises(qs.QuestionError, match=f"already asked.*{qid}"):
+        qs.propose(db, fields(**again), NOW)
+    kept = qs.propose(db, fields(**again, differs_in="population", est_cost=0.1), NOW)
+    qs.revise(db, kept, {"state": "exploratory"}, NOW)
+    fresh = _live(db, "x", intervention="more rest", outcome="ERA", read_against=[qid, kept])
+    taken = qs.queue(db, NOW, slots=1)
+    assert [t["question_id"] for t in taken["taken"]] == [fresh]
+    assert taken["waited"][0]["prior"][0]["question_id"] == qid
+
+
+def test_a_new_reason_for_the_same_measurement_is_named_not_stored_twice(db):
+    qid = qs.propose(db, fields(mechanisms=["sleep"]), NOW)
+    with pytest.raises(qs.QuestionError, match=f"{qid}.*reason is new .shadows.*same"):
+        qs.propose(db, fields(mechanisms=["shadows"]), NOW)
+    assert qs.revise(db, qid, {"mechanisms": ["sleep", "shadows"]}, NOW) == 2
+
+
+def test_the_list_reading_two_questions_as_one_can_be_overruled(db):
+    qs.propose(db, fields(intervention="day game after a night game"), NOW)
+    other = {"intervention": "night game after a day game"}
+    with pytest.raises(qs.QuestionError, match="already asked"):
+        qs.propose(db, fields(**other), NOW)
+    with pytest.raises(qs.QuestionError, match="already asked"):
+        qs.propose(db, fields(**other, differs_in="population"), NOW)
+    assert qs.propose(db, fields(**other, differs_in="exposure"), NOW)
