@@ -207,3 +207,50 @@ def test_a_start_card_decision_is_checked_without_a_name() -> None:
     facts = {"pitcher_name": "Walker Buehler", "line": {"decision": "W", "h": 4}}
     assert not refusals(check_claims("He got the win.", facts))
     assert refusals(check_claims("He took the loss.", facts))
+
+
+_SEASONS = {
+    "columns": [{"key": "season"}, {"key": "k_rate"}],
+    "rows": [["2025", 0.233], ["2026", 0.181]],
+    "framing": "Jackson Merrill's strikeout rate fell from 23.3% in 2025 to 18.1% in 2026",
+    "facts": {"player_name": "Jackson Merrill", "k_rate_2025": 0.233, "k_rate_2026": 0.181},
+}
+_STEALS = {
+    "columns": [{"key": "player"}, {"key": "sb"}],
+    "rows": [
+        ["Bobby Witt Jr. (KC)", 26],
+        ["Oneil Cruz (PIT)", 21],
+        ["Fernando Tatis Jr. (SD)", 17],
+    ],
+    "population_label": "MLB SB leaders, 2026",
+    "headline": "Fernando Tatis Jr. ranks 3rd in MLB SB (17) in 2026",
+    "claim_scope": "since_2010",
+    "facts": {"season": 2026, "padre_name": "Fernando Tatis Jr.", "padre_rank": 3},
+}
+
+
+@pytest.mark.parametrize(
+    ("facts", "text", "status"),
+    [
+        (_SEASONS, "Jackson Merrill struck out 23.3% of the time in 2025 and 18.1% in 2026.", ""),
+        (
+            _SEASONS,
+            "Jackson Merrill struck out 18.1% of the time in 2025 and 23.3% in 2026.",
+            CONTRADICTED,
+        ),
+        (_STEALS, "Fernando Tatis Jr. ranks 3rd in MLB with 17 steals.", ""),
+        (_STEALS, "Fernando Tatis Jr. ranks 3rd on the Padres with 17 steals.", UNLICENSED),
+        (_STEALS, "Fernando Tatis Jr. ranks 3rd in career stolen bases with 17.", UNLICENSED),
+        (_STEALS, "Oneil Cruz has 21 steals, third in the majors.", CONTRADICTED),
+        (_STEALS, "Witt and Cruz are first and second in MLB steals.", ""),
+        (_STEALS, "Cruz and Witt are first and second in MLB steals.", CONTRADICTED),
+        (_STEALS, "Oneil Cruz has more steals than Bobby Witt Jr.", CONTRADICTED),
+        (_STEALS, "Oneil Cruz has more steals than Fernando Tatis Jr.", ""),
+        ({"facts": {"wins": 48, "losses": 50}}, "A winning record at 48-50.", CONTRADICTED),
+    ],
+)
+def test_seasons_places_and_comparisons_are_checked(
+    facts: dict[str, object], text: str, status: str
+) -> None:
+    (claim,) = check_claims(text, facts)
+    assert claim.status == status or (not status and not refusals([claim])), claim

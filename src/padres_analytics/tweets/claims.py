@@ -201,6 +201,20 @@ _NEUTRAL = frozenset(
 )
 
 
+_ORDINAL_WORDS = ("third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth", "tenth")
+_PLACE_WORD = re.compile(
+    rf"\b({'|'.join(_ORDINAL_WORDS)})(?=[,.]|$| (?:with|in|on|all-time|among|behind)\b)"
+)
+
+
+def _digits_for_places(sentence: str) -> str:
+    """Write "third in" as "3rd in", so a spelled place meets the same checks as a digit."""
+    return _PLACE_WORD.sub(
+        lambda m: f"{(n := _ORDINAL_WORDS.index(m.group(1)) + 3)}{'rd' if n == 3 else 'th'}",
+        sentence,
+    )
+
+
 def _values_in(text: str) -> list[float]:
     return [float(m.group(0)) for m in _NUM.finditer(_THOUSANDS.sub("", text))]
 
@@ -265,7 +279,8 @@ def _entities(facts: dict[str, Any]) -> list[_Entity]:
         for i, row in enumerate(cells):
             e = entity(row[0], "row")
             for cell in row[1:]:
-                e.values.update(_values_in(str(cell)) if cell is not None else [])
+                held = _values_in(str(cell)) if cell is not None else []
+                e.values.update(held, (round(v * 100, 1) for v in held if 0 < v < 1))
             if ranked and firsts.count(firsts[i]) == 1:
                 e.rank = i + 1
     names = {
@@ -434,7 +449,7 @@ def _binding(
         if _MONTH_BEFORE.search(sentence[: m.start()]):
             continue
         ordinal = _ORDINAL.match(sentence, m.end())
-        if ordinal and ordinals:
+        if ordinal and (ordinals or any(e.rank for e in entities)):
             ranks = ordinals | {abs(v) for k, v in keyed if re.search(r"rank|percentile|nth", k)}
             near_rank = _owners_near(sentence, m, mentions)
             who = near_rank[0] if len(near_rank) == 1 else None
@@ -515,7 +530,8 @@ def _binding(
                 return f"{m.group(0)} is negative in the facts, stated without its sign", bound
             if positive and value < 0:
                 return f"{m.group(0)} is positive in the facts", bound
-    return _order(sentence, mentions, strangers, entities, carried) or _pair(sentence, facts), bound
+    wrong = _order(sentence, mentions, strangers, entities, carried) or _versus(sentence, mentions)
+    return wrong or _pair(sentence, facts), bound
 
 
 def _same_size(stored: float, stated: float) -> bool:
@@ -557,6 +573,8 @@ def _order(
     for pattern, rank in ((_LEADS, 1), (_SECOND, 2)):
         for m in pattern.finditer(low):
             near = [(p, e) for p, e in mentions if p < m.start()]
+            if rank == 1 and len(near) > 1 and low.startswith("first and second", m.start()):
+                near = near[:-1]
             lone = [n for p, n in strangers if p < m.start()]
             top = next((e for e in entities if e.rank == rank), None)
             if not near and lone and top is not None:
@@ -568,6 +586,44 @@ def _order(
             if re.search(r"\b(?:behind|from|passing|trails?|chasing|to pass|of|catch)\b", between):
                 continue
             return f"{who.label} ranks {who.rank} in the facts, not {rank}"
+    return None
+
+
+_THAN = re.compile(r"\b(more|higher|greater|fewer|less|lower)\b[^.;]*?\bthan\b")
+
+
+def _versus(sentence: str, mentions: list[tuple[int, _Entity]]) -> str | None:
+    """Whether "A has more than B" matches the stored order of A and B."""
+    m = _THAN.search(_fold(sentence))
+    sides = _than_sides(m, mentions) if m else None
+    if not m or not sides or not sides[0].rank or not sides[1].rank:
+        return None
+    ahead = sides[0].rank < sides[1].rank
+    if ahead == (m.group(1) in {"more", "higher", "greater"}):
+        return None
+    return f"{sides[0].label} is {'ahead of' if ahead else 'behind'} {sides[1].label} in the facts"
+
+
+def _than_sides(
+    m: re.Match[str], mentions: list[tuple[int, _Entity]]
+) -> tuple[_Entity, _Entity] | None:
+    before = [e for p, e in mentions if p < m.start()]
+    after = [e for p, e in mentions if p >= m.end()]
+    return (before[-1], after[0]) if before and after else None
+
+
+def _unchecked(
+    sentence: str, facts: dict[str, Any], mentions: list[tuple[int, _Entity]]
+) -> str | None:
+    """A comparison or a place whose parts are bound but whose claim no check above settles."""
+    low = _fold(sentence)
+    if m := _THAN.search(low):
+        sides = _than_sides(m, mentions)
+        if not sides or not (sides[0].rank and sides[1].rank):
+            return "no check settles this comparison"
+    place = re.search(r"\b\d+(?:st|nd|rd|th) (?:on|in|among|for) (?:the )?(\w+)", low)
+    if place and place.group(1) not in _fold(" ".join(_prose(facts))):
+        return f"the facts don't say who the place is among ('{place.group(1)}')"
     return None
 
 
@@ -606,6 +662,13 @@ def _scope(sentence: str, facts: dict[str, Any]) -> str | None:
         return f"'{m.group(0)}' needs a league-wide record; the facts cover {_window(facts)}"
     if (m := _EVER.search(low)) and not full and m.group(0) not in prose:
         return f"'{m.group(0)}' reaches past the data, which covers {_window(facts)}"
+    single = start is not None and not full and "career" not in prose
+    if single and re.search(r"\bcareer\b", low) and "career" not in str(facts).lower():
+        return f"'career' reaches past the data, which covers {_window(facts)}"
+    label = _fold(str(facts.get("population_label") or ""))
+    among = re.search(r"\b\d+(?:st|nd|rd|th) (?:on|among) the (padres|friars|team|club)\b", low)
+    if among and league and "padres" not in label:
+        return f"the place is among {facts.get('population_label')}, not the {among.group(1)}"
     if (m := _LEAGUE.search(low)) and not league and m.group(0) not in prose:
         return f"'{m.group(0)}' claims the whole league; the facts cover {_window(facts)}"
     for m in _SINCE.finditer(low):
@@ -637,6 +700,11 @@ _DECISION = re.compile(r"\b(?:got|took|earned|gets|takes|picked up) the (win|los
 def _result(sentence: str, facts: dict[str, Any]) -> str | None:
     """Who won, by what score, with what record, and which pitcher got the decision."""
     low = _fold(sentence)
+    if m := re.search(r"\b(winning|losing) record\b[^.;]*?\b(\d+)-(\d+)\b", low):
+        ahead = int(m.group(2)) > int(m.group(3))
+        if m.group(2) != m.group(3) and ahead != (m.group(1) == "winning"):
+            return f"{m.group(2)}-{m.group(3)} is not a {m.group(1)} record"
+    facts = facts if "padres_runs" in facts else _scalars(facts)
     rec = facts.get("record_after") or {}
     padres, other = facts.get("padres_runs"), facts.get("opponent_runs")
     pairs = [(int(a), int(b)) for a, b in re.findall(r"\b(\d+)-(\d+)\b", low)]
@@ -746,13 +814,16 @@ _SAME_STAT = tuple(
         "trade trades traded deal deals deadline",
         "acquired added adds adding additions",
         "standings race division place",
+        "mlb majors",
+        "padres_runs opponent_runs beat beats took topped edged",
     )
 )
 
 
 def _vocabulary(facts: dict[str, Any]) -> set[str]:
     raw = json.dumps(facts, default=str, ensure_ascii=False)
-    held = set(re.findall(r"[a-z']+", _fold(raw)))
+    held = set(re.findall(r"[a-z_']+", _fold(raw)))
+    held |= {w for h in held for w in h.split("_")}
     held |= {w.rstrip("s") for w in held}
     return held.union(*(row for row in _SAME_STAT if row & held))
 
@@ -775,25 +846,26 @@ def check_claims(text: str, facts: dict[str, Any] | str) -> list[Claim]:
     out: list[Claim] = []
     guarded = _ABBREV.sub(lambda m: f"{m.group(1)}\u2024", _THOUSANDS.sub("", text))
     for raw in _SENTENCE.split(guarded):
-        sentence = raw.replace("\u2024", ".").strip()
+        stated = raw.replace("\u2024", ".").strip()
+        sentence = _digits_for_places(stated)
         if not re.search(r"\w", sentence):
             continue
         found = _license(sentence, data)
         if sentence.rstrip("\"')").endswith("?"):
             if found and found[0] == UNLICENSED:
-                out.append(Claim(sentence, UNVERIFIED, found[1]))
+                out.append(Claim(stated, UNVERIFIED, found[1]))
             continue
         if wide := _scope(sentence, data):
-            out.append(Claim(sentence, UNLICENSED, wide))
+            out.append(Claim(stated, UNLICENSED, wide))
             continue
         wrong, bound = _binding(sentence, data, subject)
         wrong = _result(sentence, data) or wrong
         if wrong:
-            out.append(Claim(sentence, CONTRADICTED, wrong))
+            out.append(Claim(stated, CONTRADICTED, wrong))
             continue
         found = found or _number_words(sentence, data)
         if found:
-            out.append(Claim(sentence, *found))
+            out.append(Claim(stated, *found))
             continue
         if named := _mentions(sentence, entities):
             subject = named[0][1]
@@ -817,13 +889,16 @@ def check_claims(text: str, facts: dict[str, Any] | str) -> list[Claim]:
                 and w not in _WORDS
             }
         )
-        if loose or not bound:
+        open_claim = _unchecked(sentence, data, _mentions(sentence, entities))
+        if loose or open_claim or not bound:
             why = (
-                f"nothing in the facts speaks to: {', '.join(loose)}" if loose else "no fact bound"
+                f"nothing in the facts speaks to: {', '.join(loose)}"
+                if loose
+                else open_claim or "no fact bound"
             )
-            out.append(Claim(sentence, UNVERIFIED, why))
+            out.append(Claim(stated, UNVERIFIED, why))
         else:
-            out.append(Claim(sentence, SUPPORTED))
+            out.append(Claim(stated, SUPPORTED))
     return out
 
 

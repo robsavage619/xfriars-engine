@@ -15,6 +15,8 @@ export function BoardCardTile({ card, onChanged }: { card: BoardCard; onChanged:
   const [reviewing, setReviewing] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const daysOld = Math.floor((Date.now() - Date.parse(card.created_at)) / 86_400_000);
+
   const setStatus = async (status: string) => {
     setError(null);
     try {
@@ -47,6 +49,9 @@ export function BoardCardTile({ card, onChanged }: { card: BoardCard; onChanged:
             <span className="badge badge-dim">{card.confidence}</span>
           )}
           {card.status === "queued" && <span className="badge badge-queued">queued</span>}
+          {card.status === "new" && daysOld >= 1 && (
+            <span className="badge badge-dim">no decision, {daysOld} {daysOld === 1 ? "day" : "days"} old</span>
+          )}
         </div>
         <h3 className="card-title">{card.title}</h3>
         <p className="card-headline">{card.headline}</p>

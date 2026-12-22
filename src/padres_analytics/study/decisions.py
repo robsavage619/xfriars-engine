@@ -109,13 +109,11 @@ def _check_verdict(
     if choice == "abstain":
         return
     entry = forecast[choice]
-    if choice != status_quo:
-        if entry["transaction_status"] != "possible":
-            raise DecisionError(
-                f"the forecast has {choice} as {entry['transaction_status']}, so abstain"
-            )
-        if entry["price"]["status"] == "unpriced":
-            raise DecisionError(f"the forecast has no price for {choice}, so abstain")
+    state = entry["transaction_status"]
+    if state == "blocked" or (choice != status_quo and state != "possible"):
+        raise DecisionError(f"the forecast has {choice} as {state}, so abstain")
+    if choice != status_quo and entry["price"]["status"] == "unpriced":
+        raise DecisionError(f"the forecast has no price for {choice}, so abstain")
     against: list[str] = []
     if entry["price"]["status"] == "priced":
         if ceiling is None:
@@ -139,6 +137,8 @@ def _check_verdict(
         if choice != status_quo:
             against.append(f"the forecast puts no value on {choice}")
     else:
+        if choice != status_quo and mine < 0 and worth[status_quo] is None:
+            against.append(f"the forecast has {choice} losing value ({mine})")
         against += [
             f"the forecast has {a} worth more ({v} against {mine})"
             for a, v in worth.items()

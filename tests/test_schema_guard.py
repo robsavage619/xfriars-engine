@@ -6,7 +6,9 @@ from pathlib import Path
 
 import duckdb
 import pytest
+from fastapi import HTTPException
 
+from padres_analytics.app import research_api
 from padres_analytics.storage.db import SchemaVersionError, connect
 from padres_analytics.storage.schemas import SCHEMA_VERSION, initialize
 
@@ -39,3 +41,25 @@ def test_new_file_and_current_store_open(tmp_path: Path) -> None:
         assert conn.execute("SELECT 1").fetchone() == (1,)
     with connect(_store(tmp_path, SCHEMA_VERSION)) as conn:
         assert conn.execute("SELECT 1").fetchone() == (1,)
+
+
+def test_a_newer_store_and_an_unversioned_one_refuse_writes(tmp_path: Path) -> None:
+    with (
+        pytest.raises(SchemaVersionError, match="newer than this code"),
+        connect(_store(tmp_path, SCHEMA_VERSION + 1)),
+    ):
+        pass
+    path = tmp_path / "bare.db"
+    conn = duckdb.connect(str(path))
+    conn.execute("CREATE TABLE t (a INTEGER)")
+    conn.close()
+    with pytest.raises(SchemaVersionError, match="no schema version"), connect(path):
+        pass
+
+
+def test_the_research_api_refuses_an_old_store(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(research_api.config, "DUCKDB_PATH", _store(tmp_path, 27))
+    with pytest.raises(HTTPException, match="schema 27"):
+        next(research_api.connection())
