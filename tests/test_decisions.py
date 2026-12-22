@@ -212,6 +212,19 @@ def test_a_verdict_cannot_act_against_its_own_forecast(db, extend, call, why):
     assert current(db, did)["status"] == "forecast"
 
 
+def test_a_blocked_status_quo_and_an_unopposed_loss_are_refused(db):
+    did = dc.open_decision(db, cutoff(db), T0)["decision_id"]
+    told = forecast(expected_value=-3.0)
+    told["hold"]["expected_value"] = None
+    dc.add_section(db, did, "forecast", told, T0)
+    with pytest.raises(dc.DecisionError, match="losing value"):
+        dc.add_section(db, did, "verdict", verdict(), T0)
+    told["hold"]["transaction_status"] = "blocked"
+    dc.add_section(db, did, "forecast", told, T0)
+    with pytest.raises(dc.DecisionError, match="hold as blocked"):
+        dc.add_section(db, did, "verdict", verdict(recommendation="hold", max_price=None), T0)
+
+
 @pytest.mark.parametrize(
     ("extend", "call"),
     [

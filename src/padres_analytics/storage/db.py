@@ -32,7 +32,7 @@ def _lock_wait() -> float:
 
 
 class SchemaVersionError(RuntimeError):
-    """Raised when a write targets a store older than the code that would write to it."""
+    """Raised when a write targets a store whose schema is not the one this code writes."""
 
 
 class TradesDbNotFoundError(FileNotFoundError):
@@ -61,7 +61,7 @@ def connect(
         An open DuckDB connection, closed on context exit.
 
     Raises:
-        SchemaVersionError: On a write to a store whose schema is older than the code's.
+        SchemaVersionError: On a write to a store whose schema is not the code's.
     """
     target = path or DUCKDB_PATH
     if not read_only:
@@ -85,14 +85,25 @@ def connect(
 
 
 def require_current_schema(conn: duckdb.DuckDBPyConnection, target: Path) -> None:
-    """Refuse a store older than this code; a column it lacks would fail mid-write instead."""
+    """Refuse a store whose schema is not this code's; it could fail or corrupt mid-write."""
     from padres_analytics.storage.schemas import SCHEMA_VERSION
 
     try:
         row = conn.execute("SELECT max(version) FROM schema_version").fetchone()
     except duckdb.CatalogException:
-        return  # never initialized: there is no older schema to write into
-    if row and row[0] is not None and row[0] < SCHEMA_VERSION:
+        row = None
+    if row is None or row[0] is None:
+        if conn.execute("SELECT count(*) FROM duckdb_tables() WHERE NOT temporary").fetchone() == (
+            0,
+        ):
+            return  # brand new and empty: nothing to protect
+        raise SchemaVersionError(f"{target} has tables but no schema version. Run 'pad init'.")
+    if row[0] > SCHEMA_VERSION:
+        raise SchemaVersionError(
+            f"{target} is at schema {row[0]}, newer than this code's {SCHEMA_VERSION}. "
+            "Update the code before writing."
+        )
+    if row[0] < SCHEMA_VERSION:
         raise SchemaVersionError(
             f"{target} is at schema {row[0]} and this code writes schema {SCHEMA_VERSION}. "
             "Back it up, then run 'pad init' to migrate it."

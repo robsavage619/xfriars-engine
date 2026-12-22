@@ -18,6 +18,7 @@ from pydantic import BaseModel
 from padres_analytics import config
 from padres_analytics.app import results
 from padres_analytics.research import ledger
+from padres_analytics.storage.db import SchemaVersionError, require_current_schema
 
 router = APIRouter(prefix="/api/research")
 LOOPBACK = {"127.0.0.1", "::1"}
@@ -38,7 +39,10 @@ def connection() -> Iterator[duckdb.DuckDBPyConnection]:
     """One short-lived write connection per request."""
     conn = duckdb.connect(str(config.DUCKDB_PATH))
     try:
+        require_current_schema(conn, config.DUCKDB_PATH)
         yield conn
+    except SchemaVersionError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
     finally:
         conn.close()
 
