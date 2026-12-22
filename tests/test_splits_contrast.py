@@ -299,8 +299,13 @@ def test_strict_mode_falls_back_rather_than_emptying_the_feed() -> None:
     kept = GenericScanner._apply_fdr(hits, ScanConfig(fdr_mode="strict"), 46, 135)
     assert len(kept) == len(hits)  # infeasible -> advisory, nothing dropped
 
-    dropped = GenericScanner._apply_fdr(hits, ScanConfig(fdr_mode="strict"), 3, 5000)
-    assert len(dropped) < len(hits)  # feasible -> actually enforced
+    # Thirty results at p = .01 are far more than chance gives, so the step-up rule keeps them;
+    # at p = .10 they are not, and a population this large lets the rule act.
+    strict = ScanConfig(fdr_mode="strict")
+    assert len(GenericScanner._apply_fdr(hits, strict, 3, 5000)) == len(hits)
+    for h in hits:
+        h.lens_result.rarity = 0.90
+    assert GenericScanner._apply_fdr(hits, strict, 3, 5000) == []
 
 
 def test_expected_false_discoveries_reports_the_noise_floor() -> None:

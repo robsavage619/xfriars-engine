@@ -12,6 +12,8 @@ from __future__ import annotations
 
 import logging
 import math
+from collections import Counter
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import date
 from types import SimpleNamespace
@@ -1159,8 +1161,14 @@ class GenericScanner:
         floored = [h for h in all_hits if h.lens_result.rarity >= scan_cfg.min_rarity]
         above_floor = len(floored)
         largest_population = max((h.population_size for h in all_hits), default=0)
-        floored = self._apply_fdr(floored, scan_cfg, battery_size, largest_population)
+        family_tests = Counter(metric_family(h.metric.id) for h in all_hits)
+        floored = self._apply_fdr(floored, scan_cfg, battery_size, largest_population, family_tests)
         after_fdr = len(floored)
+        # What strict mode would keep, on the record even while nothing is refused.
+        strict_cfg = scan_cfg.model_copy(update={"fdr_mode": "strict"})
+        fdr_survivors = len(
+            self._apply_fdr(floored, strict_cfg, battery_size, largest_population, family_tests)
+        )
         best: dict[tuple[int, str], _Hit] = {}
         for h in floored:
             key = (h.player_id, h.metric.id)
@@ -1274,6 +1282,7 @@ class GenericScanner:
             "contrasts": len(contrast_candidates),
             "above_rarity_floor": above_floor,
             "after_fdr": after_fdr,
+            "fdr_survivors": fdr_survivors,
             "after_dedup": len(surviving_hits),
             "candidates_built": len(candidates),
         }
@@ -1359,6 +1368,7 @@ class GenericScanner:
         scan_cfg: ScanConfig,
         battery_size: int | None = None,
         population_size: int = 0,
+        family_tests: Mapping[str, int] | None = None,
     ) -> list[_Hit]:
         """Apply Benjamini-Hochberg correction *within metric families*.
 
@@ -1384,6 +1394,7 @@ class GenericScanner:
                 day actually carried is visible even when correction is advisory.
             population_size: Largest comparison universe seen today, used to check
                 whether BH can be satisfied at all before enforcing it.
+            family_tests: Tests run per family, counting those under the rarity floor.
 
         Returns:
             The surviving hits under ``strict``; the input unchanged otherwise.
@@ -1401,7 +1412,7 @@ class GenericScanner:
         survivors: set[int] = set()
         infeasible: list[str] = []
         for family, idxs in sorted(families.items()):
-            m_family = len(idxs)
+            m_family = max(len(idxs), (family_tests or {}).get(family, 0))
             if population_size > 0 and not bh_is_feasible(
                 population_size, m_family, scan_cfg.fdr_alpha
             ):
@@ -1411,7 +1422,7 @@ class GenericScanner:
                 survivors.update(idxs)
                 continue
             local = bh_surviving_indices(
-                [hits[i].lens_result.rarity for i in idxs], scan_cfg.fdr_alpha
+                [hits[i].lens_result.rarity for i in idxs], scan_cfg.fdr_alpha, m_family
             )
             survivors.update(idxs[j] for j in local)
 

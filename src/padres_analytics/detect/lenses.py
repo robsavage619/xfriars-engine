@@ -395,28 +395,28 @@ def expected_false_discoveries(battery_size: int, rarity_floor: float) -> float:
     return battery_size * max(0.0, 1.0 - rarity_floor)
 
 
-def bh_surviving_indices(rarities: list[float], alpha: float = 0.05) -> set[int]:
+def bh_surviving_indices(
+    rarities: list[float], alpha: float = 0.05, tests: int | None = None
+) -> set[int]:
     """Return original indices that survive Benjamini-Hochberg FDR correction.
 
-    Treats (1 - rarity) as a p-value proxy. Signals with rarity near 1.0 almost
-    always survive; borderline signals near the threshold are penalized by the
-    multiplicity of the full daily test battery.
+    Treats (1 - rarity) as a p-value proxy. The step-up rule keeps everything ranked at or
+    above the last p that clears its own line, including any that missed theirs.
 
     Args:
         rarities: List of rarity scores in [0, 1], one per candidate.
         alpha: FDR control level (typically 0.05).
+        tests: Tests run, when ``rarities`` holds only the ones that already passed a
+            floor. Counting just those would correct for the search after its winners
+            were picked.
 
     Returns:
         Set of indices (into ``rarities``) that survive.
     """
-    m = len(rarities)
-    if m == 0:
-        return set()
-
-    indexed = sorted(range(m), key=lambda i: 1.0 - rarities[i])
-    surviving: set[int] = set()
-    for rank, orig_idx in enumerate(indexed, start=1):
-        p_proxy = 1.0 - rarities[orig_idx]
-        if p_proxy <= (rank / m) * alpha:
-            surviving.add(orig_idx)
-    return surviving
+    m = max(len(rarities), tests or 0)
+    order = sorted(range(len(rarities)), key=lambda i: 1.0 - rarities[i])
+    last = 0
+    for rank, i in enumerate(order, start=1):
+        if 1.0 - rarities[i] <= (rank / m) * alpha:
+            last = rank
+    return set(order[:last])
