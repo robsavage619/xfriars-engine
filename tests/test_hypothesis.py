@@ -241,3 +241,14 @@ def test_thin_coverage_blocks_before_scan(padres_db: duckdb.DuckDBPyConnection) 
 
     assert candidates == []
     assert store.explored(padres_db)[0].outcome == "coverage_blocked"
+
+
+def test_a_cause_is_refused_or_kept_never_dropped() -> None:
+    with pytest.raises(ValueError, match="mechanism"):
+        _spec(mechanism="bat speed")
+    with pytest.raises(ValueError, match="predicts"):
+        _spec(cause="bat speed")
+    spec = _spec(cause="bat speed", predicts={"value_col": "avg_hit_speed"})
+    again = HypothesisSpec.model_validate_json(spec.model_dump_json())
+    assert again.predicts and again.predicts.value_col == "avg_hit_speed"
+    assert spec.spec_hash() != _spec().spec_hash()
