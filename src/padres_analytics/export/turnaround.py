@@ -37,6 +37,11 @@ REPS = 2000
 BREAK_REPS = 1000
 SEARCH_REPS = 19_999
 MIN_SIDE_PA = 50
+# The 2026 season as published has 99.4% of official plate appearances, and its thinnest month
+# lacks a result or an expected value on 0.6% of batted balls. A ball in play with no result is
+# counted as a sacrifice bunt and leaves every rate, so a missing month raises no other error.
+MIN_PA_SHARE = 0.98
+MAX_BIP_SHORT = 0.02
 MIN_SIDE_GAMES = 20
 NEAR_DAYS = 7
 _PA = "_turn_pa"
@@ -646,12 +651,13 @@ def export_turnaround(
     """Write ``turnaround-<season>.json``: the Padres offense before and after a split date.
 
     Raises:
-        ExportError: If the Padres filter cannot be proven, the wOBA fit fails, or the split
-            leaves too few games on a side.
+        ExportError: If the Padres filter cannot be proven, Padres hitting is missing from the
+            store, the wOBA fit fails, or the split leaves too few games on a side.
     """
     try:
         proof = prove_padres_filter(conn, season)
         build_outcomes(conn, season)
+        refuse_missing(conn, season)
         rec = _build(conn, season, last_before, proof)
     finally:
         conn.execute(f"DROP TABLE IF EXISTS {_LAB}")
@@ -956,6 +962,46 @@ def _hitters(
             out[3].append(h)
     key: Callable[[Hitter], int] = lambda h: -(h.before.pa + h.after.pa)  # noqa: E731
     return tuple(sorted(lst, key=key) for lst in out)  # type: ignore[return-value]
+
+
+def refuse_missing(conn: duckdb.DuckDBPyConnection, season: int) -> None:
+    """Stop when Padres plate appearances or batted-ball values are missing from the store.
+
+    Every game can have pitches while one hitter, or one month's batted balls, is absent; the
+    before and after then compare different hitters. Needs :func:`build_outcomes` to have run.
+
+    Raises:
+        ExportError: Naming the hitters or the months that are short.
+    """
+    rows = conn.execute(
+        f"""WITH f AS (SELECT batter_id, count(*) FILTER (WHERE outcome IS NOT NULL) AS n
+          FROM {_PA} JOIN {_LAB} l USING (game_pk, batter_id) WHERE l.side = 'P' GROUP BY 1)
+        SELECT any_value(s.player_name), sum(s.pa), coalesce(any_value(f.n), 0)
+        FROM player_season_batting s LEFT JOIN f ON f.batter_id = s.player_id
+        WHERE s.season = ? AND s.team_id = ? GROUP BY s.player_id
+        ORDER BY sum(s.pa) - coalesce(any_value(f.n), 0) DESC""",
+        [season, PADRES_TEAM_ID],
+    ).fetchall()
+    official, found = sum(r[1] for r in rows), sum(r[2] for r in rows)
+    if not official:
+        raise ExportError(f"no official Padres plate appearances for {season}")
+    if found < MIN_PA_SHARE * official:
+        worst = ", ".join(f"{n} {int(f)} of {int(o)}" for n, o, f in rows[:3] if f < o)
+        raise ExportError(
+            f"pitch data holds {int(found)} of {int(official)} official Padres plate appearances;"
+            f" shortest: {worst}"
+        )
+    months = conn.execute(
+        f"""SELECT month(p.game_date), count(*),
+          count(*) FILTER (WHERE events IS NULL OR x IS NULL) AS short
+        FROM {_PA} p JOIN {_LAB} l USING (game_pk, batter_id)
+        WHERE l.side = 'P' AND outcome = 'bip' AND events IS DISTINCT FROM 'sac_bunt'
+        GROUP BY 1 HAVING short > ? * count(*) ORDER BY 1""",
+        [MAX_BIP_SHORT],
+    ).fetchall()
+    if months:
+        said = ", ".join(f"month {m}: {miss} of {n}" for m, n, miss in months)
+        raise ExportError(f"Padres batted balls without a result or expected value: {said}")
 
 
 def _coverage(conn: duckdb.DuckDBPyConnection, season: int, proof: FilterProof) -> Coverage:

@@ -2,7 +2,10 @@ from __future__ import annotations
 
 import duckdb
 import numpy as np
+import pytest
 
+from padres_analytics.export import ExportError
+from padres_analytics.export.chase import _LAB
 from padres_analytics.export.turnaround import (
     _COLS,
     _PA,
@@ -12,6 +15,7 @@ from padres_analytics.export.turnaround import (
     build_outcomes,
     compose,
     decompose,
+    refuse_missing,
     search_test,
 )
 
@@ -136,3 +140,36 @@ def test_new_hitters_are_not_counted_as_the_same_hitters_improving() -> None:
     better = compose(rate * den0, den0, (rate + 0.03) * den0, den0, den0[0] > 0)
     assert abs(better["same_hitters"][0] - 0.03) < 1e-12
     assert abs(better["playing_time"][0]) < 1e-12
+
+
+def _stored(conn: duckdb.DuckDBPyConnection) -> None:
+    """Two Padres hitters, 100 plate appearances each, half of them balls in play."""
+    conn.execute(
+        "CREATE OR REPLACE TEMP TABLE _turn_pa AS SELECT 1 AS game_pk, 7 + i // 100 AS batter_id, "
+        "make_date(2026, 7 + (i % 100) // 50, 1) AS game_date, "
+        "if(i % 2 = 0, 'bip', 'k') AS outcome, "
+        "'single' AS events, 0.3 AS x FROM range(200) t(i)"
+    )
+    conn.execute(
+        f"CREATE OR REPLACE TEMP TABLE {_LAB} AS SELECT 1 AS game_pk, unnest([7, 8]) AS batter_id, "
+        "'P' AS side"
+    )
+    conn.execute(
+        "CREATE OR REPLACE TEMP TABLE player_season_batting AS SELECT 2026 AS season, "
+        "135 AS team_id, "
+        "p AS player_id, 'Hitter ' || p AS player_name, 101 AS pa FROM (SELECT unnest([7, 8]) AS p)"
+    )
+
+
+def test_a_missing_hitter_or_month_stops_the_export() -> None:
+    conn = duckdb.connect()
+    _stored(conn)
+    refuse_missing(conn, 2026)  # 200 of 202: the usual few automatic walks
+    conn.execute("DELETE FROM _turn_pa WHERE batter_id = 8 AND month(game_date) = 8")
+    with pytest.raises(ExportError, match=r"150 of 202 .*Hitter 8 50 of 101"):
+        refuse_missing(conn, 2026)
+    for column in ("events", "x"):
+        _stored(conn)
+        conn.execute(f"UPDATE _turn_pa SET {column} = NULL WHERE month(game_date) = 8")
+        with pytest.raises(ExportError, match="month 8: 50 of 50"):
+            refuse_missing(conn, 2026)
