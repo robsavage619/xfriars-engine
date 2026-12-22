@@ -488,7 +488,7 @@ def build_story(conn: duckdb.DuckDBPyConnection, season: int) -> ChaseStory:
             "about as often",
         ),
         "unclear": (
-            f"We can't tell if Padres hitters chased {'less' if noise.change < 0 else 'more'} "
+            f"We can't tell if the Padres chased {'less' if noise.change < 0 else 'more'} "
             f"after {label}",
             f"Weekly swings at pitches outside the zone, before and since {label}",
             "can't tell",
