@@ -1038,6 +1038,7 @@ def _change_caveats(ctx: _Ctx, s: Shift, scale: int, unit: str) -> list[str]:
         f"{'less than 1' if s.p_season < 0.01 else round(s.p_season * 100)}% of the time",
         "The stretch was picked because it stands out, so expect part of the gap to fade",
         _schedule_note(ctx, s),
+        *(["Last season helped set what was normal for him; the gap is this season's"] * s.known),
     ]
 
 

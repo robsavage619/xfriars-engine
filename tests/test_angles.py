@@ -326,6 +326,63 @@ def test_discover_on_a_past_date_reads_no_later_game(padres_db: duckdb.DuckDBPyC
     assert whole and all(s.value <= 76 for a in whole for s in a.stats if s.key == "chg_games")
 
 
+def _last_season(conn: duckdb.DuckDBPyConnection, obp: float, *, league: int = 320) -> None:
+    """Hitter 1's 2025 line at ``obp`` beside a league of .320 hitters."""
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS player_season_batting (player_id INTEGER, season INTEGER, "
+        "team_id INTEGER, pa INTEGER, ab INTEGER, bb INTEGER, so INTEGER, obp VARCHAR, "
+        "slg VARCHAR)"
+    )
+    conn.execute(
+        "INSERT INTO player_season_batting SELECT 1000 + i, 2025, 135, 400, 360, 34, 88, '.320', "
+        "'.400' FROM range(?) t(i)",
+        [league],
+    )
+    conn.execute(
+        "INSERT INTO player_season_batting VALUES (1, 2025, 135, 600, 540, 51, 132, ?, '.400')",
+        [f"{obp:.3f}"],
+    )
+
+
+def test_last_season_makes_a_change_visible_sooner(padres_db: duckdb.DuckDBPyConnection) -> None:
+    """A .250 hitter turns .469 for 40 games: too few games to tell from his season alone (A1-1)."""
+    _change_store(padres_db)
+    _season(padres_db, 1, "Tatis Jr., Fernando", [1, 1, 1, 1] * 9 + [2, 2, 2, 1, 2, 2, 2, 2] * 5)
+    _season(padres_db, 2, "Steady, Sam", [1, 2, 0, 1] * 19)
+    asked = date(2026, 6, 15)
+    assert not [a for a in discover(padres_db, 2026, as_of=asked) if a.key == "change"]
+    _last_season(padres_db, 0.260)
+    chg = next(a for a in discover(padres_db, 2026, as_of=asked) if a.key == "change")
+    assert (chg.subject_id, chg.direction, chg.title) == (1, "up", "ON-BASE UP")
+    assert any("Last season helped" in c for c in chg.caveats)
+    assert not audit_angle(chg)
+
+
+def test_better_than_last_season_all_year_is_not_a_change(
+    padres_db: duckdb.DuckDBPyConnection,
+) -> None:
+    """The gap inside the season must stand by itself, whatever last season says."""
+    _change_store(padres_db)
+    _season(padres_db, 1, "Tatis Jr., Fernando", [2, 1, 2, 2, 1, 2, 2, 2] * 16)
+    _last_season(padres_db, 0.250)
+    assert not [a for a in discover(padres_db, 2026, as_of=date(2026, 8, 8)) if a.key == "change"]
+
+
+def test_a_one_club_file_is_not_a_league(padres_db: duckdb.DuckDBPyConnection) -> None:
+    """Some seasons hold only the Padres; their average must not stand in for the league's."""
+    from padres_analytics.detect.season_change import known_before
+
+    _aux(padres_db)
+    _last_season(padres_db, 0.400, league=40)
+    assert known_before(padres_db, 1, 2026) == {}
+    padres_db.execute("DELETE FROM player_season_batting")
+    _last_season(padres_db, 0.400)
+    worth, rate = known_before(padres_db, 1, 2026)["on_base"]
+    rookie_worth, rookie_rate = known_before(padres_db, 77, 2026)["on_base"]
+    assert 0.320 < rate < 0.400 and worth > rookie_worth > 200
+    assert abs(rookie_rate - 0.320) < 0.001
+
+
 def test_the_season_bar_already_pays_for_the_search() -> None:
     """Shuffled club-seasons looked at through the year rarely clear it; the old rule nearly always
     did (936 of 1,000)."""
