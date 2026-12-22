@@ -36,6 +36,7 @@ from padres_analytics.detect.park import (
     neutralize,
     park_share_caveat,
 )
+from padres_analytics.detect.season_change import Shift, contact_shift, plate_shifts
 
 # Re-exported: canonical definition lives in detect.sql; leads/reconcile import it here.
 from padres_analytics.detect.sql import available_roster_ids as available_roster_ids
@@ -82,6 +83,7 @@ _POWER_EXTREME = 88  # percentile at/above which a power signal is "elite"
 _MGR_MIN_GAMES = 20  # below this the Pythagorean is too noisy to lean on
 _MGR_PYTH_FLOOR = -1.0  # club must be within ~1 win of (or above) its Pythagorean
 _MGR_CLOSE_MARGIN = 2  # a "close game" is decided by this many runs or fewer
+_STALE_DAYS = 14  # a change lead ends within this many days of the date asked
 _PYTH_EXP = 1.83  # exponent for expected win% (rs^e / (rs^e + ra^e))
 
 
@@ -143,6 +145,8 @@ class StoryAngle:
     tail: float | None = None  # P(result at least this extreme); None = a framing, no rarity
     searched: int = 1  # subjects examined to find this one
     shape: dict[str, float] = field(default_factory=dict)  # tension/stakes keys
+    # Claim kinds this angle's own test licenses (tweets.claims.LICENSES). Empty means none.
+    supports: list[str] = field(default_factory=list)
 
 
 # --------------------------------------------------------------------------- #
@@ -295,6 +299,22 @@ def _context(conn: duckdb.DuckDBPyConnection, season: int, as_of: date) -> _Ctx 
     ).fetchone()
     gap_sd = float(sd_row[0]) if sd_row and sd_row[0] else 0.0
     return _Ctx(conn, season, as_of, ids, float(lg[0]), float(lg[1]), league_ev, park, gap_sd)
+
+
+def _newest_game(ctx: _Ctx) -> date | None:
+    """The last regular-season game day on file for the season, across the game-level tables."""
+    days = []
+    for table in ("player_game_batting", "statcast_batter_pitches", "statcast_batted_balls"):
+        where = "" if table == "player_game_batting" else " AND game_type = 'R'"
+        try:
+            row = ctx.conn.execute(
+                f"SELECT max(game_date) FROM {table} WHERE season = ?{where}", [ctx.season]
+            ).fetchone()
+        except duckdb.CatalogException:
+            continue
+        if row and row[0]:
+            days.append(row[0])
+    return max(days, default=None)
 
 
 def _z_tail(effect: float, sd: float) -> float | None:
@@ -926,304 +946,224 @@ def detect_power_outlier(ctx: _Ctx) -> StoryAngle | None:
     )
 
 
-# Change-detection gates. A before/after split is the noisiest story we tell, so
-# the bar is a *statistical* one: the two windows must be distinguishable, not
-# merely different. The split is pre-registered (recent N games vs the prior N) —
-# we never search for the split point that maximizes separation, which would
-# inflate significance through multiple comparisons (the classic streak fallacy).
-_CHANGE_WINDOW_GAMES = 15  # games per window in the fixed, pre-registered split
-_CHANGE_MIN_PA_PER_WINDOW = 35  # below this a window can't support a rate claim
-_CHANGE_GATE_PTS = 60  # min |OBP swing| in points to be worth telling
-_CHANGE_MIN_PREAL = 0.80  # min P(real) from the two-proportion test
+# What each measure is called on a card, whether more of it is good for the hitter, and
+# how its change reads: on-base in points of OBP, walk and strikeout rate in percentage points.
+_CHANGE_COPY = {
+    "on_base": ("ON-BASE", "on-base", 1, 1000, "points", "OBP"),
+    "walks": ("WALKS", "walk rate", 1, 100, "percentage points", "walk rate"),
+    "strikeouts": ("STRIKEOUTS", "strikeout rate", -1, 100, "percentage points", "strikeout rate"),
+}
 
 
-def _normal_cdf(z: float) -> float:
-    """Standard-normal CDF via the error function (no SciPy dependency)."""
-    return 0.5 * (1.0 + math.erf(z / math.sqrt(2.0)))
+def _roster_plate_shifts(ctx: _Ctx) -> list[tuple[int, str, Shift]]:
+    """Every current hitter's strongest shift on a plate-appearance measure, strongest first."""
+    out = []
+    for pid, name in zip(ctx.ids, _names(ctx), strict=False):
+        shifts = plate_shifts(ctx.conn, pid, ctx.season, ctx.as_of)
+        if shifts:
+            out.append((pid, name, max(shifts, key=lambda s: abs(s.z))))
+    return sorted(out, key=lambda t: -abs(t[2].z))
 
 
-def _two_proportion(reaches1: int, pa1: int, reaches2: int, pa2: int) -> tuple[float, float]:
-    """Pooled two-proportion z-test on two on-base rates.
+def _current(ctx: _Ctx, shift: Shift) -> bool:
+    """A lead describes now: his last game in it is within two weeks of the date asked."""
+    return (ctx.as_of - shift.recent_to).days <= _STALE_DAYS
 
-    Returns:
-        ``(z, p_real)`` where ``p_real`` is the two-sided confidence that the
-        two rates differ (``2·Phi(|z|) - 1``). ``(0.0, 0.0)`` when a window is
-        empty or the pooled rate is degenerate.
-    """
-    if pa1 <= 0 or pa2 <= 0:
-        return 0.0, 0.0
-    p1, p2 = reaches1 / pa1, reaches2 / pa2
-    pooled = (reaches1 + reaches2) / (pa1 + pa2)
-    se = math.sqrt(pooled * (1.0 - pooled) * (1.0 / pa1 + 1.0 / pa2))
-    if se == 0.0:
-        return 0.0, 0.0
-    z = (p2 - p1) / se
-    return z, 2.0 * _normal_cdf(abs(z)) - 1.0
+
+def _windows(s: Shift) -> tuple[tuple[float, int], tuple[float, int], list[float], tuple[str, str]]:
+    span = (str(s.recent_from), str(s.recent_to))
+    return (s.before * s.before_n, s.before_n), (s.recent * s.recent_n, s.recent_n), s.series, span
 
 
 def _change_windows(
     ctx: _Ctx, pid: int
-) -> tuple[tuple[int, int], tuple[int, int], list[float], tuple[str, str]] | None:
-    """Split a batter's game log into a pre-registered prior/recent window pair.
+) -> tuple[tuple[float, int], tuple[float, int], list[float], tuple[str, str]] | None:
+    """The change card's two stretches for one hitter, re-derived from games up to ``as_of``.
 
-    Returns ``((reaches_prior, pa_prior), (reaches_recent, pa_recent), obp_series,
-    (split_date, last_date))`` or ``None`` when there aren't two full windows.
-    On-base reaches use ``H + BB + HBP`` over ``AB + BB + HBP`` (SF/SH absent from
-    the game log, so this is OBP-class, not exact OBP — surfaced as a caveat).
+    Returns ``((sum_before, pa_before), (sum_recent, pa_recent), rolling_rates,
+    (first_recent_date, last_date))`` for his strongest measure, or None without two
+    long enough stretches.
     """
+    shifts = plate_shifts(ctx.conn, pid, ctx.season, ctx.as_of)
+    return _windows(max(shifts, key=lambda s: abs(s.z))) if shifts else None
+
+
+def _schedule_note(ctx: _Ctx, shift: Shift) -> str:
+    """How the opponents differed between the two stretches, or that nobody checked."""
     rows = ctx.conn.execute(
         """
-        SELECT game_date, ab, hits, bb, hbp FROM player_game_batting
-        WHERE player_id = ? AND season = ? AND (ab + bb + hbp) > 0
-        ORDER BY game_date
+        WITH g AS (
+          SELECT game_date, home_team_id, away_team_id, home_score, away_score FROM game_schedule
+          WHERE season = ? AND game_type = 'R' AND game_date <= ? AND home_score IS NOT NULL),
+        allowed AS (
+          SELECT team, avg(ra) AS ra FROM (
+            SELECT home_team_id AS team, away_score AS ra FROM g
+            UNION ALL SELECT away_team_id, home_score FROM g) GROUP BY team)
+        SELECT g.game_date >= ?, avg(ra), avg((g.home_team_id = ?)::INT), count(*)
+        FROM g JOIN allowed ON team = CASE WHEN g.home_team_id = ? THEN g.away_team_id
+          ELSE g.home_team_id END
+        WHERE ? IN (g.home_team_id, g.away_team_id) GROUP BY 1
         """,
-        [pid, ctx.season],
+        [ctx.season, ctx.as_of, shift.recent_from, *[PADRES_TEAM_ID] * 3],
     ).fetchall()
-    if len(rows) < 2 * _CHANGE_WINDOW_GAMES:
-        return None
-    prior, recent = (
-        rows[-2 * _CHANGE_WINDOW_GAMES : -_CHANGE_WINDOW_GAMES],
-        rows[-_CHANGE_WINDOW_GAMES:],
+    side = {bool(k): (float(ra), float(home), int(n)) for k, ra, home, n in rows}
+    if len(side) < 2:
+        return "Opposing pitchers and parks were not checked"
+    (ra1, h1, _), (ra0, h0, _) = side[True], side[False]
+    return (
+        f"Opponents since {shift.recent_from} allowed {ra1:.1f} runs a game on the season, against "
+        f"{ra0:.1f} before; home games were {h1:.0%} against {h0:.0%}. Neither is adjusted for"
     )
 
-    def _tally(window: list) -> tuple[int, int, list[float]]:
-        reaches = pa = 0
-        series: list[float] = []
-        for _, ab, hits, bb, hbp in window:
-            r, p = hits + bb + hbp, ab + bb + hbp
-            reaches += r
-            pa += p
-            series.append(r / p if p else 0.0)
-        return reaches, pa, series
 
-    r0, pa0, s0 = _tally(prior)
-    r1, pa1, s1 = _tally(recent)
-    if min(pa0, pa1) < _CHANGE_MIN_PA_PER_WINDOW:
-        return None
-    span = (str(recent[0][0]), str(recent[-1][0]))
-    return (r0, pa0), (r1, pa1), s0 + s1, span
+def _change_caveats(ctx: _Ctx, s: Shift, scale: int, unit: str) -> list[str]:
+    size, half = abs(s.recent - s.before) * scale, s.half * scale
+    places = 0 if scale == 1000 else 1
+    return [
+        f"{s.recent_n} recent against {s.before_n} earlier; recent through {s.recent_to}",
+        f"Allowing for every hitter, measure and date looked at, the change could be as small as "
+        f"{max(size - half, 0):.{places}f} {unit}. Shuffled seasons show a gap this large "
+        f"{'less than 1' if s.p_season < 0.01 else round(s.p_season * 100)}% of the time",
+        "The stretch was picked because it stands out, so expect part of the gap to fade",
+        _schedule_note(ctx, s),
+    ]
 
 
 def detect_change(ctx: _Ctx) -> StoryAngle | None:
-    """A batter whose recent on-base results break from his prior form.
+    """The hitter whose on-base, walk or strikeout rate changed during the season.
 
-    The honest claim is "results have changed," not "talent has changed": OBP over
-    a dozen games is far short of the ~460-PA OBP stabilization point, so the story
-    is gated on a two-proportion test (the windows must be statistically separable)
-    and framed and caveated as a results split, never a verdict on true talent.
+    His most recent stretch is compared with all his earlier games, at whatever split
+    stands out most. :mod:`detect.season_change` holds the bar, which already pays for
+    trying every split, hitter, measure and day.
     """
-    best: tuple[float, tuple] | None = None
-    for pid, name in zip(ctx.ids, _names(ctx), strict=False):
-        win = _change_windows(ctx, pid)
-        if win is None:
-            continue
-        (r0, pa0), (r1, pa1), series, span = win
-        obp0, obp1 = r0 / pa0, r1 / pa1
-        delta = _pts(obp1 - obp0)
-        _, p_real = _two_proportion(r0, pa0, r1, pa1)
-        if abs(delta) < _CHANGE_GATE_PTS or p_real < _CHANGE_MIN_PREAL:
-            continue
-        score = abs(delta) * p_real
-        if best is None or score > best[0]:
-            best = (score, (pid, name, obp0, obp1, delta, p_real, pa0, pa1, series, span))
-    if best is None:
+    leads = [t for t in _roster_plate_shifts(ctx) if t[2].cleared and _current(ctx, t[2])]
+    if not leads:
         return None
-
-    _, (pid, name, obp0, obp1, delta, p_real, pa0, pa1, series, span) = best
-    up = delta > 0
-    full = _full(name)
-    headline = (
-        f"{full}'s on-base is {'up' if up else 'down'} {abs(delta)} points over his recent stretch."
-    )
-    thesis = (
-        f"His last {_CHANGE_WINDOW_GAMES} games against the {_CHANGE_WINDOW_GAMES} before. "
-        f"By chance alone, someone on a roster usually moves {_CHANGE_GATE_PTS} points or more, "
-        "so this doesn't show he changed."
-    )
-    # prior/recent/P(real) are provenance until the dedicated before/after panel
-    # draws them; the headline delta is the one shown, audited claim for now.
-    stats = [
-        Stat(
-            "chg_prior",
-            round(obp0, 3),
-            "woba",
-            "prior-window OBP",
-            pa0,
-            "MLB Stats API",
-            shown=False,
-        ),
-        Stat(
-            "chg_recent",
-            round(obp1, 3),
-            "woba",
-            "recent-window OBP",
-            pa1,
-            "MLB Stats API",
-            shown=False,
-        ),
-        Stat("chg_delta", abs(delta), "pts", "points of OBP change", pa0 + pa1),
-        Stat(
-            "chg_preal",
-            round(p_real * 100),
-            "pct",
-            "confidence the split is real",
-            pa0 + pa1,
-            shown=False,
-        ),
-    ]
-    panels = [PanelSpec("sparkline", {"values": series, "span": span})]
+    pid, name, s = leads[0]
+    title, noun, good, scale, unit, label = _CHANGE_COPY[s.measure]
+    rose, full = s.z > 0, _full(name)
+    size = round(abs(s.recent - s.before) * scale, None if scale == 1000 else 1)
+    r = reliability(min(s.before_n, s.recent_n))
+    word = "up" if rose else "down"
+    n = s.before_n + s.recent_n
+    # The on-base change keeps its own key: the reconciler reads it in thousandths.
+    key = "chg_delta" if s.measure == "on_base" else "chg_rate_delta"
     return StoryAngle(
         key="change",
         subject=full,
-        title="ON-BASE UP" if up else "ON-BASE DOWN",
-        headline=headline,
-        thesis=thesis,
-        direction="up" if up else "down",
-        effect=abs(delta),
-        reliability=p_real,
+        title=f"{title} {word.upper()}",
+        headline=f"{full}'s {noun} is {word} {size} {unit} over his last {s.recent_games} games.",
+        thesis=(
+            f"His last {s.recent_games} games against everything before them this season. The gap "
+            "is larger than shuffled seasons produce. It shows his results changed, not why."
+        ),
+        direction="up" if rose == (good > 0) else "down",
+        effect=size,
+        reliability=r,
         interest=0.0,
-        tail=1.0 - p_real,
-        searched=len(ctx.ids),
-        shape={"baseline": obp0, "current": obp1},
-        confidence=confidence_tier(p_real),
+        tail=s.p_season,  # already counts the hitters, measures, splits and days
+        shape={"baseline": s.before, "current": s.recent},
+        confidence=confidence_tier(r),
         as_of=ctx.as_of,
         subject_id=pid,
-        panels=panels,
-        stats=stats,
-        caveats=[
-            f"{_CHANGE_WINDOW_GAMES}-game windows, {pa0 + pa1} PA — a results split, "
-            "not a talent verdict",
-            "OBP-class rate (SF/SH not in the game log); recent through " + span[1],
+        panels=[
+            PanelSpec(
+                "sparkline",
+                {
+                    "values": s.series,
+                    "span": (str(s.recent_from), str(s.recent_to)),
+                    "title": "HIS SEASON",
+                    "sub": f"{noun}, trailing 15 games",
+                    "note": f"recent stretch: {s.recent_from} to {s.recent_to}",
+                },
+            )
         ],
+        stats=[
+            Stat(
+                "chg_prior", round(s.before, 3), "woba", f"{label} before", s.before_n, shown=False
+            ),
+            Stat(
+                "chg_recent", round(s.recent, 3), "woba", f"{label} since", s.recent_n, shown=False
+            ),
+            Stat(key, size, "pts", f"{unit} of {label} change", n),
+            Stat("chg_games", s.recent_games, "count", "games in the recent stretch", n),
+        ],
+        caveats=_change_caveats(ctx, s, scale, unit),
+        supports=["change"],
     )
-
-
-# Contact-change gates. Where detect_change watches *results* (on-base outcomes),
-# this watches *contact quality* — xwOBA on contact (xwOBACON) from the batted-ball
-# expected-wOBA, which strips out luck and the defense. Per-BBE xwOBA is high
-# variance (an out ~0, a homer ~2), so the windows are compared with a Welch
-# two-sample test and the bar stays deliberately conservative.
-_CONTACT_WINDOW_BBE = 50  # batted balls per window in the pre-registered split
-_CONTACT_MIN_BBE = 40  # below this a window can't support a contact-quality claim
-_CONTACT_GATE_PTS = 50  # min |xwOBACON swing| in points to be worth telling
-_CONTACT_MIN_PREAL = 0.75  # min P(real) from the Welch test
-
-
-def _welch(prior: list[float], recent: list[float]) -> tuple[float, float]:
-    """Welch two-sample test on two xwOBACON windows.
-
-    Returns ``(delta, p_real)`` — the mean difference (recent minus prior) and the
-    two-sided confidence the means differ. ``(0.0, 0.0)`` if a window is too
-    small or has no spread.
-    """
-    n0, n1 = len(prior), len(recent)
-    if n0 < 2 or n1 < 2:
-        return 0.0, 0.0
-    m0, m1 = sum(prior) / n0, sum(recent) / n1
-    v0 = sum((x - m0) ** 2 for x in prior) / (n0 - 1)
-    v1 = sum((x - m1) ** 2 for x in recent) / (n1 - 1)
-    se = math.sqrt(v0 / n0 + v1 / n1)
-    if se == 0.0:
-        return m1 - m0, 0.0
-    t = (m1 - m0) / se
-    return m1 - m0, 2.0 * _normal_cdf(abs(t)) - 1.0
 
 
 def _contact_windows(ctx: _Ctx, pid: int) -> tuple[list[float], list[float], str] | None:
-    """Split a batter's chronological xwOBACON into prior/recent BBE windows."""
-    rows = ctx.conn.execute(
-        """
-        SELECT game_date, estimated_woba FROM statcast_batted_balls
-        WHERE player_id = ? AND season = ? AND game_type = 'R' AND estimated_woba IS NOT NULL
-        ORDER BY game_date, at_bat_number, pitch_number
-        """,
-        [pid, ctx.season],
-    ).fetchall()
-    if len(rows) < 2 * _CONTACT_MIN_BBE:
+    """A hitter's expected wOBA on contact before and since his strongest split."""
+    s = contact_shift(ctx.conn, pid, ctx.season, ctx.as_of)
+    if s is None:
         return None
-    window = rows[-2 * _CONTACT_WINDOW_BBE :]
-    split = len(window) // 2
-    prior = [float(w) for _, w in window[:split]]
-    recent = [float(w) for _, w in window[split:]]
-    if min(len(prior), len(recent)) < _CONTACT_MIN_BBE:
-        return None
-    return prior, recent, str(window[-1][0])
+    return [s.before] * s.before_n, [s.recent] * s.recent_n, str(s.recent_to)
 
 
 def detect_contact_change(ctx: _Ctx) -> StoryAngle | None:
-    """A batter whose quality of contact (xwOBACON) has genuinely shifted.
+    """The hitter whose contact quality (expected wOBA on contact) changed during the season.
 
-    Deeper than detect_change's on-base results: this reads the expected wOBA of
-    his batted balls, so it tracks how hard and how well he's squaring the ball up
-    — net of luck and defense. Per-BBE xwOBA is noisy, so the windows must clear a
-    Welch two-sample test, and the story is contact quality, not a talent verdict.
+    Same test and same bar as :func:`detect_change`, on batted balls instead of results.
     """
-    best: tuple[float, tuple] | None = None
-    for pid, name in zip(ctx.ids, _names(ctx), strict=False):
-        win = _contact_windows(ctx, pid)
-        if win is None:
-            continue
-        prior, recent, last_day = win
-        delta_raw, p_real = _welch(prior, recent)
-        delta = _pts(delta_raw)
-        if abs(delta) < _CONTACT_GATE_PTS or p_real < _CONTACT_MIN_PREAL:
-            continue
-        score = abs(delta) * p_real
-        if best is None or score > best[0]:
-            best = (score, (pid, name, prior, recent, delta, p_real, last_day))
-    if best is None:
-        return None
-
-    _, (pid, name, prior, recent, delta, p_real, last_day) = best
-    up = delta > 0
-    full = _full(name)
-    m0, m1 = sum(prior) / len(prior), sum(recent) / len(recent)
-    n_bbe = len(prior) + len(recent)
-    headline = (
-        f"{full} is squaring it up: {abs(delta)} points of expected wOBA on contact, lately."
-        if up
-        else f"{full}'s contact has gone soft — {abs(delta)} points of expected wOBA on contact."
-    )
-    thesis = (
-        "This is the quality of contact, not the luck — the expected wOBA on his "
-        "batted balls has moved, net of where the fielders stood."
-    )
-    stats = [
-        Stat("cc_prior", round(m0, 3), "woba", "prior xwOBACON", len(prior), shown=False),
-        Stat("cc_recent", round(m1, 3), "woba", "recent xwOBACON", len(recent), shown=False),
-        Stat("cc_delta", abs(delta), "pts", "points of xwOBACON change", n_bbe),
-        Stat(
-            "cc_preal",
-            round(p_real * 100),
-            "pct",
-            "confidence the shift is real",
-            n_bbe,
-            shown=False,
-        ),
+    shifts = [
+        (pid, name, s)
+        for pid, name in zip(ctx.ids, _names(ctx), strict=False)
+        if (s := contact_shift(ctx.conn, pid, ctx.season, ctx.as_of)) is not None
+        and s.cleared
+        and _current(ctx, s)
     ]
-    panels = [PanelSpec("sparkline", {"values": prior + recent, "span": ("", last_day)})]
+    if not shifts:
+        return None
+    pid, name, s = max(shifts, key=lambda t: abs(t[2].z))
+    up, full, delta = s.z > 0, _full(name), abs(_pts(s.recent - s.before))
+    r = reliability(min(s.before_n, s.recent_n))
+    n = s.before_n + s.recent_n
     return StoryAngle(
         key="contact_change",
         subject=full,
-        title="SQUARING IT UP" if up else "LOSING THE BARREL",
-        headline=headline,
-        thesis=thesis,
+        title="BETTER CONTACT" if up else "WEAKER CONTACT",
+        headline=(
+            f"{full}'s expected wOBA on contact is {'up' if up else 'down'} {delta} points over "
+            f"his last {s.recent_games} games."
+        ),
+        thesis=(
+            "Expected wOBA on contact reads exit velocity and launch angle, so fielders are not "
+            "in it. The gap is larger than shuffled seasons produce. It doesn't say why."
+        ),
         direction="up" if up else "down",
-        effect=abs(delta),
-        reliability=p_real,
+        effect=delta,
+        reliability=r,
         interest=0.0,
-        tail=1.0 - p_real,
-        searched=len(ctx.ids),
-        shape={"baseline": m0, "current": m1},
-        confidence=confidence_tier(p_real),
+        tail=s.p_season,  # already counts the hitters, measures, splits and days
+        shape={"baseline": s.before, "current": s.recent},
+        confidence=confidence_tier(r),
         as_of=ctx.as_of,
         subject_id=pid,
-        panels=panels,
-        stats=stats,
-        caveats=[
-            f"{n_bbe} batted balls in two windows — contact quality, not a talent verdict",
-            "xwOBA on contact (excludes walks/strikeouts); recent through " + last_day,
+        panels=[
+            PanelSpec(
+                "sparkline",
+                {
+                    "values": s.series,
+                    "span": (str(s.recent_from), str(s.recent_to)),
+                    "title": "HIS SEASON",
+                    "sub": "xwOBA on contact, trailing 15 games",
+                    "note": f"recent stretch: {s.recent_from} to {s.recent_to}",
+                },
+            )
         ],
+        stats=[
+            Stat(
+                "cc_prior", round(s.before, 3), "woba", "xwOBACON before", s.before_n, shown=False
+            ),
+            Stat(
+                "cc_recent", round(s.recent, 3), "woba", "xwOBACON since", s.recent_n, shown=False
+            ),
+            Stat("cc_delta", delta, "pts", "points of xwOBACON change", n),
+            Stat("cc_games", s.recent_games, "count", "games in the recent stretch", n),
+        ],
+        caveats=_change_caveats(ctx, s, 1000, "points"),
+        supports=["change"],
     )
 
 
@@ -1375,7 +1315,6 @@ def detect_pitcher_luck(ctx: _Ctx) -> StoryAngle | None:
 # against a NON-team cohort's Δ (per feedback_league_control_causation) and ask
 # whether the residual is large versus normal player-to-player drift (its spread).
 _LEAGUE_CTRL_MIN_PA = 30  # PA floor per window, for both the subject and cohort members
-_LEAGUE_CTRL_Z_GATE = 1.5  # |residual / cohort drift SD| to clear (~0.87 two-sided)
 _LEAGUE_CTRL_MIN_PTS = 40  # min |controlled change| in OBP points to be worth telling
 
 
@@ -1455,37 +1394,51 @@ def detect_league_control(ctx: _Ctx) -> StoryAngle | None:
     if drift is None:
         return None
     lg_mean, lg_sd, n_cohort, ((p_start, p_end), (r_start, r_end)) = drift
+    if date.fromisoformat(r_end) > ctx.as_of:
+        return None  # the cohort's window holds games after the date asked
     best: tuple[float, tuple] | None = None
     for pid, name in zip(ctx.ids, _names(ctx), strict=False):
+        # The cohort's fixed windows cannot tell noise from change for a hitter picked off a
+        # roster, so his own change must first clear the season-wide bar.
+        shift = max(
+            (
+                s
+                for s in plate_shifts(ctx.conn, pid, ctx.season, ctx.as_of)
+                if s.measure == "on_base" and s.cleared and _current(ctx, s)
+            ),
+            key=lambda s: abs(s.z),
+            default=None,
+        )
+        if shift is None:
+            continue
         obp0, pa0 = _subject_window_obp(ctx, pid, p_start, p_end)
         obp1, pa1 = _subject_window_obp(ctx, pid, r_start, r_end)
         if obp0 is None or obp1 is None or min(pa0, pa1) < _LEAGUE_CTRL_MIN_PA:
             continue
         residual = (obp1 - obp0) - lg_mean  # change net of league drift
         z = residual / lg_sd
-        if abs(_pts(residual)) < _LEAGUE_CTRL_MIN_PTS or abs(z) < _LEAGUE_CTRL_Z_GATE:
+        if abs(_pts(residual)) < _LEAGUE_CTRL_MIN_PTS or (residual > 0) != (shift.z > 0):
             continue
         score = abs(z)
         if best is None or score > best[0]:
-            best = (score, (pid, name, obp0, obp1, residual, z, pa0 + pa1))
+            best = (score, (pid, name, obp0, obp1, residual, z, pa0 + pa1, shift))
     if best is None:
         return None
 
-    _, (pid, name, obp0, obp1, residual, z, pa) = best
+    _, (pid, name, obp0, obp1, residual, z, pa, shift) = best
     up = residual > 0
     full = _full(name)
     res_pts = abs(_pts(residual))
     raw_pts = abs(_pts(obp1 - obp0))
     lg_pts = _pts(lg_mean)
-    r = 2.0 * _normal_cdf(abs(z)) - 1.0  # confidence the residual is real
+    r = reliability(pa)
     headline = (
-        f"Even with the league hitting, {full} is {res_pts} points of on-base above the field."
-        if up
-        else f"This isn't the league cooling: {full} is {res_pts} points of on-base below it."
+        f"{full}'s on-base is {'up' if up else 'down'} {res_pts} points "
+        "more than the league's moved."
     )
     thesis = (
-        f"His on-base moved {raw_pts} points while the league drifted {lg_pts:+d}. "
-        f"Net of that, the swing is {abs(z):.1f} SDs past normal player-to-player drift — it's him."
+        f"His on-base moved {raw_pts} points while the league drifted {lg_pts:+d}, so the league "
+        "doesn't explain it. Who pitched to him and where were not checked."
     )
     stats = [
         Stat("lc_residual", res_pts, "pts", "points net of league drift", pa),
@@ -1496,15 +1449,14 @@ def detect_league_control(ctx: _Ctx) -> StoryAngle | None:
     return StoryAngle(
         key="league_control",
         subject=full,
-        title="NOT THE LEAGUE — HIM" if up else "NOT THE LEAGUE, JUST HIM",
+        title="PAST THE LEAGUE'S DRIFT",
         headline=headline,
         thesis=thesis,
         direction="up" if up else "down",
         effect=res_pts,
         reliability=r,
         interest=0.0,
-        tail=1.0 - r,
-        searched=len(ctx.ids),
+        tail=shift.p_season,  # already counts the hitters, measures, splits and days
         shape={"league_delta": float(lg_pts)},
         confidence=confidence_tier(r),
         as_of=ctx.as_of,
@@ -1526,6 +1478,7 @@ def detect_league_control(ctx: _Ctx) -> StoryAngle | None:
             f"controlled vs {n_cohort} non-Padres hitters",
             "OBP-class rate; calendar-matched windows; a results swing, not a talent verdict",
         ],
+        supports=["change"],
     )
 
 
@@ -1544,6 +1497,20 @@ def _names(ctx: _Ctx) -> list[str]:
 # once shuffled seasons run through discover() lead with its claim at most 5% of the
 # time; none has yet (ADR-018).
 NOISE_TESTED: frozenset[str] = frozenset()
+
+# These read season-to-date tables that carry no date, so asked about a past day they
+# would answer with games played after it.
+_SEASON_TOTAL_DETECTORS = frozenset(
+    {
+        "detect_team_luck",
+        "detect_manager_case",
+        "detect_manager_history",
+        "detect_player_luck",
+        "detect_approach_outlier",
+        "detect_power_outlier",
+        "detect_pitcher_luck",
+    }
+)
 
 _DETECTORS = (
     detect_team_luck,
@@ -1676,11 +1643,22 @@ def discover(
     if ctx is None:
         return []
     found: list[StoryAngle] = []
+    newest = _newest_game(ctx)
+    past = newest is not None and ctx.as_of < newest
+    if past:
+        logger.warning(
+            "discover: games run through %s, so season totals are not used for %s",
+            newest,
+            ctx.as_of,
+        )
     for detector in _DETECTORS:
+        if past and detector.__name__ in _SEASON_TOTAL_DETECTORS:
+            continue
         try:
             angle = detector(ctx)
-        except duckdb.Error:
-            continue  # a missing table for one lens never kills the rest
+        except duckdb.Error as exc:  # a missing table for one lens never kills the rest
+            logger.warning("discover: %s could not run: %s", detector.__name__, exc)
+            continue
         if angle is not None:
             found.append(angle)
     _apply_park_caveat(conn, found)

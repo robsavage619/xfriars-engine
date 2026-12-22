@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 from dataclasses import replace
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from typing import TYPE_CHECKING
+
+import numpy as np
 
 from padres_analytics.detect.angles import (
     REGRESSION_PA_PRIOR,
@@ -17,6 +19,7 @@ from padres_analytics.detect.angles import (
     regress,
     reliability,
 )
+from padres_analytics.detect.season_change import BAR, strongest_split
 from padres_analytics.render.story_infographic import audit_rendered, compose
 
 if TYPE_CHECKING:
@@ -233,54 +236,111 @@ def test_injured_players_are_not_featured(padres_db: duckdb.DuckDBPyConnection) 
     assert not any("Hurt" in s or "Slugger" in s for s in subjects)
 
 
-def _games(
+def _season(
     conn: duckdb.DuckDBPyConnection,
     pid: int,
     name: str,
-    lines: list[tuple[int, int]],
-    start_day: int = 1,
+    hits: list[int],
+    *,
+    walks: list[int] | None = None,
+    start: date = date(2026, 4, 1),
 ) -> None:
-    """Insert sequential single-game (ab, hits) lines for a batter from June `start_day`."""
-    for i, (ab, h) in enumerate(lines):
-        conn.execute(
-            "INSERT INTO player_game_batting (player_id, player_name, season, game_date, "
-            "game_pk, ab, hits, bb, hbp, source, ingested_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
-            [pid, name, 2026, f"2026-06-{start_day + i:02d}", 7000 + i, ab, h, 0, 0, "t", _NOW],
-        )
+    """One game a day from ``start``: four at-bats, plus any walks."""
+    rows = [
+        (pid, name, 2026, start + timedelta(days=i), 7000 + i, 4, h, w, 0, "t", _NOW)
+        for i, (h, w) in enumerate(zip(hits, walks or [0] * len(hits), strict=True))
+    ]
+    conn.executemany(
+        "INSERT INTO player_game_batting (player_id, player_name, season, game_date, "
+        "game_pk, ab, hits, bb, hbp, source, ingested_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+        rows,
+    )
 
 
-def test_change_fires_on_a_separable_split(padres_db: duckdb.DuckDBPyConnection) -> None:
-    """A batter ice-cold then red-hot over two full windows surfaces a change story."""
-    _aux(padres_db)
+def _change_store(conn: duckdb.DuckDBPyConnection) -> None:
+    _aux(conn)
     for i in range(6):
-        _expected(padres_db, 900 + i, f"League, G{i}", 300, 0.320, 0.322)
-    padres_db.execute("INSERT INTO team_rosters VALUES (1, 'Tatis Jr., Fernando')")
-    cold = [(4, 0)] * 15  # ~.000 over 60 AB
-    hot = [(4, 2)] * 15  # ~.500 over 60 AB
-    _games(padres_db, 1, "Tatis Jr., Fernando", cold + hot)
+        _expected(conn, 900 + i, f"League, G{i}", 300, 0.320, 0.322)
+    conn.execute("INSERT INTO team_rosters VALUES (1, 'Tatis Jr., Fernando')")
+    conn.execute("INSERT INTO team_rosters VALUES (2, 'Steady, Sam')")
 
-    angles = discover(padres_db, 2026, as_of=date(2026, 6, 25))
-    chg = next((a for a in angles if a.key == "change"), None)
-    assert chg is not None
-    assert chg.direction == "up"
-    assert chg.title == "ON-BASE UP"
-    assert "switch" not in chg.headline and "real" not in chg.thesis
-    assert chg.reliability >= 0.80  # p_real gate
+
+_COLD, _HOT = [1, 1, 1, 0], [2, 2, 2, 1]  # .188 and .438 over four-game cycles
+
+
+def test_change_names_the_hitter_whose_rate_moved(padres_db: duckdb.DuckDBPyConnection) -> None:
+    """Sixty cold games then forty-eight hot ones: right hitter, right sign, licensed (A1-1)."""
+    _change_store(padres_db)
+    _season(padres_db, 1, "Tatis Jr., Fernando", _COLD * 15 + _HOT * 12)
+    _season(padres_db, 2, "Steady, Sam", [1, 2, 0, 1] * 27)
+    chg = next(a for a in discover(padres_db, 2026, as_of=date(2026, 7, 18)) if a.key == "change")
+    assert (chg.subject, chg.direction, chg.title) == ("Fernando Tatis Jr.", "up", "ON-BASE UP")
+    assert chg.supports == ["change"]
+    stats = {s.key: s.value for s in chg.stats}
+    assert stats["chg_games"] == 48 and stats["chg_delta"] == 250
+    assert "not why" in chg.thesis and "confidence" not in " ".join(s.label for s in chg.stats)
+    assert any("not checked" in c for c in chg.caveats)  # no schedule on file
+    assert chg.tail is not None and chg.tail <= 0.05
     assert not audit_angle(chg)
 
 
-def test_change_rejects_noise_and_small_samples(padres_db: duckdb.DuckDBPyConnection) -> None:
-    """Steady production, and a big swing on too few PA, both yield no change story."""
-    _aux(padres_db)
-    for i in range(6):
-        _expected(padres_db, 900 + i, f"League, G{i}", 300, 0.320, 0.322)
-    padres_db.execute("INSERT INTO team_rosters VALUES (1, 'Steady, Sam')")
-    padres_db.execute("INSERT INTO team_rosters VALUES (2, 'Tiny, Tim')")
-    _games(padres_db, 1, "Steady, Sam", [(4, 1)] * 30)  # flat .250 over two full windows
-    _games(padres_db, 2, "Tiny, Tim", [(1, 0)] * 15 + [(1, 1)] * 15)  # huge swing, 15 PA/window
+def test_change_reads_walks_and_keeps_them_apart_from_on_base(
+    padres_db: duckdb.DuckDBPyConnection,
+) -> None:
+    """Walks rise while hits fall as much: on-base barely moves and the walk rate is named."""
+    _change_store(padres_db)
+    hits, walks = [2, 1, 1, 2] * 15 + [1, 0, 1, 1] * 14, [0] * 60 + [1, 1, 0, 1] * 14
+    _season(padres_db, 1, "Tatis Jr., Fernando", hits, walks=walks)
+    chg = next(a for a in discover(padres_db, 2026, as_of=date(2026, 7, 26)) if a.key == "change")
+    assert chg.title == "WALKS UP" and "walk rate is up 15.8 percentage points" in chg.headline
+    assert not audit_angle(chg)
 
-    angles = discover(padres_db, 2026, as_of=date(2026, 6, 25))
-    assert not any(a.key == "change" for a in angles)
+
+def test_change_stays_quiet_on_noise_thin_samples_and_old_stretches(
+    padres_db: duckdb.DuckDBPyConnection,
+) -> None:
+    """A 15-game burst, once 'high confidence', is what chance does somewhere on a roster."""
+    _change_store(padres_db)
+    _season(padres_db, 2, "Steady, Sam", [1, 2, 0, 1] * 15 + [0, 1, 0, 1] * 4 + [2, 2, 2, 1] * 4)
+    assert not any(a.key == "change" for a in discover(padres_db, 2026, as_of=date(2026, 6, 23)))
+    _season(padres_db, 1, "Tatis Jr., Fernando", _COLD * 15 + _HOT * 12)  # last game July 17
+    late = discover(padres_db, 2026, as_of=date(2026, 8, 5))
+    assert not any(a.key == "change" for a in late)
+
+
+def test_discover_on_a_past_date_reads_no_later_game(padres_db: duckdb.DuckDBPyConnection) -> None:
+    """Asked about June 15, the answer is the one a store cut at June 15 gives (A5-16, A3-11)."""
+    _change_store(padres_db)
+    _expected(padres_db, 1, "Tatis Jr., Fernando", 400, 0.260, 0.350)  # season totals, undated
+    _season(padres_db, 1, "Tatis Jr., Fernando", _HOT * 10 + _COLD * 20)
+    asked = date(2026, 6, 15)
+    whole = discover(padres_db, 2026, as_of=asked)
+    assert not any(a.key == "player_luck" for a in whole)  # totals hold games after June 15
+    assert any(a.key == "player_luck" for a in discover(padres_db, 2026, as_of=date(2026, 8, 1)))
+    padres_db.execute("DELETE FROM player_game_batting WHERE game_date > ?", [asked])
+    totals = ("player_luck", "team_luck")
+    cut = [a for a in discover(padres_db, 2026, as_of=asked) if a.key not in totals]
+    assert [(a.key, a.stats, a.caveats) for a in whole] == [
+        (a.key, a.stats, a.caveats) for a in cut
+    ]
+    assert whole and all(s.value <= 76 for a in whole for s in a.stats if s.key == "chg_games")
+
+
+def test_the_season_bar_already_pays_for_the_search() -> None:
+    """Shuffled club-seasons looked at through the year rarely clear it; the old rule nearly always
+    did (936 of 1,000)."""
+    rng = np.random.default_rng(4)
+    fired = 0
+    for _ in range(30):
+        club = [rng.binomial(4, p, 150) for p in rng.normal(0.32, 0.03, 11)]
+        pa = np.full(150, 4.0)
+        fired += any(
+            (hit := strongest_split(x[:n].astype(float), pa[:n], 100, 150, None)) is not None
+            and abs(hit[1]) >= BAR
+            for x in club
+            for n in range(65, 151, 3)
+        )
+    assert fired <= 3
 
 
 def _pitching(
@@ -366,6 +426,7 @@ def test_pitcher_luck_needs_innings_and_a_constant(padres_db: duckdb.DuckDBPyCon
     )
 
 
+_LC_START = date(2026, 3, 30)
 _PRIOR = ("2026-05-01", "2026-05-25")
 _RECENT = ("2026-05-26", "2026-06-19")
 
@@ -412,13 +473,11 @@ def test_league_control_isolates_a_player_from_league_drift(
     for i in range(30):
         _league_window(padres_db, 1000 + i, "prior", 100, 30)
         _league_window(padres_db, 1000 + i, "recent", 100, 28 + (i % 9))  # mean ~.32, real spread
-    # The Padre: scorching prior window, ice-cold recent window — a big personal swing.
+    # The Padre: hot through May 25, then cold, by enough to clear the season-wide bar.
     padres_db.execute("INSERT INTO team_rosters VALUES (1, 'Subject, Sam')")
-    for _ in range(6):
-        _subject_games(padres_db, 1, "prior", 10, 5)  # .500 over 60 AB
-        _subject_games(padres_db, 1, "recent", 10, 2)  # .200 over 60 AB
+    _season(padres_db, 1, "Subject, Sam", _HOT * 14 + _COLD * 12, start=_LC_START)
 
-    angles = discover(padres_db, 2026, as_of=date(2026, 6, 25))
+    angles = discover(padres_db, 2026, as_of=date(2026, 7, 11))
     lc = next((a for a in angles if a.key == "league_control"), None)
     assert lc is not None
     assert "Sam" in lc.subject
@@ -426,6 +485,25 @@ def test_league_control_isolates_a_player_from_league_drift(
     assert not audit_angle(lc)
     # the controlled (residual) change is reported, distinct from the raw change
     assert any(s.key == "lc_residual" for s in lc.stats)
+    assert "it's him" not in lc.thesis and "not checked" in lc.thesis
+
+
+def test_league_control_ignores_a_window_gap_that_chance_produces(
+    padres_db: duckdb.DuckDBPyConnection,
+) -> None:
+    """120 points between two fixed windows used to read as "it's him" (A5-02)."""
+    _aux(padres_db)
+    for i in range(6):
+        _expected(padres_db, 900 + i, f"League, G{i}", 300, 0.320, 0.322)
+    for i in range(30):
+        _league_window(padres_db, 1000 + i, "prior", 100, 30)
+        _league_window(padres_db, 1000 + i, "recent", 100, 28 + (i % 9))
+    padres_db.execute("INSERT INTO team_rosters VALUES (1, 'Subject, Sam')")
+    _season(
+        padres_db, 1, "Subject, Sam", [1, 2, 1, 1] * 14 + [1, 1, 0, 1] * 7, start=date(2026, 3, 30)
+    )
+    found = discover(padres_db, 2026, as_of=date(2026, 6, 25))
+    assert not any(a.key == "league_control" for a in found)
 
 
 def test_league_control_noops_without_cohort(padres_db: duckdb.DuckDBPyConnection) -> None:
@@ -443,33 +521,31 @@ def test_league_control_noops_without_cohort(padres_db: duckdb.DuckDBPyConnectio
 
 
 def _bbe(conn: duckdb.DuckDBPyConnection, pid: int, name: str, woba_seq: list[float]) -> None:
-    """Insert a chronological sequence of batted balls (xwOBA on contact) for a hitter."""
+    """Batted balls in order, two a game from April 1 (xwOBA on contact)."""
     for i, w in enumerate(woba_seq):
         conn.execute(
             "INSERT INTO statcast_batted_balls (player_id, player_name, season, game_type, "
             "game_date, game_pk, at_bat_number, pitch_number, estimated_woba) "
             "VALUES (?,?,?,?,?,?,?,?,?)",
-            [pid, name, 2026, "R", "2026-06-01", 1, i, 1, w],
+            [pid, name, 2026, "R", date(2026, 4, 1) + timedelta(days=i // 2), i // 2, i, 1, w],
         )
 
 
 def test_contact_change_fires_on_a_real_quality_shift(
     padres_db: duckdb.DuckDBPyConnection,
 ) -> None:
-    """Soft contact turning loud over two BBE windows surfaces, audited."""
+    """Weak contact turning loud surfaces, licensed as a change and nothing more."""
     _aux(padres_db)
     for i in range(6):
         _expected(padres_db, 900 + i, f"League, G{i}", 300, 0.320, 0.322)
     padres_db.execute("INSERT INTO team_rosters VALUES (1, 'Tatis Jr., Fernando')")
-    soft = [0.10, 0.20] * 25  # 50 BBE, ~.150 xwOBACON
-    loud = [0.55, 0.65] * 25  # 50 BBE, ~.600 xwOBACON
-    _bbe(padres_db, 1, "Tatis Jr., Fernando", soft + loud)
+    _bbe(padres_db, 1, "Tatis Jr., Fernando", [0.05, 0.45] * 50 + [0.25, 0.75] * 60)
 
-    angles = discover(padres_db, 2026, as_of=date(2026, 6, 25))
+    angles = discover(padres_db, 2026, as_of=date(2026, 7, 20))
     cc = next((a for a in angles if a.key == "contact_change"), None)
     assert cc is not None
-    assert cc.direction == "up"
-    assert cc.title == "SQUARING IT UP"
+    assert cc.direction == "up" and cc.supports == ["change"]
+    assert cc.title == "BETTER CONTACT"
     assert not audit_angle(cc)
 
 
