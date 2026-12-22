@@ -143,6 +143,7 @@ def _run_metric(
     padres: set[int],
     min_n: int,
     park_by_player: dict[int, ParkFactor] | None = None,
+    tests: Counter[str] | None = None,
 ) -> list[_Hit]:
     """Run all declared lenses for one metric against qualifying Padre players.
 
@@ -155,6 +156,7 @@ def _run_metric(
         park_by_player: Home-park factor per player, used only when the metric
             declares ``park_adjusted``. Absent or empty leaves the leaderboard
             raw — an unadjusted ranking is honest, a half-adjusted one is not.
+        tests: Tally of lenses run per metric family, added to in place.
 
     Returns:
         List of _Hit objects from all fired lenses.
@@ -171,7 +173,7 @@ def _run_metric(
                 unmapped,
                 len(rows),
             )
-    return lenses_over_rows(metric, rows, src, year, padres, min_n)
+    return lenses_over_rows(metric, rows, src, year, padres, min_n, tests=tests)
 
 
 def lenses_over_rows(
@@ -182,6 +184,7 @@ def lenses_over_rows(
     padres: set[int],
     min_n: int,
     sample_sizes: dict[int, int] | None = None,
+    tests: Counter[str] | None = None,
 ) -> list[_Hit]:
     """Apply a metric's declared lenses to a pre-fetched leaderboard.
 
@@ -198,6 +201,8 @@ def lenses_over_rows(
         sample_sizes: Optional per-player observation counts. Supplied by
             event-grain fetches, where the player's own denominator — not the
             size of the league — is what shrinkage should rest on.
+        tests: Tally of lenses run per metric family, added to in place. A lens that finds
+            nothing returns no hit, so the hits alone understate the search.
 
     Returns:
         List of _Hit objects from all fired lenses.
@@ -225,6 +230,8 @@ def lenses_over_rows(
         return []
 
     hits: list[_Hit] = []
+    tests = Counter() if tests is None else tests
+    family = metric_family(metric.id)
 
     for rank, (pid, pname, val) in enumerate(rows, start=1):
         if pid not in padres:
@@ -271,6 +278,7 @@ def lenses_over_rows(
                 )
 
             elif lens_name == "milestone_proximity":
+                tests[family] += len(metric.milestones)
                 for threshold in metric.milestones:
                     mlr = milestone_proximity_lens(
                         focal_value=val,
@@ -300,7 +308,9 @@ def lenses_over_rows(
 
             else:
                 logger.debug("scan: unknown lens '%s' for metric=%s", lens_name, metric.id)
+                continue
 
+            tests[family] += 1
             if lr is not None:
                 hits.append(
                     _Hit(
@@ -593,6 +603,7 @@ def _scan_aggregates(
     year: int,
     padres: set[int],
     scan_cfg: ScanConfig,
+    tests: Counter[str],
 ) -> list[_Hit]:
     """Run pitch-level rate metrics, both overall and per curated split."""
     from padres_analytics.detect.aggregates import BATTER_AGGS, fetch_agg_rows
@@ -617,10 +628,9 @@ def _scan_aggregates(
                 spec = spec.model_copy(update={"coverage": f"{year}, {split.display()}"})  # type: ignore[union-attr]
             else:
                 spec = spec.model_copy(update={"coverage": str(year)})
-            for hit in lenses_over_rows(
-                spec, rows, src, year, padres, scan_cfg.min_observation_n, sample_sizes=sizes
-            ):
-                hits.append(hit)
+            hits += lenses_over_rows(
+                spec, rows, src, year, padres, scan_cfg.min_observation_n, sizes, tests
+            )
     return hits
 
 
@@ -629,6 +639,7 @@ def _scan_contrasts(
     year: int,
     padres: set[int],
     as_of: date,
+    tests: Counter[str],
 ) -> list[StatCandidate]:
     """Rank each Padre's split gaps against the league distribution of that gap."""
     from padres_analytics.detect.aggregates import BATTER_AGGS, population_label
@@ -658,6 +669,7 @@ def _scan_contrasts(
             for row in population:
                 if row.player_id not in padres:
                     continue
+                tests["split contrasts"] += 1
                 lr = split_contrast_lens(
                     focal=row,
                     population=population,
@@ -1098,6 +1110,7 @@ class GenericScanner:
                 as_of.year,
             )
 
+        tests: Counter[str] = Counter()  # lenses run per family, whether or not they fired
         for metric in metrics:
             metric_year = max_year(conn, metric.table)
             if metric_year is None:
@@ -1119,6 +1132,7 @@ class GenericScanner:
                 padres,
                 scan_cfg.min_observation_n,
                 park_by_player,
+                tests,
             )
             logger.debug("scan: metric=%s year=%d hits=%d", metric.id, metric_year, len(hits))
             all_hits.extend(hits)
@@ -1131,11 +1145,11 @@ class GenericScanner:
             roster_year = event_year if event_year <= as_of.year else as_of.year
             event_padres = available_padre_ids(conn, roster_year)
             if event_padres:
-                agg_hits = _scan_aggregates(conn, event_year, event_padres, scan_cfg)
+                agg_hits = _scan_aggregates(conn, event_year, event_padres, scan_cfg, tests)
                 logger.info("scan: %d pitch-level aggregate hit(s)", len(agg_hits))
                 all_hits.extend(agg_hits)
 
-                contrast_candidates = _scan_contrasts(conn, event_year, event_padres, as_of)
+                contrast_candidates = _scan_contrasts(conn, event_year, event_padres, as_of, tests)
                 logger.info("scan: %d split-contrast candidate(s)", len(contrast_candidates))
 
         # Career baselines: the same player against his own past, not the league.
@@ -1144,30 +1158,31 @@ class GenericScanner:
         if season_padres:
             shift_candidates = _scan_career_shifts(conn, season, season_padres, as_of)
             logger.info("scan: %d career-shift candidate(s)", len(shift_candidates))
+            tests["career shifts"] += len(shift_candidates)  # misses are not reported to us
             contrast_candidates = [*contrast_candidates, *shift_candidates]
 
         if not all_hits and not contrast_candidates:
             self.last_gates = {"hits": 0, "contrasts": 0}
             return []
 
-        # Contrast candidates are built directly rather than as _Hits, so they
-        # would otherwise sit outside the day's multiplicity accounting. The
-        # battery is every comparison the engine ran today, not just the ones
-        # that happen to flow through one code path.
-        battery_size = len(all_hits) + len(contrast_candidates)
+        # Every comparison run today, including those that found nothing and the
+        # contrasts, which are built directly rather than as _Hits.
+        battery_size = tests.total()
 
         # Gate: rarity floor, then dedup to ONE strongest hit per (player, metric).
         # Collapsing across lenses kills the "same player, same metric, 3 cards" spam.
         floored = [h for h in all_hits if h.lens_result.rarity >= scan_cfg.min_rarity]
         above_floor = len(floored)
         largest_population = max((h.population_size for h in all_hits), default=0)
-        family_tests = Counter(metric_family(h.metric.id) for h in all_hits)
-        floored = self._apply_fdr(floored, scan_cfg, battery_size, largest_population, family_tests)
+        floored = self._apply_fdr(floored, scan_cfg, battery_size, largest_population, tests)
         after_fdr = len(floored)
-        # What strict mode would keep, on the record even while nothing is refused.
-        strict_cfg = scan_cfg.model_copy(update={"fdr_mode": "strict"})
-        fdr_survivors = len(
-            self._apply_fdr(floored, strict_cfg, battery_size, largest_population, family_tests)
+        # On the record even while nothing is refused: what clears the correction. Strict
+        # mode keeps more, because it passes a family too large to correct straight through.
+        by_family: dict[str, list[float]] = {}
+        for h in floored:
+            by_family.setdefault(metric_family(h.metric.id), []).append(h.lens_result.rarity)
+        fdr_survivors = sum(
+            len(bh_surviving_indices(r, scan_cfg.fdr_alpha, tests[f])) for f, r in by_family.items()
         )
         best: dict[tuple[int, str], _Hit] = {}
         for h in floored:
@@ -1282,6 +1297,7 @@ class GenericScanner:
             "contrasts": len(contrast_candidates),
             "above_rarity_floor": above_floor,
             "after_fdr": after_fdr,
+            "tests_run": battery_size,
             "fdr_survivors": fdr_survivors,
             "after_dedup": len(surviving_hits),
             "candidates_built": len(candidates),

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections import Counter
+
 import pytest
 
 from padres_analytics.detect.lenses import (
@@ -157,3 +159,13 @@ def test_the_shipped_registry_declares_nothing_it_cannot_do() -> None:
     from padres_analytics.detect.registry import load_registry
 
     assert load_registry().metrics  # raises if any flag is inert
+
+
+def test_a_lens_that_finds_nothing_is_still_a_test_that_was_run() -> None:
+    """Counting only the lenses that fired let noise through the correction (A3-02)."""
+    rows = [(i, f"P{i}", 1.0 - i / 100) for i in range(100)]
+    tests: Counter[str] = Counter()
+    middling = set(range(45, 55))
+    spec = _spec(lenses=["extremeness", "rank"])
+    assert lenses_over_rows(spec, rows, "src", 2026, middling, min_n=1, tests=tests) == []
+    assert tests.total() == 20
