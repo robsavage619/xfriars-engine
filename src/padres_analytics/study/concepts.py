@@ -126,6 +126,19 @@ _FILLER = frozenset(
     statistic statistics stat stats read reads tells better worse
     """.split()  # noqa: SIM905
 )
+# Opposites the lists above flatten: naming one end is a different question from the other.
+_POLES = tuple(
+    (axis, re.compile(rf"\b({low})\b"), re.compile(rf"\b({high})\b"))
+    for axis, low, high in (
+        ("age", "young|younger|youngest|new|rookies?", "old|older|oldest|aging|veterans?"),
+        ("amount", "low|lower|lowest|less|least|few|fewer|short|shorter|slow|slower|weak",
+         "high|higher|highest|more|most|long|longer|fast|faster|strong|hard|harder"),
+        ("direction", "decreas\\w*|declin\\w*|drop\\w*|fall\\w*|los\\w+|down",
+         "increas\\w*|improv\\w*|ris\\w+|gain\\w*|up"),
+        ("half", "first half|early|april|may", "second half|late|august|september"),
+        ("place", "away|road", "home"),
+    )
+)  # fmt: skip
 # Who is studied rather than what is tested; may be said in any part of a question.
 _SUBJECT = frozenset(
     (
@@ -183,6 +196,22 @@ def signature(q: dict[str, Any]) -> dict[str, frozenset[str]]:
     }
 
 
+def _opposed(new: dict[str, Any], old: dict[str, Any]) -> dict[str, frozenset[str]]:
+    """Per part, the axes on which the two questions name opposite ends only."""
+    out: dict[str, set[str]] = {}
+    for part, columns in (
+        ("exposure", ("intervention", "comparison")),
+        ("population", ("population",)),
+        ("outcome", ("outcome",)),
+    ):
+        a, b = (_clean(" ".join(str(q.get(c) or "") for c in columns)) for q in (new, old))
+        for axis, low, high in _POLES:
+            ends = [(bool(low.search(t)), bool(high.search(t))) for t in (a, b)]
+            if sorted(ends) == [(False, True), (True, False)]:
+                out.setdefault(part, set()).add(f"opposite {axis}")
+    return {part: frozenset(axes) for part, axes in out.items()}
+
+
 def _known(ideas: frozenset[str]) -> frozenset[str]:
     return frozenset(i for i in ideas if not i.startswith("~"))
 
@@ -219,6 +248,8 @@ def differences(new: dict[str, Any], old: dict[str, Any]) -> dict[str, frozenset
         return a[part] - seen - (everywhere[side] & _SUBJECT)
 
     out = {p: gap(p, x, y, "old") | _known(gap(p, y, x, "new")) for p in PARTS}
+    for part, axes in _opposed(new, old).items():
+        out[part] |= axes
     out["window"] = window(new)[0] ^ window(old)[0]
     return {p: v for p, v in out.items() if v}
 
@@ -229,6 +260,8 @@ def adds_nothing(new: dict[str, Any], old: dict[str, Any]) -> bool:
     arms = y["exposure"] | y["comparison"]
     seen = {**y, "exposure": arms, "comparison": arms}
     subject = frozenset().union(*y.values()) & _SUBJECT
-    return window(new)[0] <= window(old)[0] and not any(
-        _known(x[p] - seen[p] - subject) for p in PARTS
+    return (
+        window(new)[0] <= window(old)[0]
+        and not _opposed(new, old)
+        and not any(_known(x[p] - seen[p] - subject) for p in PARTS)
     )

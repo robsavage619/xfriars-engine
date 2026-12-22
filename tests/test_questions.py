@@ -271,3 +271,39 @@ def test_a_closed_verdict_needs_new_evidence_to_change(db):
     with pytest.raises(qs.QuestionError, match="closed verdict"):
         qs.revise(db, qid, {"verdict": "supported"}, NOW)
     assert qs.revise(db, qid, {"verdict": "corrected", "evidence_ids": ["e9"]}, NOW) == 4
+
+
+def test_an_undecided_question_shows_how_long_it_has_waited(db):
+    old = _live(db, "old", expires_on=date(2027, 6, 1))
+    new = _live(db, "new")
+    set_date = "UPDATE lab_questions SET recorded_at = ? WHERE question_id = ?"
+    db.execute(set_date, [NOW - timedelta(days=40), old])
+    db.execute(set_date, [NOW, new])
+    out = qs.queue(db, NOW)
+    assert [(r["question_id"], r["days_open"]) for r in out["excluded"]] == [(old, 40)]
+    assert [(r["question_id"], r["days_open"]) for r in out["taken"]] == [(new, 0)]
+
+
+@pytest.mark.parametrize(
+    ("part", "one", "other"),
+    [
+        ("population", "older hitters", "younger hitters"),
+        ("population", "old hitters", "new hitters"),
+        ("population", "hitters with high bat speed", "hitters with low bat speed"),
+        ("population", "hitters in the first half", "hitters in the second half"),
+        ("population", "hitters at home", "hitters on the road"),
+        ("population", "pitchers with more rest", "pitchers with less rest"),
+        ("population", "pitchers with long workloads", "pitchers with short workloads"),
+        ("population", "hitters in April", "hitters in September"),
+        ("intervention", "raise chase rate, improved discipline", "chase rate with a decline"),
+        ("intervention", "increase fastball velocity", "decrease fastball velocity"),
+        ("intervention", "faster bat speed", "slower bat speed"),
+        ("outcome", "gain in wOBA", "drop in wOBA"),
+    ],
+)
+def test_opposite_ends_are_different_questions(db, part, one, other):
+    name = {"intervention": "exposure"}.get(part, part)
+    qs.propose(db, fields(**{part: one}), NOW)
+    with pytest.raises(qs.QuestionError, match="close to one on file"):
+        qs.propose(db, fields(**{part: other}), NOW)
+    qs.propose(db, fields(**{part: other, "differs_in": name}), NOW)

@@ -346,7 +346,8 @@ def queue(
     Returns:
         ``taken``, ``waited`` and ``excluded`` lists of ``{question_id, reason, ...}``. Taken
         and waited rows carry ``prior``, the closed questions close to them. One that adds
-        nothing to a closed question waits behind the others in its tier.
+        nothing to a closed question waits behind the others in its tier. Every row,
+        excluded ones too, carries ``days_open`` since the question was first proposed.
     """
     now = now or datetime.now()
     today = now.date()
@@ -356,13 +357,20 @@ def queue(
         for q in _newest(conn)
         if q["state"] == "registered"
     }
+    first = dict(
+        conn.execute(
+            "SELECT question_id, MIN(recorded_at) FROM lab_questions GROUP BY 1"
+        ).fetchall()
+    )
+    days_open = {qid: (now - at).days for qid, at in first.items()}
     out: dict[str, list[dict[str, Any]]] = {"taken": [], "waited": [], "excluded": []}
     logs: list[tuple] = []
     eligible = []
     for q in newest:
         why = _exclusion(q, today, now, running)
         if why:
-            out["excluded"].append({"question_id": q["question_id"], "reason": why})
+            qid = q["question_id"]
+            out["excluded"].append({"question_id": qid, "reason": why, "days_open": days_open[qid]})
             logs.append((now, q["question_id"], q["revision"], None, why, None))
         else:
             eligible.append(q)
@@ -414,6 +422,7 @@ def queue(
                 "question_id": qid,
                 "reason": reason,
                 "rank": rank,
+                "days_open": days_open[qid],
                 "prior": [{k: p[k] for k in PRIOR_SHOWN} for p in closed],
             }
         )

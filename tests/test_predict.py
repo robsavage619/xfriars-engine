@@ -3,16 +3,43 @@
 from __future__ import annotations
 
 from datetime import date
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
+import pytest
+
+from padres_analytics import predict
 from padres_analytics.detect.angles import Stat, StoryAngle
-from padres_analytics.predict import grade_predictions, log_predictions, scorecard
+from padres_analytics.predict import scorecard
 
 if TYPE_CHECKING:
     import duckdb
 
 _AS_OF = date(2026, 6, 19)
 _MATURED = date(2026, 8, 1)  # past the 30-day resolves_by
+
+
+_now = _AS_OF
+
+
+@pytest.fixture(autouse=True)
+def _clock(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(predict, "_today", lambda: _now)
+
+
+def log_predictions(
+    conn: duckdb.DuckDBPyConnection, angles: list[StoryAngle], season: int, *, as_of: date
+) -> int:
+    """Log on the day itself."""
+    global _now
+    _now = as_of
+    return predict.log_predictions(conn, angles, season, as_of=as_of)
+
+
+def grade_predictions(conn: duckdb.DuckDBPyConnection, *, as_of: date) -> dict[str, Any]:
+    """Grade on the day itself."""
+    global _now
+    _now = as_of
+    return predict.grade_predictions(conn, as_of=as_of)
 
 
 def _pitcher_angle(era: float, fip: float, pid: int = 10) -> StoryAngle:
@@ -57,7 +84,7 @@ def _non_gradable_angle() -> StoryAngle:
 def _season_pitching(conn: duckdb.DuckDBPyConnection, pid: int, era: str) -> None:
     conn.execute(
         "CREATE TABLE IF NOT EXISTS player_season_pitching (player_id INTEGER, season INTEGER, "
-        "era VARCHAR, team_id INTEGER DEFAULT 135)"
+        "era VARCHAR, team_id INTEGER DEFAULT 135, ingested_at TIMESTAMP DEFAULT '2026-08-01')"
     )
     conn.execute(
         "INSERT INTO player_season_pitching (player_id, season, era) VALUES (?, 2026, ?)",
