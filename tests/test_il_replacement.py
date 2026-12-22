@@ -384,3 +384,19 @@ def test_main_prints_a_report_and_needs_a_source(
     assert il.main([str(folder)]) == 0
 
     assert "identified under the frozen rule: 0 of 1" in capsys.readouterr().out
+
+
+def test_a_recall_corrected_to_a_status_change_stops_counting(
+    conn: duckdb.DuckDBPyConnection,
+) -> None:
+    placed(conn, "2022-05-10", 1)
+    recalled(conn, "2022-05-11", 2, tx=900)
+    assert result(conn, "2022-05-10", 1).status == il.IDENTIFIED
+
+    leg(conn, "2022-05-11", "SC", "San Diego Padres activated RHP P2.", 2, tx=900)
+    conn.execute(
+        "UPDATE transaction_legs SET payload_sha256 = 'b', first_observed_at = '2026-12-15' "
+        "WHERE transaction_id = 900 AND type_code = 'SC'"
+    )
+
+    assert result(conn, "2022-05-10", 1).status == il.NO_RECALL
