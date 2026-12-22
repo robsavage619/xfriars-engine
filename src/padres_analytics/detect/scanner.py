@@ -14,6 +14,7 @@ import logging
 import math
 from dataclasses import dataclass
 from datetime import date
+from types import SimpleNamespace
 from typing import TYPE_CHECKING
 
 from padres_analytics.detect.base import register
@@ -28,9 +29,11 @@ from padres_analytics.detect.candidates import (
 from padres_analytics.detect.conjunction import (
     CONJUNCTION_PERCENTILE_CUT,
     ConjunctionGroup,
+    MarkLink,
     count_players_meeting_all,
     evaluate_franchise_scope,
     find_conjunctions,
+    link_marks,
     mark_percentiles,
     metric_family,
 )
@@ -116,6 +119,19 @@ def _fetch_rows(
         return [], src
 
     return [(int(r[0]), fmt_name(str(r[1])), float(r[2])) for r in rows], src
+
+
+def _other_boards(
+    conn: duckdb.DuckDBPyConnection, metrics: list[MetricSpec], hits: list[_Hit]
+) -> list[SimpleNamespace]:
+    """Same-season leaderboards for metrics a card did not use, for hitters or pitchers alike."""
+    sides = {h.metric.population.rsplit("_", 1)[-1] for h in hits}
+    used = {h.metric.id for h in hits}
+    return [
+        SimpleNamespace(metric=m, leaderboard=_fetch_rows(conn, m, hits[0].metric_year)[0])
+        for m in metrics
+        if m.id not in used and m.population.rsplit("_", 1)[-1] in sides
+    ]
 
 
 def _run_metric(
@@ -856,6 +872,8 @@ def _build_conjunction_candidate(
     group: ConjunctionGroup,
     peer_count: tuple[int, int] | None,
     as_of: date,
+    link: MarkLink | None = None,
+    subjects: int = 1,
 ) -> StatCandidate:
     """Build a compound candidate: one player, several elite marks at once.
 
@@ -868,6 +886,8 @@ def _build_conjunction_candidate(
         peer_count: ``(qualifying, population)`` at the fixed percentile cut, or
             None when it couldn't be computed (no uniqueness claim is then made).
         as_of: Reference date.
+        link: Whether the marks go together in the league and what a third mark says.
+        subjects: Players searched for any such pair; each is another way to find one.
 
     Returns:
         StatCandidate carrying a conjunction ChartDataset.
@@ -931,6 +951,16 @@ def _build_conjunction_candidate(
             f"{group.player_name} ranks in MLB's top {top_pct}% in {quantifier} {feats} ({year})"
         )
 
+    if link is not None:
+        facts["marks_reading"] = link.kind
+        facts["marks_correlation"] = link.correlation
+        facts["players_expected_by_chance"] = link.expected_by_chance
+        facts["explanation"] = link.sentence()
+        if link.third_id is not None:
+            facts["third_mark"] = link.third_label or link.third_id
+            facts["third_mark_percentile"] = link.third_percentile or 0
+            facts["third_mark_expected_percentile"] = link.third_expected or 0
+
     dataset = ChartDataset(
         title=group.player_name.upper(),
         subtitle=f"{year} · {len(members)} top-{top_pct}% marks",
@@ -965,14 +995,15 @@ def _build_conjunction_candidate(
     #
     # The search is the number of family subsets of this size: being top-decile
     # in *some* two of nine families is a much weaker claim than being top-decile
-    # in two named ones, and the difference is exactly log2(C(9, k)) bits.
+    # in two named ones, and the difference is exactly log2(C(9, k)) bits. Every
+    # Padre was searched for such a pair, so each multiplies the ways to find one.
     if peer_count is not None:
         qualifying, population = peer_count
         evidence = RarityEvidence(
             kind="conjunction",
             qualifying=qualifying,
             population=population,
-            search_space=math.comb(FAMILY_COUNT, min(len(members), FAMILY_COUNT)),
+            search_space=subjects * math.comb(FAMILY_COUNT, min(len(members), FAMILY_COUNT)),
         )
     else:
         # No denominator means no uniqueness claim is supportable.
@@ -1185,7 +1216,15 @@ class GenericScanner:
         for group in conjunctions:
             try:
                 peers = count_players_meeting_all(group.hits)
-                candidates.append(_build_conjunction_candidate(group, peers, as_of))
+                candidates.append(
+                    _build_conjunction_candidate(
+                        group,
+                        peers,
+                        as_of,
+                        link_marks(group.hits, _other_boards(conn, metrics, group.hits)),
+                        len({h.player_id for h in all_hits}),
+                    )
+                )
                 spent.update((group.player_id, h.metric.id) for h in group.hits)
                 logger.info(
                     "scan: conjunction %s across %s (peers=%s)",

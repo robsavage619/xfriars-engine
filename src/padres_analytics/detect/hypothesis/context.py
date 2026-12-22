@@ -199,6 +199,21 @@ def _referee_history(conn: duckdb.DuckDBPyConnection) -> dict:
         return {}
 
 
+def _questions_on_file(conn: duckdb.DuckDBPyConnection) -> list[dict]:
+    """Every research question at its newest revision, with what was learned from it."""
+    rows = _rows(
+        conn,
+        """
+        SELECT question_id, state, decision, verdict, lesson, blocked_reason
+        FROM lab_questions q
+        WHERE revision = (SELECT MAX(revision) FROM lab_questions WHERE question_id = q.question_id)
+        ORDER BY recorded_at DESC
+        """,
+    )
+    keys = ("question_id", "state", "asks", "verdict", "lesson", "blocked_reason")
+    return [{k: v for k, v in zip(keys, r, strict=True) if v} for r in rows]
+
+
 def _learned_preferences(conn: duckdb.DuckDBPyConnection) -> dict:
     """Which claim shapes have historically survived editorial review."""
     try:
@@ -253,6 +268,7 @@ def build_context_pack(conn: duckdb.DuckDBPyConnection, as_of: date) -> dict:
         "recent_candidates": _recent_candidates(conn),
         "already_posted": _already_posted(conn),
         "explored": explored_json(conn),
+        "questions_on_file": _questions_on_file(conn),
         "split_vocabulary": _split_vocabulary(),
         "referee_history": _referee_history(conn),
         "editorial_preferences": _learned_preferences(conn),
@@ -265,6 +281,10 @@ def build_context_pack(conn: duckdb.DuckDBPyConnection, as_of: date) -> dict:
             '{"days": 15}) ONLY on a table with supports_window=true; on those, the '
             "value_col is averaged per player over the last N days. Favor angles the "
             "existing detectors and recent_candidates miss.\n\n"
+            "Read 'questions_on_file': each was already asked in some wording. Do not ask one "
+            "again; build on its lesson. If you name a 'cause', also name in 'predicts' "
+            '(e.g. {"value_col": "avg_hit_speed", "direction": "higher"}) another column of '
+            "the same table that the cause should move.\n\n"
             "Read 'split_vocabulary' before proposing: the engine can now slice by "
             "handedness, pitch class and zone, and can rank a player's *gap* between "
             "two splits against the league's distribution of that same gap. That "

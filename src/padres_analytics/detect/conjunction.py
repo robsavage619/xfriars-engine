@@ -25,6 +25,8 @@ from bisect import bisect_left, bisect_right
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Literal
 
+import numpy as np
+
 from padres_analytics.detect.registry import MetricSpec
 from padres_analytics.detect.sql import fmt_name, ordinal, resolve_table
 
@@ -405,3 +407,116 @@ def count_players_meeting_all(
     meeting = set.intersection(*(players_at_cut(h, cut) for h in hits))
     population = set.intersection(*({pid for pid, _, _ in h.leaderboard} for h in hits))
     return len(meeting), len(population)
+
+
+# Two marks "go together" when the league's other players say so: a rank correlation this
+# large that is also this many standard errors from zero.
+MIN_LINK = 0.20
+LINK_Z = 3.0
+
+
+@dataclass(frozen=True)
+class MarkLink:
+    """Whether a player's marks usually go together, and what a mark not used to pick him says."""
+
+    kind: Literal["separate", "linked", "linked_third_agrees", "linked_third_disagrees"]
+    correlation: float
+    expected_by_chance: float
+    third_id: str | None = None
+    third_label: str | None = None
+    third_percentile: float | None = None
+    third_expected: float | None = None
+
+    def sentence(self) -> str:
+        """Plain reading. A shared cause is at most plausible: one season cannot verify it."""
+        if self.kind == "separate":
+            return (
+                "Around the league these marks show little link, so read them as separate "
+                "marks from one player, not one cause."
+            )
+        base = "Players with one of these marks usually have the other."
+        if self.kind == "linked":
+            return f"{base} No other mark on file can check for a shared cause."
+        seen = (
+            f"{self.third_label}, which was not used to pick him, is at the "
+            f"{ordinal(self.third_percentile or 0)} percentile where the other marks point to "
+            f"about the {ordinal(self.third_expected or 0)}"
+        )
+        if self.kind == "linked_third_agrees":
+            return f"{base} {seen}, so a shared cause is plausible but not verified."
+        return f"{base} But {seen}, so the marks may be a good stretch, not one skill."
+
+
+def link_marks(hits: list, boards: list) -> MarkLink | None:
+    """Judge a card's marks against the rest of the league and one mark it did not use.
+
+    The third mark comes from another family and is chosen by how well it tracks every
+    member among the *other* players, so the subject's own value cannot influence which
+    one is asked. Its expected value is their regression, read at his marks.
+
+    Args:
+        hits: Member _Hit objects.
+        boards: Objects with ``metric`` and ``leaderboard`` for the other metrics that season.
+
+    Returns:
+        The reading, or None when too few players share the member leaderboards.
+    """
+    from statistics import NormalDist
+
+    import pandas as pd
+
+    norm = NormalDist()
+    pid = hits[0].player_id
+    marks = [mark_percentiles(h) for h in hits]
+    shared = sorted(set.intersection(*(set(m) for m in marks)) - {pid})
+    if len(shared) < 50:
+        return None
+
+    def scores(m: dict[int, float], pids: list[int]) -> np.ndarray:
+        """Normal scores of the league's players, with the subject's own last."""
+        league = np.array([m[p] for p in pids])
+        ranks = (pd.Series(league).rank() - 0.5) / len(league)
+        z = [norm.inv_cdf(float(q)) for q in ranks]
+        below = (np.sum(league < m[pid]) + 0.5 * np.sum(league == m[pid]) + 0.5) / (len(league) + 1)
+        return np.append(z, norm.inv_cdf(float(below)))
+
+    def weakest(a: np.ndarray, others: list[np.ndarray]) -> float:
+        """Smallest correlation with the others, 0 when any is not clearly there."""
+        r = [float(np.corrcoef(a[:-1], b[:-1])[0, 1]) for b in others]
+        clear = all(v >= MIN_LINK and v * math.sqrt(len(a) - 1) >= LINK_Z for v in r)
+        return min(r) if clear else 0.0
+
+    z = [scores(m, shared) for m in marks]
+    r = min(float(np.corrcoef(a[:-1], b[:-1])[0, 1]) for i, a in enumerate(z) for b in z[:i])
+    chance = len(shared) * math.prod(
+        sum(m[p] >= 100.0 * CONJUNCTION_PERCENTILE_CUT for p in shared) / len(shared) for m in marks
+    )
+    if not all(weakest(a, z[:i]) for i, a in enumerate(z) if i):
+        return MarkLink("separate", round(r, 2), round(chance, 1))
+    used = {metric_family(h.metric.id) for h in hits}
+    best: tuple[float, Any, list[np.ndarray]] | None = None
+    for board in boards:
+        family, pct = metric_family(board.metric.id), mark_percentiles(board)
+        pids = [p for p in shared if p in pct]
+        if family in used or family in _RESIDUAL_FAMILIES or pid not in pct or len(pids) < 50:
+            continue
+        columns = [scores(m, pids) for m in (*marks, pct)]
+        strength = weakest(columns[-1], columns[:-1])
+        if strength and (best is None or strength > best[0]):
+            best = (strength, board, columns)
+    if best is None:
+        return MarkLink("linked", round(r, 2), round(chance, 1))
+    _, board, columns = best
+    x, y = np.column_stack(columns[:-1]), columns[-1]
+    beta = np.linalg.lstsq(x[:-1], y[:-1], rcond=None)[0]
+    expected = float(x[-1] @ beta)
+    return MarkLink(
+        # Nearer to what a shared cause predicts than to an average player.
+        "linked_third_agrees" if y[-1] > expected / 2 else "linked_third_disagrees",
+        round(r, 2),
+        round(chance, 1),
+        board.metric.id,
+        board.metric.label,
+        math.floor(mark_percentiles(board)[pid]),
+        math.floor(100 * norm.cdf(expected)),
+    )

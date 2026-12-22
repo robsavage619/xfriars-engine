@@ -12,6 +12,7 @@ from padres_analytics.detect.conjunction import (
     count_players_meeting_all,
     evaluate_franchise_scope,
     find_conjunctions,
+    link_marks,
     mark_percentiles,
 )
 from padres_analytics.detect.lenses import LensResult, milestone_proximity_lens
@@ -384,3 +385,46 @@ def test_scope_upgrade_negro_league_record_within_its_window_passes() -> None:
         ),
     )
     assert violations == []
+
+
+def _marks(third_of_subject: float, *, shared_cause: bool) -> tuple[list, list]:
+    """Player 0 tops bat speed and exit velocity; xISO follows the same hidden skill or nothing."""
+    from random import Random
+    from types import SimpleNamespace
+
+    rng = Random(7)
+
+    def board(metric_id: str, own: float, skill: list[float]) -> SimpleNamespace:
+        noise = [rng.gauss(0, 1) for _ in skill]
+        values = [
+            0.85 * s + 0.53 * e if shared_cause else e for s, e in zip(skill, noise, strict=True)
+        ]
+        rows = [(i, f"P{i}", own if i == 0 else v) for i, v in enumerate(values)]
+        metric = _make_metric().model_copy(update={"id": metric_id, "label": metric_id})
+        return SimpleNamespace(metric=metric, leaderboard=rows, player_id=0, metric_year=2026)
+
+    skill = [rng.gauss(0, 1) for _ in range(300)]
+    hits = [board("bat_speed", 3.0, skill), board("exit_velocity", 3.0, skill)]
+    return hits, [board("xiso", third_of_subject, skill), board("sprint_speed", 0.0, skill)]
+
+
+def test_a_third_mark_tells_a_shared_cause_from_two_lucky_marks() -> None:
+    hits, boards = _marks(2.0, shared_cause=True)
+    link = link_marks(hits, boards)
+    assert link is not None and link.kind == "linked_third_agrees" and link.third_id == "xiso"
+    assert "plausible but not verified" in link.sentence()
+    hits, boards = _marks(-0.2, shared_cause=True)
+    link = link_marks(hits, boards)
+    assert link is not None and link.kind == "linked_third_disagrees"
+    hits, boards = _marks(3.0, shared_cause=False)
+    link = link_marks(hits, boards)
+    assert link is not None and link.kind == "separate" and link.third_id is None
+
+
+def test_the_player_cannot_influence_which_third_mark_is_asked() -> None:
+    asked = set()
+    for own in (-3.0, 0.0, 3.0):
+        link = link_marks(*_marks(own, shared_cause=True))
+        assert link is not None
+        asked.add((link.third_id, link.third_expected))
+    assert len(asked) == 1
