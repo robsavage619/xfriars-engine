@@ -127,7 +127,8 @@ def hitter_packet(
         "snapshot_sha256": snapshot_sha256,
         "watchlist": watch,
         "roster_limits": "names come from the latest roster on file, not the roster on that day",
-        "watchlist_limits": "precision, misses and calibration are not measured yet",
+        "watchlist_limits": "reading order only: about 1 name in 20 had changed in simulation, "
+        "and the stated chances are not calibrated",
         "hitters": hitters,
     }
 
