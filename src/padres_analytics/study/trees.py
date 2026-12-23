@@ -261,18 +261,28 @@ def _node_contact(conn: duckdb.DuckDBPyConnection, player_id: int, year: int) ->
 
 def _node_approach(conn: duckdb.DuckDBPyConnection, player_id: int, year: int) -> StudyNode:
     """Has he changed his approach, or is he doing what he always did?"""
-    from padres_analytics.detect.aggregates import BATTER_AGGS, fetch_agg_rows
+    from padres_analytics.detect.aggregates import BATTER_AGGS
+    from padres_analytics.study.strike_zone import chase_under_one_zone
 
     chase = next(m for m in BATTER_AGGS if m.id == "chase_rate")
     prior = year - 1
 
-    now_rows, now_sizes, _ = fetch_agg_rows(conn, chase, year)
-    then_rows, _then_sizes, _ = fetch_agg_rows(conn, chase, prior)
+    read = chase_under_one_zone(conn, year, min_outside=chase.stabilization_n // 5)
+    if player_id in read and read[player_id] is None:
+        return StudyNode(
+            node_id="approach",
+            question="Has he changed his approach at the plate?",
+            verdict="insufficient",
+            reason=(
+                f"Comparison unavailable: his strike zone or pitch locations are missing in {prior}"
+                f" or {year}, and the filed zone is not the same zone in every season."
+            ),
+        )
+    both = {pid: v for pid, v in read.items() if v is not None}
+    then = {pid: v[0] for pid, v in both.items()}
+    now = {pid: v[1] for pid, v in both.items()}
 
-    now = {pid: val for pid, _, val in now_rows}
-    then = {pid: val for pid, _, val in then_rows}
-
-    if player_id not in now or player_id not in then:
+    if player_id not in now:
         return StudyNode(
             node_id="approach",
             question="Has he changed his approach at the plate?",
@@ -283,7 +293,7 @@ def _node_approach(conn: duckdb.DuckDBPyConnection, player_id: int, year: int) -
             ),
         )
 
-    moves = [now[pid] - then[pid] for pid in now if pid in then]
+    moves = [now[pid] - then[pid] for pid in now]
     if len(moves) < 30:
         return StudyNode(
             node_id="approach",
@@ -321,8 +331,11 @@ def _node_approach(conn: duckdb.DuckDBPyConnection, player_id: int, year: int) -
             "cohort_z": round(z, 2),
             "cohort_size": len(moves),
         },
-        n=now_sizes.get(player_id),
-        claim_scope=f"{prior} vs {year}, hitters with pitch-level data in both",
+        n=both[player_id][2],
+        claim_scope=(
+            f"{prior} vs {year}, hitters with pitch-level data in both, "
+            f"both years read with his {year} strike zone"
+        ),
     )
 
 
