@@ -22,6 +22,7 @@ from padres_analytics.review.models import (
     ReviewVerdict,
     _wording,
 )
+from padres_analytics.review.packet import _loose_claims
 
 if TYPE_CHECKING:
     import duckdb
@@ -342,6 +343,13 @@ def test_a_corrected_claim_gets_a_new_review(
     fixed = _packet(caption=caption)
     record(padres_db, "draft", "d1", adjudicate(fixed, [*panel, _v("causal", "PASS")]))
     require_clearance(latest(padres_db, "draft", "d1"), fixed)
+
+
+def test_the_panel_is_told_a_matched_sentence_is_not_cleared() -> None:
+    facts = {"player_name": "Test Katsura", "hr": 247}
+    assert _loose_claims("Test Katsura has 247 HR.", facts) == [
+        'Matched by a check that misses about 1 false sentence in 10: "Test Katsura has 247 HR."'
+    ]
 
 
 def test_a_block_survives_a_lookalike_letter_or_a_trailing_zero() -> None:
