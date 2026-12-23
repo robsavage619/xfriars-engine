@@ -47,6 +47,11 @@ def conn() -> duckdb.DuckDBPyConnection:
             "status) VALUES (135, 2026, '40Man', ?, 'x', 'Active')",
             [pid],
         )
+    c.execute(
+        "INSERT INTO game_schedule (game_pk, season, game_date, status, home_team_id, ingested_at) "
+        "SELECT DISTINCT game_pk, season, game_date, 'F', 135, TIMESTAMP '2027-01-01' "
+        "FROM player_game_batting"
+    )
     return c
 
 
@@ -153,3 +158,37 @@ def test_the_command_records_only_when_asked_and_keeps_the_page(
     got = CliRunner().invoke(cli.app, [*args, "--record", str(book)])
     assert got.exit_code == code, got.output
     assert out.exists() and Ledger(book, "real").verify() == lines
+
+
+@pytest.mark.parametrize(
+    ("change", "why"),
+    [
+        ("DELETE FROM player_game_batting WHERE game_pk = 131", "1 finished games"),
+        ("UPDATE game_schedule SET ingested_at = '2026-08-10'", "last refreshed 2026-08-10"),
+        ("DELETE FROM game_schedule", "no 2026 schedule"),
+    ],
+)
+def test_a_page_from_an_old_store_is_not_recorded(conn, tmp_path: Path, change, why) -> None:
+    conn.execute(change)
+    ledger, page = Ledger(tmp_path, "real"), _packet(conn, NOW.date())
+    with pytest.raises(LedgerError, match=why):
+        hp.record(ledger, page, NOW)
+    assert ledger.verify() == 0
+
+
+def test_a_found_change_adds_a_second_answer(conn) -> None:
+    conn.execute(
+        "CREATE TABLE player_season_batting (player_id INTEGER, season INTEGER, pa INTEGER, "
+        "obp VARCHAR, bb INTEGER, so INTEGER)"
+    )
+    conn.execute(
+        "INSERT INTO player_season_batting (player_id, season, pa, obp, bb, so) "
+        "SELECT 100 + i, 2025, 500, '.330', 40, 100 FROM range(400) t(i)"
+    )
+    one = _packet(conn, NOW.date())["hitters"][0]
+    assert [a["name"] for a in one["forecast"]["alternatives"]] == [
+        "last_season_only",
+        "after_change",
+    ]
+    after = one["forecast"]["alternatives"][1]["p"]
+    assert after > one["forecast"]["prediction"]["p"] + 0.02

@@ -20,11 +20,14 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any, Literal
+from zoneinfo import ZoneInfo
 
 Kind = Literal["real", "simulated"]
 START = "0" * 64
 MAX_EVIDENCE_AGE = timedelta(days=2)  # older evidence could sit beside games already played
 SCORING_RULES = ("log_loss_per_pa",)
+# The last time zone with games. A UTC clock turns to tomorrow while tonight's are still on.
+BASEBALL_CLOCK = ZoneInfo("America/Los_Angeles")
 FIELDS = (
     "kind", "made_at", "as_of", "snapshot_sha256", "model_version", "subject_id", "eligible",
     "abstained", "reason", "prediction", "alternatives", "horizon", "matures_when",
@@ -35,6 +38,11 @@ IDENTITY = ("kind", "as_of", "model_version", "subject_id", "horizon")
 
 class LedgerError(ValueError):
     """The entry broke a rule or the file was altered; nothing was written."""
+
+
+def baseball_day(now: datetime) -> date:
+    """The day ``now`` falls on where the last games are played; a bare time is taken as is."""
+    return (now.astimezone(BASEBALL_CLOCK) if now.tzinfo else now).date()
 
 
 def _sha(value: Any) -> str:
@@ -53,6 +61,48 @@ def _check_prediction(p: dict[str, Any]) -> None:
         raise LedgerError("a prediction needs numbers for p, lo and hi") from exc
     if not 0 < lo <= mid <= hi < 1:
         raise LedgerError("a prediction needs 0 < lo <= p <= hi < 1")
+
+
+def _check_alternatives(rivals: Any) -> None:
+    try:
+        names = [r["name"] for r in rivals]
+        ok = all(set(r) == {"name", "p"} and 0 < float(r["p"]) < 1 for r in rivals)
+    except (KeyError, TypeError, ValueError) as exc:
+        raise LedgerError("each alternative needs a name and a p") from exc
+    if not ok or len(set(names)) != len(names):
+        raise LedgerError("alternatives need different names and 0 < p < 1")
+
+
+def _loss(p: float, outcome: dict[str, Any]) -> float:
+    reached, pa = outcome["reached"], outcome["pa"]
+    return -(reached * math.log(p) + (pa - reached) * math.log(1 - p))
+
+
+def _rivals(part: list[tuple[dict, dict]]) -> dict[str, dict[str, Any]]:
+    """Log loss each alternative saves against the prediction, on the forecasts that hold both."""
+    out = {}
+    for name in sorted({a["name"] for r, _ in part for a in r["alternatives"]}):
+        saved: dict[int, list[float]] = {}
+        n = 0
+        for r, o in part:
+            p = next((a["p"] for a in r["alternatives"] if a["name"] == name), None)
+            if p is None or not o["pa"]:
+                continue
+            n += 1
+            mine = saved.setdefault(r["subject_id"], [0.0, 0.0])
+            mine[0] += _loss(r["prediction"]["p"], o) - _loss(p, o)
+            mine[1] += o["pa"]
+        pa = sum(v[1] for v in saved.values())
+        gain = sum(v[0] for v in saved.values()) / pa if pa else None
+        k = len(saved)
+        # One hitter's forecasts overlap, so the error counts hitters and not forecasts.
+        se = (
+            (k / (k - 1) * sum((d - gain * m) ** 2 for d, m in saved.values())) ** 0.5 / pa
+            if gain is not None and k > 1
+            else None
+        )
+        out[name] = {"n": n, "subjects": k, "gain_per_pa": gain, "standard_error": se}
+    return out
 
 
 @dataclass(frozen=True)
@@ -174,6 +224,7 @@ class Ledger:
             raise LedgerError("matures_when is the last day to wait and must follow as_of")
         if rec["eligible"] and not rec["abstained"]:
             _check_prediction(rec["prediction"])
+            _check_alternatives(rec["alternatives"])
         elif rec["prediction"] is not None or not rec["reason"]:
             raise LedgerError("an abstention or ineligible subject needs a reason and no number")
         rid = _sha({k: rec[k] for k in IDENTITY})[:20]
@@ -202,9 +253,9 @@ class Ledger:
 
     @staticmethod
     def _fresh(as_of: date, now: datetime) -> None:
-        if as_of > now.date():
+        if as_of > baseball_day(now):
             raise LedgerError("as_of is after the clock")
-        if now.date() - as_of > MAX_EVIDENCE_AGE:
+        if baseball_day(now) - as_of > MAX_EVIDENCE_AGE:
             raise LedgerError("too late: games after as_of may have been played")
 
     def grade(
@@ -219,8 +270,8 @@ class Ledger:
         """
         if not _is_sha(snapshot_sha256) or not 0 <= reached <= pa:
             raise LedgerError("a snapshot hash and 0 <= reached <= pa are required")
-        if data_through > now.date():
-            raise LedgerError("data_through is after the clock")
+        if data_through >= baseball_day(now):
+            raise LedgerError("data_through must be a day that is over")
 
         def check(lines: list[dict]) -> dict | None:
             rec = next((r["data"] for r in lines if r["event"] == "forecast"
@@ -230,7 +281,7 @@ class Ledger:
             if rec["prediction"] is None:
                 raise LedgerError("nothing to grade: no number was given")
             n, last_day = rec["horizon"]["n"], date.fromisoformat(rec["matures_when"])
-            made = datetime.fromisoformat(rec["made_at"]).date()
+            made = baseball_day(datetime.fromisoformat(rec["made_at"]))
             if pa > n:
                 raise LedgerError("count only the plate appearances inside the horizon")
             if (pa > 0) != (first_game is not None) or (
@@ -264,7 +315,7 @@ class Ledger:
             now: The clock.
             scheduled: Days a run was due; those without one are listed as missed.
         """
-        lines = self.lines()
+        lines, today = self.lines(), baseball_day(now)
         by: dict[str, list[dict]] = {"run": [], "forecast": [], "outcome": []}
         for line in lines:
             by[line["event"]].append(line["data"])
@@ -284,9 +335,9 @@ class Ledger:
             "gaps": sum((r["as_of"], r["model_version"], s) not in have
                         for r in by["run"] for s in r["eligible"]),
             "missed_runs": [d.isoformat() for d in scheduled or []
-                            if d <= now.date() and d.isoformat() not in ran],
-            "open": sum(date.fromisoformat(r["matures_when"]) >= now.date() for r in waiting),
-            "overdue": sum(date.fromisoformat(r["matures_when"]) < now.date() for r in waiting),
+                            if d <= today and d.isoformat() not in ran],
+            "open": sum(date.fromisoformat(r["matures_when"]) >= today for r in waiting),
+            "overdue": sum(date.fromisoformat(r["matures_when"]) < today for r in waiting),
             "corrections": sum("corrects_seq" in o for o in by["outcome"]),
             "no_plate_appearances": sum(final[r["record_id"]]["pa"] == 0 for r in done),
         }  # fmt: skip
@@ -294,15 +345,15 @@ class Ledger:
             part = [(r, final[r["record_id"]]) for r in done
                     if final[r["record_id"]]["complete"] is want]  # fmt: skip
             pa = sum(o["pa"] for _, o in part)
-            loss = -sum(
-                o["reached"] * math.log(r["prediction"]["p"])
-                + (o["pa"] - o["reached"]) * math.log(1 - r["prediction"]["p"])
-                for r, o in part
-            )
+            loss = sum(_loss(r["prediction"]["p"], o) for r, o in part)
+            expected = sum(r["prediction"]["p"] * o["pa"] for r, o in part)
             out[name] = {
                 "n": len(part),
                 "subjects": len({r["subject_id"] for r, _ in part}),
                 "pa": pa,
                 "log_loss_per_pa": loss / pa if pa else None,
+                "expected_rate": expected / pa if pa else None,
+                "actual_rate": sum(o["reached"] for _, o in part) / pa if pa else None,
+                "alternatives": _rivals(part),
             }
         return out

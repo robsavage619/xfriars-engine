@@ -15,7 +15,7 @@ from typing import Any
 
 import duckdb
 
-from padres_analytics.study.forecast_ledger import Ledger
+from padres_analytics.study.forecast_ledger import Ledger, baseball_day
 
 NEVER_PLAYED = ("C", "D")  # cancelled, postponed
 
@@ -117,14 +117,14 @@ def grade_due(
     Raises:
         GradingError: If a game through ``through`` is missing or not final. Nothing is written.
     """
-    if through >= now.date():
+    if through >= baseball_day(now):
         raise GradingError("through must be a day that is over")
     calls = [
         r["data"]
         for r in ledger.lines()
         if r["event"] == "forecast" and r["data"]["prediction"] is not None
     ]
-    made = {c["record_id"]: datetime.fromisoformat(c["made_at"]).date() for c in calls}
+    made = {c["record_id"]: baseball_day(datetime.fromisoformat(c["made_at"])) for c in calls}
     for season in sorted({day.year for day in made.values() if day < through}):
         _require_complete(conn, season, min(through, date(season, 12, 31)))
     graded, waiting, refused = 0, 0, []

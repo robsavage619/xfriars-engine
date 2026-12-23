@@ -18,12 +18,13 @@ from typing import Any
 import duckdb
 
 from padres_analytics.detect.linked_evidence import linked_change
-from padres_analytics.detect.season_change import contact_shift, known_before, plate_shifts
+from padres_analytics.detect.season_change import Shift, contact_shift, known_before, plate_shifts
 from padres_analytics.detect.sql import available_roster_ids
 from padres_analytics.detect.watchlist import watchlist
-from padres_analytics.study.forecast_ledger import Ledger
+from padres_analytics.study.forecast_ledger import Ledger, LedgerError
 
-MODEL_VERSION = "projection-last-season-plus-this-1"
+MODEL_VERSION = "projection-last-season-plus-this-2"
+PADRES_ID = 135
 HORIZON_PA = 100
 Z90 = 1.645
 
@@ -48,6 +49,50 @@ def projection(reached: int, pa: int, known: tuple[float, float] | None) -> dict
     p = (reached + worth * rate) / n
     half = Z90 * (p * (1 - p) / n) ** 0.5
     return {"p": p, "lo": p - half, "hi": p + half} if p - half > 0 and p + half < 1 else None
+
+
+def rivals(
+    known: tuple[float, float] | None, on_base: Shift | None
+) -> list[dict[str, float | str]]:
+    """Other answers to the same question, kept so the rule's worth can be graded.
+
+    ``after_change`` drops the games before a change the test found; with no change it is not
+    listed, because it would be the projection itself.
+    """
+    if known is None:
+        return []
+    worth, rate = known
+    out: list[dict[str, float | str]] = [{"name": "last_season_only", "p": rate}]
+    if on_base is not None and on_base.cleared:
+        p = (on_base.recent * on_base.recent_n + worth * rate) / (on_base.recent_n + worth)
+        out.append({"name": "after_change", "p": p})
+    return out
+
+
+def evidence_gap(conn: duckdb.DuckDBPyConnection, season: int, as_of: date) -> str | None:
+    """Why the game logs do not reach the end of ``as_of``, or None when they do.
+
+    An old log looks exactly like a quiet week, so a forecast made from it would claim
+    evidence it never had.
+    """
+    total, refreshed, missing = conn.execute(
+        """
+        SELECT count(*), CAST(max(ingested_at) AS DATE),
+               count(*) FILTER (WHERE status = 'F' AND game_date <= ?
+                                AND ? IN (home_team_id, away_team_id)
+                                AND game_pk NOT IN (SELECT game_pk FROM player_game_batting
+                                                    WHERE season = ? AND game_pk IS NOT NULL))
+        FROM game_schedule WHERE season = ? AND game_type = 'R'
+        """,
+        [as_of, PADRES_ID, season, season],
+    ).fetchone() or (0, None, 0)
+    if not total:
+        return f"no {season} schedule on file"
+    if refreshed is None or refreshed <= as_of:
+        return f"the {season} schedule was last refreshed {refreshed}, not after {as_of}"
+    if missing:
+        return f"{missing} finished games through {as_of} have no batting lines"
+    return None
 
 
 def hitter_packet(
@@ -88,7 +133,9 @@ def hitter_packet(
         contact = contact_shift(conn, pid, season, as_of)
         shifts += [contact] if contact else []
         approach = linked_change(conn, pid, season, as_of)
-        guess = projection(int(reached), int(pa), known_before(conn, pid, season).get("on_base"))
+        known = known_before(conn, pid, season).get("on_base")
+        guess = projection(int(reached), int(pa), known)
+        on_base = next((s for s in shifts if s.measure == "on_base"), None)
         hitters.append(
             {
                 "player_id": pid,
@@ -115,7 +162,7 @@ def hitter_packet(
                     "abstained": guess is None,
                     "reason": None if guess else "no usable rate yet",
                     "prediction": guess,
-                    "alternatives": [],
+                    "alternatives": rivals(known, on_base) if guess else [],
                     "horizon": {"unit": "PA", "n": HORIZON_PA},
                     "matures_when": (as_of + timedelta(days=60)).isoformat(),
                     "scoring_rule": "log_loss_per_pa",
@@ -127,6 +174,7 @@ def hitter_packet(
         "season": season,
         "as_of": as_of.isoformat(),
         "snapshot_sha256": snapshot_sha256,
+        "evidence_gap": evidence_gap(conn, season, as_of),
         "watchlist": watch,
         "roster_limits": "names come from the latest roster on file, not the roster on that day",
         "approach_limits": "with nothing changed, some hitter clears this bar in 4 to 7 of 100 "
@@ -150,8 +198,11 @@ def record(ledger: Ledger, packet: dict[str, Any], now: datetime) -> int:
         How many hitters on the page now have a line. A page already on file adds nothing.
 
     Raises:
-        LedgerError: If the page's evidence is too old, or the record holds a different answer.
+        LedgerError: If the page's evidence is too old or incomplete, or the record holds a
+            different answer.
     """
+    if packet["evidence_gap"]:
+        raise LedgerError(packet["evidence_gap"])
     calls = [h["forecast"] for h in packet["hitters"]]
     eligible = [c["subject_id"] for c in calls]
     ledger.start_run(date.fromisoformat(packet["as_of"]), MODEL_VERSION, eligible, now)

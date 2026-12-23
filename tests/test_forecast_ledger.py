@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 import math
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -36,7 +36,7 @@ def rec(subject=1, day=DAY, now=NOON, p: float | None = 0.33, **kw):
 
 def grade(book, rid, pa=100, reached=30, through=date(2027, 6, 1), now=None, first=None):
     first = first or (DAY + timedelta(days=1) if pa else None)
-    now = now or datetime.combine(through, datetime.min.time())
+    now = now or datetime.combine(through + timedelta(days=1), datetime.min.time())
     return book.grade(rid, pa, reached, first, through, SHA, now)
 
 
@@ -107,7 +107,7 @@ def test_games_outside_the_window_do_not_count(book):
         grade(book, rid, first=DAY)
     with pytest.raises(LedgerError, match="inside the horizon"):
         grade(book, rid, pa=101)
-    with pytest.raises(LedgerError, match="data_through is after"):
+    with pytest.raises(LedgerError, match="a day that is over"):
         grade(book, rid, now=datetime(2027, 5, 20))
 
 
@@ -183,6 +183,8 @@ def test_lines_cut_from_the_end_show_against_a_noted_head(book):
         {"matures_when": "2027-05-01"},
         {"prediction": {"p": 0.5, "lo": 0.6, "hi": 0.7}},
         {"record_id": "mine"},
+        {"alternatives": [{"name": "x", "p": 1.0}]},
+        {"alternatives": [{"name": "x", "p": 0.3}, {"name": "x", "p": 0.4}]},
     ],
 )
 def test_an_incomplete_record_is_refused_and_nothing_is_written(book, bad):
@@ -196,3 +198,28 @@ def test_an_empty_ledger_reports_zero(tmp_path):
     got = Ledger(tmp_path, "real").report(NOON)
     assert got["forecasts"] == got["complete"]["n"] == 0
     assert Ledger(tmp_path, "real").head() == START
+
+
+def test_an_evening_in_san_diego_is_still_today(tmp_path):
+    book = Ledger(tmp_path, "simulated")
+    evening = datetime(2027, 5, 2, 1, tzinfo=UTC)  # 6 p.m. Pacific on May 1
+    book.start_run(DAY, "m1", [1], evening)
+    rid = book.add(rec(now=evening), evening)
+    # May 2 is the next day of games, and May 1 cannot be graded while it is being played.
+    with pytest.raises(LedgerError, match="a day that is over"):
+        grade(book, rid, pa=1, reached=0, through=DAY, now=evening)
+    later = datetime(2027, 6, 2, 12, tzinfo=UTC)
+    assert (
+        grade(book, rid, first=DAY + timedelta(days=1), now=later)["data"]["first_game"]
+        == "2027-05-02"
+    )
+
+
+def test_rivals_are_scored_on_the_same_plate_appearances(book):
+    rivals = [{"name": "league", "p": 0.30}]
+    ids = [book.add(rec(alternatives=rivals), NOON), book.add(rec(subject=2), NOON)]
+    for rid, reached in zip(ids, (30, 50), strict=True):
+        grade(book, rid, reached=reached)
+    got = book.report(datetime(2027, 6, 2))["complete"]["alternatives"]["league"]
+    want = 0.3 * math.log(0.30 / 0.33) + 0.7 * math.log(0.70 / 0.67)
+    assert got["n"] == 1 and got["gain_per_pa"] == pytest.approx(want)
