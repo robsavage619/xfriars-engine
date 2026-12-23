@@ -28,8 +28,6 @@ from datetime import date
 import duckdb
 import numpy as np
 
-from padres_analytics.detect.sql import available_roster_ids
-
 BARS = {"on_base": 4.18, "walks": 4.78, "strikeouts": 4.5, "contact": 4.5}
 IN_SEASON_BAR = 3.25
 MEASURED_TO = 0.25  # this far past its bar the chance of a gap by luck is a guess: print a ceiling
@@ -49,6 +47,7 @@ MIN_LEAGUE_HITTERS = 300  # fewer rows is one club's file, not a league average
 # rarely a lot. How it compares with last season is measured, never assumed.
 CLUB_SPREAD, CLUB_LEAP, CLUB_LEAP_SHARE = 0.010, 0.050, 0.05
 ON_BASE_NOISE = 0.222  # variance of one plate appearance
+CLUB_GAME_HITTERS = 5  # a traded hitter's log also holds games for another club
 
 
 @dataclass(frozen=True)
@@ -162,15 +161,19 @@ def club_offsets(
         level. All zeros when he has no teammates.
     """
     none = np.zeros(len(days) - 1)
-    ids = [i for i in available_roster_ids(conn, season) if i != player_id]
+    # Whoever batted beside him counts, not today's active roster: hitters since cut or hurt
+    # shaped the club's level, and a newcomer's games elsewhere did not.
     rows = conn.execute(
         """
-        SELECT player_id, game_date, sum(hits + bb + hbp), sum(ab + bb + hbp)
-        FROM player_game_batting
-        WHERE season = ? AND game_date <= ? AND list_contains(?, player_id)
-        GROUP BY ALL HAVING sum(ab + bb + hbp) > 0 ORDER BY game_date, player_id
+        WITH log AS (
+          SELECT player_id, game_date, hits + bb + hbp AS reached, ab + bb + hbp AS pa,
+            count(DISTINCT player_id) OVER (PARTITION BY game_pk) AS hitters
+          FROM player_game_batting
+          WHERE season = ? AND game_date <= ? AND ab + bb + hbp > 0)
+        SELECT player_id, game_date, sum(reached), sum(pa) FROM log
+        WHERE hitters >= ? AND player_id != ? GROUP BY ALL ORDER BY game_date, player_id
         """,
-        [season, days[-1], ids],
+        [season, days[-1], CLUB_GAME_HITTERS, player_id],
     ).fetchall()
     if not rows:
         return (none, none), 0.0

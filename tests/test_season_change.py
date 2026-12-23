@@ -100,6 +100,21 @@ def test_later_games_of_teammates_change_nothing(padres_db: duckdb.DuckDBPyConne
     assert plate_shifts(padres_db, 1, 2026, asked) == then
 
 
+def test_teammates_are_whoever_batted_beside_him(padres_db: duckdb.DuckDBPyConnection) -> None:
+    """Cutting a hitter afterwards changes nothing, nor does a newcomer's time elsewhere."""
+    asked = START + timedelta(days=110)
+    _store(padres_db, {1: COLD * 15 + HOT * 12} | {i: STEADY * 27 for i in range(2, 11)})
+    _last_season(padres_db, {i: 0.15 + i / 50 for i in range(1, 11)})
+    then = plate_shifts(padres_db, 1, 2026, asked)
+    padres_db.execute("DELETE FROM team_rosters WHERE player_id > 5")
+    padres_db.execute("INSERT INTO team_rosters VALUES (99, 'Test, New')")
+    padres_db.executemany(
+        "INSERT INTO player_game_batting VALUES (99, 2026, ?, ?, 4, 4, 0, 0)",
+        [(START + timedelta(days=i), 5000 + i) for i in range(60)],
+    )
+    assert plate_shifts(padres_db, 1, 2026, asked) == then
+
+
 def test_quiet_clubs_rarely_clear_the_lower_on_base_bar(
     padres_db: duckdb.DuckDBPyConnection,
 ) -> None:
