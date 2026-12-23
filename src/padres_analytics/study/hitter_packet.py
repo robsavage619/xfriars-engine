@@ -32,7 +32,7 @@ Z90 = 1.645
 def conclude(cleared: list[str], approach: bool, tested: bool = True) -> str:
     """The strongest claim the evidence allows for one hitter."""
     if cleared:
-        return f"changed: {', '.join(cleared)}. Cause not tested here."
+        return f"possible change, check it: {', '.join(cleared)}. Cause not tested here."
     if approach:
         return "approach reading cleared its bar. No change in results shown, and none is forecast."
     if not tested:

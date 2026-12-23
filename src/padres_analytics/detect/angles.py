@@ -1041,7 +1041,9 @@ _LAST_SEASON_LIMITS = (
 
 _CLUB_LIMITS = (
     "What his teammates' on-base did over the same games was weighed first, so a move the whole "
-    "lineup made should not count as his. The gap printed is his own, with nothing taken off"
+    "lineup made should not count as his. It still can: in simulated seasons where every hitter "
+    "rose together, one was named about one time in seven. The gap printed is his own, with "
+    "nothing taken off"
 )
 
 
@@ -1086,7 +1088,8 @@ def detect_change(ctx: _Ctx) -> StoryAngle | None:
         headline=f"{full}'s {noun} is {word} {size} {unit} over his last {s.recent_games} games.",
         thesis=(
             f"His last {s.recent_games} games against everything before them this season. The gap "
-            "is larger than shuffled seasons produce. It shows his results changed, not why."
+            "is larger than shuffled seasons produce. It is a reason to look "
+            "closer, not proof he changed, and it does not say why."
         ),
         direction="up" if rose == (good > 0) else "down",
         effect=size,

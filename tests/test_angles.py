@@ -278,7 +278,9 @@ def test_change_names_the_hitter_whose_rate_moved(padres_db: duckdb.DuckDBPyConn
     assert chg.supports == ["change"]
     stats = {s.key: s.value for s in chg.stats}
     assert stats["chg_games"] == 48 and stats["chg_delta"] == 250
-    assert "not why" in chg.thesis and "confidence" not in " ".join(s.label for s in chg.stats)
+    assert "not proof he changed" in chg.thesis and "confidence" not in " ".join(
+        s.label for s in chg.stats
+    )
     assert any("not checked" in c for c in chg.caveats)  # no schedule on file
     assert chg.tail is not None and chg.tail <= 0.05
     assert not audit_angle(chg)

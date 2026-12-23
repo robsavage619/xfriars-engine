@@ -64,7 +64,7 @@ def _packet(conn: duckdb.DuckDBPyConnection, as_of: date) -> dict:
 def test_a_real_change_is_named_and_a_steady_hitter_stays_unresolved(conn) -> None:
     changed, steady = _packet(conn, NOW.date())["hitters"]
 
-    assert changed["claim"].startswith("changed: on_base")
+    assert changed["claim"].startswith("possible change, check it: on_base")
     assert changed["watchlist_place"] == 1
     assert steady["claim"].startswith("unresolved")
     reached, pa = conn.execute(
@@ -84,7 +84,7 @@ def test_later_games_do_not_move_an_earlier_page(conn) -> None:
 def test_the_approach_reading_never_becomes_a_claim_about_results() -> None:
     assert hp.conclude([], True).startswith("approach reading cleared")
     assert "none is forecast" in hp.conclude([], True)
-    assert "changed:" not in hp.conclude([], True)
+    assert "possible change" not in hp.conclude([], True)
 
 
 def test_a_hitter_with_few_plate_appearances_is_not_called_tested(conn) -> None:
