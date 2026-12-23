@@ -22,29 +22,35 @@ OFFICIAL = {"h": "hits", "doubles": "doubles", "triples": "triples", "hr": "hr",
 def games(
     conn: duckdb.DuckDBPyConnection, season: int, through: date | None = None
 ) -> dict[str, Any]:
-    """Scheduled regular-season finals against pitched games, compared by game ID."""
+    """Scheduled regular-season finals against pitched games, compared by game ID.
+
+    A postponed game keeps its first date on the schedule while its pitches carry the day it was
+    played, so ``through`` picks the games to check and the match itself ignores dates.
+    """
     end = through or date.max
-    sched = {
-        r[0]: (str(r[1]), r[2], r[3])
+    finals = {
+        r[0]: r[1:]
         for r in conn.execute(
             "SELECT game_pk, game_date, home_team_abbr, away_team_abbr FROM game_schedule "
-            "WHERE season = ? AND game_type = 'R' AND status = 'F' AND game_date <= ?",
-            [season, end],
+            "WHERE season = ? AND game_type = 'R' AND status = 'F'",
+            [season],
         ).fetchall()
     }
-    have = {
-        r[0]
-        for r in conn.execute(
-            "SELECT DISTINCT game_pk FROM statcast_all_pitches WHERE season = ? "
-            "AND game_type = 'R' AND CAST(game_date AS DATE) <= ?",
-            [season, end],
+    played = dict(
+        conn.execute(
+            "SELECT game_pk, min(CAST(game_date AS DATE)) FROM statcast_all_pitches "
+            "WHERE season = ? AND game_type = 'R' GROUP BY 1",
+            [season],
         ).fetchall()
-    }
-    missing = sorted(set(sched) - have)
-    extra = sorted(have - set(sched))
+    )
+    sched = {g: (str(day), home, away) for g, (day, home, away) in finals.items() if day <= end}
+    have = {g for g, day in played.items() if day <= end}
+    missing = sorted(set(sched) - set(played))
+    extra = sorted(have - set(finals))
     return {
         "scheduled": len(sched),
         "pitched": len(have),
+        "played_later": len((set(sched) & set(played)) - have),
         "missing": [[g, *sched[g]] for g in missing[:20]],
         "missing_count": len(missing),
         "extra": extra[:20],
@@ -304,24 +310,21 @@ def append_checks(
     conn: duckdb.DuckDBPyConnection, start: date, end: date
 ) -> dict[str, dict[str, Any]]:
     """The two checks the nightly append records for the days it covered."""
-    sched = {
-        r[0]
-        for r in conn.execute(
-            "SELECT game_pk FROM game_schedule WHERE game_type = 'R' AND status = 'F' "
-            "AND game_date BETWEEN ? AND ?",
-            [start, end],
-        ).fetchall()
-    }
-    have = {
-        r[0]
-        for r in conn.execute(
-            "SELECT DISTINCT game_pk FROM statcast_all_pitches WHERE game_type = 'R' "
-            "AND CAST(game_date AS DATE) BETWEEN ? AND ?",
-            [start, end],
-        ).fetchall()
-    }
-    missing = sorted(sched - have)
-    if have and not sched:
+    # Matched by game ID on any day; see games() for why the dates can differ.
+    sched = conn.execute(
+        "SELECT game_pk, game_pk IN (SELECT game_pk FROM statcast_all_pitches "
+        "WHERE game_type = 'R' AND game_pk IS NOT NULL) FROM game_schedule "
+        "WHERE game_type = 'R' AND status = 'F' AND game_date BETWEEN ? AND ?",
+        [start, end],
+    ).fetchall()
+    unknown = conn.execute(
+        "SELECT count(DISTINCT game_pk) FROM statcast_all_pitches WHERE game_type = 'R' "
+        "AND CAST(game_date AS DATE) BETWEEN ? AND ? AND game_pk NOT IN "
+        "(SELECT game_pk FROM game_schedule WHERE status = 'F')",
+        [start, end],
+    ).fetchone()
+    missing = sorted(g for g, found in sched if not found)
+    if unknown and unknown[0] and not sched:
         complete = {"ok": False, "detail": "unverifiable: pitches but no schedule rows"}
     else:
         detail = f"missing {missing[:10]}" if missing else f"{len(sched)} scheduled finals present"

@@ -238,3 +238,18 @@ def test_derived_woba_does_not_credit_an_error_or_a_bunt(db):
     )
     out = pa.reconcile_expected(db, SEASON)["woba"]
     assert (out["compared"], out["within_rounding"]) == (1, 1)
+
+
+def test_a_postponed_game_is_not_missing_or_extra(db):
+    """The schedule keeps the first date; the pitches carry the day it was played."""
+    sched(db, 1, day="2025-05-05")
+    pitch(db, 1, 1, 1, 10, "single", day="2025-07-07")
+    for through in (date(2025, 6, 1), date(2025, 7, 31), None):
+        g = pa.games(db, SEASON, through)
+        assert (g["scheduled"], g["missing_count"], g["extra_count"]) == (1, 0, 0)
+    first, played = date(2025, 5, 5), date(2025, 7, 7)
+    assert pa.append_checks(db, first, first)["games_complete"]["ok"]
+    assert pa.append_checks(db, played, played)["games_complete"]["ok"]
+    sched(db, 2, day="2025-05-05")
+    assert pa.games(db, SEASON, date(2025, 6, 1))["missing_count"] == 1
+    assert not pa.append_checks(db, first, first)["games_complete"]["ok"]
