@@ -440,3 +440,11 @@ def test_marks_are_read_as_one_skill_only_with_a_third_measure_of_it() -> None:
     assert agrees.together_tail == on_the_card.together_tail == 2 / 300
     assert (two_only.kind, two_only.together_tail) == ("linked", None)
     assert (disagrees.kind, disagrees.together_tail) == ("linked_third_disagrees", None)
+
+
+def test_picking_his_best_marks_from_many_linked_measures_is_counted() -> None:
+    hits, boards = _marks(2.0, shared_cause=True)
+    both, on_the_card = link_marks(hits, boards), link_marks([*hits, boards[0]], [])
+    assert both is not None and on_the_card is not None
+    assert on_the_card.ways_to_pick == 1  # all three of the skill's measures made the card
+    assert both.ways_to_pick == 6  # two of the four measures that go together, sprint speed too
