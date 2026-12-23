@@ -8,6 +8,8 @@ needs. Nothing here calls a model.
 Every sentence ends in one of four states:
 
 - ``supported``: a check bound it to the facts and no word was left unexplained.
+  It is a hint for the panel, not proof: on a set nobody here had seen, 10 of 109 false
+  sentences reached it, mostly records read backward and a part told as the whole.
 - ``contradicted``: the facts say something else.
 - ``unlicensed``: it asserts a kind of claim the facts carry no evidence for.
 - ``unverified``: free prose nothing here can check. It is reported, never passed off

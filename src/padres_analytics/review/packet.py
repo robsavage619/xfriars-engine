@@ -15,7 +15,7 @@ from datetime import date
 from typing import TYPE_CHECKING, Any
 
 from padres_analytics.review.models import CLAIM_REFUSED, ReviewPacket
-from padres_analytics.tweets.claims import check_claims, refusals, unverified
+from padres_analytics.tweets.claims import SUPPORTED, check_claims, refusals, unverified
 
 if TYPE_CHECKING:
     import duckdb
@@ -86,11 +86,20 @@ def _not_checked(facts: dict, coverage: list[dict], population_size: int | None)
 
 
 def _loose_claims(text: str, facts: dict) -> list[str]:
-    """Sentences no automatic check vouches for, in the words the panel will read."""
+    """What the automatic check did with each sentence, in the words the panel will read.
+
+    A match is a hint, not a clearance: on 109 false sentences it had never seen, 10 matched.
+    """
     claims = check_claims(text, facts)
-    return [f"{CLAIM_REFUSED}: {r}" for r in refusals(claims)] + [
-        f"No automatic check covers this sentence: {u}" for u in unverified(claims)
-    ]
+    return (
+        [f"{CLAIM_REFUSED}: {r}" for r in refusals(claims)]
+        + [f"No automatic check covers this sentence: {u}" for u in unverified(claims)]
+        + [
+            f'Matched by a check that misses about 1 false sentence in 10: "{c.sentence}"'
+            for c in claims
+            if c.status == SUPPORTED
+        ]
+    )
 
 
 def _card_packet(conn: duckdb.DuckDBPyConnection, card_id: str) -> ReviewPacket:
