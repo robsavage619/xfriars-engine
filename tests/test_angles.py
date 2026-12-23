@@ -354,7 +354,7 @@ def test_last_season_makes_a_change_visible_sooner(padres_db: duckdb.DuckDBPyCon
     _last_season(padres_db, 0.260)
     chg = next(a for a in discover(padres_db, 2026, as_of=asked) if a.key == "change")
     assert (chg.subject_id, chg.direction, chg.title) == (1, "up", "ON-BASE UP")
-    assert any("Last season helped" in c for c in chg.caveats)
+    assert any("well up on last season is named by mistake more often" in c for c in chg.caveats)
     assert not audit_angle(chg)
 
 
@@ -366,6 +366,16 @@ def test_better_than_last_season_all_year_is_not_a_change(
     _season(padres_db, 1, "Tatis Jr., Fernando", [2, 1, 2, 2, 1, 2, 2, 2] * 16)
     _last_season(padres_db, 0.250)
     assert not [a for a in discover(padres_db, 2026, as_of=date(2026, 8, 8)) if a.key == "change"]
+
+
+def test_past_the_measured_range_the_chance_is_a_ceiling(
+    padres_db: duckdb.DuckDBPyConnection,
+) -> None:
+    """Nobody measured how often luck makes a gap that large, so no exact figure is printed."""
+    _change_store(padres_db)
+    _season(padres_db, 1, "Tatis Jr., Fernando", [1, 0, 1, 1] * 15 + [3, 2, 3, 2] * 15)
+    chg = next(a for a in discover(padres_db, 2026, as_of=date(2026, 7, 29)) if a.key == "change")
+    assert any("a gap this large under 2% of the time" in c for c in chg.caveats)
 
 
 def test_a_one_club_file_is_not_a_league(padres_db: duckdb.DuckDBPyConnection) -> None:

@@ -26,6 +26,7 @@ import numpy as np
 
 BAR = 4.4
 IN_SEASON_BAR = 3.9
+MEASURED_TO = 4.6  # past this the chance of a gap by luck is a guess, so print only a ceiling
 MIN_BEFORE_PA, MIN_RECENT_PA = 100, 150
 MIN_BEFORE_BBE, MIN_RECENT_BBE = 70, 100
 # Share of a hitter's game-log plate appearances the pitch table must hold to read strikeouts.
@@ -67,7 +68,7 @@ class Shift:
     @property
     def p_season(self) -> float:
         """Chance that some hitter on a club shows a gap this large on some day of the season."""
-        # Never under the rate of 3,000 shuffled majors club-seasons at any size from BAR to 4.6,
+        # Never under the rate of 3,000 shuffled majors club-seasons from BAR to MEASURED_TO,
         # in three-game or ten-game blocks, with or without last season on file.
         return min(1.0, 0.032 * math.exp(-2.4 * (abs(self.z) - BAR)))
 
