@@ -19,7 +19,7 @@ from padres_analytics.detect.angles import (
     regress,
     reliability,
 )
-from padres_analytics.detect.season_change import BAR, strongest_split
+from padres_analytics.detect.season_change import BARS, strongest_split
 from padres_analytics.render.story_infographic import audit_rendered, compose
 
 if TYPE_CHECKING:
@@ -403,7 +403,7 @@ def test_the_season_bar_already_pays_for_the_search() -> None:
         pa = np.full(150, 4.0)
         fired += any(
             (hit := strongest_split(x[:n].astype(float), pa[:n], 100, 150, None)) is not None
-            and abs(hit[1]) >= BAR
+            and abs(hit[1]) >= BARS["on_base"]
             for x in club
             for n in range(65, 151, 3)
         )

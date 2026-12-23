@@ -978,8 +978,8 @@ def _roster_plate_shifts(ctx: _Ctx) -> list[tuple[int, str, Shift]]:
     for pid, name in zip(ctx.ids, _names(ctx), strict=False):
         shifts = plate_shifts(ctx.conn, pid, ctx.season, ctx.as_of)
         if shifts:
-            out.append((pid, name, max(shifts, key=lambda s: abs(s.z))))
-    return sorted(out, key=lambda t: -abs(t[2].z))
+            out.append((pid, name, max(shifts, key=lambda s: s.margin)))
+    return sorted(out, key=lambda t: -t[2].margin)
 
 
 def _current(ctx: _Ctx, shift: Shift) -> bool:
@@ -1002,7 +1002,7 @@ def _change_windows(
     long enough stretches.
     """
     shifts = plate_shifts(ctx.conn, pid, ctx.season, ctx.as_of)
-    return _windows(max(shifts, key=lambda s: abs(s.z))) if shifts else None
+    return _windows(max(shifts, key=lambda s: s.margin)) if shifts else None
 
 
 def _schedule_note(ctx: _Ctx, shift: Shift) -> str:
@@ -1039,6 +1039,12 @@ _LAST_SEASON_LIMITS = (
 )
 
 
+_CLUB_LIMITS = (
+    "What his teammates' on-base did over the same games was weighed first, so a move the whole "
+    "lineup made should not count as his. The gap printed is his own, with nothing taken off"
+)
+
+
 def _change_caveats(ctx: _Ctx, s: Shift, scale: int, unit: str) -> list[str]:
     size, half = abs(s.recent - s.before) * scale, s.half * scale
     places = 0 if scale == 1000 else 1
@@ -1046,9 +1052,10 @@ def _change_caveats(ctx: _Ctx, s: Shift, scale: int, unit: str) -> list[str]:
         f"{s.recent_n} recent against {s.before_n} earlier; recent through {s.recent_to}",
         f"Allowing for every hitter, measure and date looked at, the change could be as small as "
         f"{max(size - half, 0):.{places}f} {unit}. Shuffled seasons show a gap this large "
-        f"{'under 2' if abs(s.z) > MEASURED_TO else round(s.p_season * 100)}% of the time",
+        f"{'under 2' if s.margin > MEASURED_TO else round(s.p_season * 100)}% of the time",
         "The stretch was picked because it stands out, so expect part of the gap to fade",
         _schedule_note(ctx, s),
+        *([_CLUB_LIMITS] * (s.measure == "on_base")),
         *([_LAST_SEASON_LIMITS] * s.known),
     ]
 
