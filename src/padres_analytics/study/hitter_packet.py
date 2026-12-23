@@ -4,7 +4,7 @@ Joins the season-change test, the approach-and-contact reading and the watchlist
 letting any of them borrow another's standing: only the test can say a hitter changed, the
 approach reading can only say it cleared its bar, and the watchlist is a reading order. A hitter
 none of them settles is reported as unresolved, not left out. Nothing here is published,
-queued or fed to a detector.
+queued or fed to a detector. :func:`record` keeps the page's forecasts so they can be graded.
 """
 
 from __future__ import annotations
@@ -21,6 +21,7 @@ from padres_analytics.detect.linked_evidence import linked_change
 from padres_analytics.detect.season_change import contact_shift, known_before, plate_shifts
 from padres_analytics.detect.sql import available_roster_ids
 from padres_analytics.detect.watchlist import watchlist
+from padres_analytics.study.forecast_ledger import Ledger
 
 MODEL_VERSION = "projection-last-season-plus-this-1"
 HORIZON_PA = 100
@@ -70,7 +71,7 @@ def hitter_packet(
     """
     watch = watchlist(conn, season, as_of, prevalence=prevalence)
     place = {row["player_id"]: i for i, row in enumerate(watch["rows"], start=1)}
-    hitters = []
+    hitters, not_batted = [], []
     for pid in available_roster_ids(conn, season):
         row = conn.execute(
             """
@@ -81,7 +82,8 @@ def hitter_packet(
         ).fetchone()
         name, reached, pa = row if row else (None, 0, 0)
         if not pa:
-            continue  # had not batted by then
+            not_batted.append(pid)
+            continue
         shifts = plate_shifts(conn, pid, season, as_of)
         contact = contact_shift(conn, pid, season, as_of)
         shifts += [contact] if contact else []
@@ -131,8 +133,29 @@ def hitter_packet(
         "club-seasons; its power rested largely on one hitter's data",
         "watchlist_limits": "reading order only: about 1 name in 20 had changed in simulation, "
         "and the stated chances are not calibrated",
+        "not_batted": not_batted,
         "hitters": hitters,
     }
+
+
+def record(ledger: Ledger, packet: dict[str, Any], now: datetime) -> int:
+    """Append every forecast and abstention on a page to the ledger.
+
+    Args:
+        ledger: The forecast record.
+        packet: A page from :func:`hitter_packet`.
+        now: The clock the page was made with.
+
+    Returns:
+        How many hitters on the page now have a line. A page already on file adds nothing.
+
+    Raises:
+        LedgerError: If the page's evidence is too old, or the record holds a different answer.
+    """
+    calls = [h["forecast"] for h in packet["hitters"]]
+    eligible = [c["subject_id"] for c in calls]
+    ledger.start_run(date.fromisoformat(packet["as_of"]), MODEL_VERSION, eligible, now)
+    return len({ledger.add(c, now) for c in calls})
 
 
 def sha256_file(path: Path) -> str:

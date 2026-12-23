@@ -96,3 +96,60 @@ def test_the_ledger_takes_a_fresh_forecast_and_refuses_a_late_one(conn, tmp_path
     assert ledger.verify() == 2
     with pytest.raises(LedgerError, match="too late"):
         ledger.add(late, NOW)
+
+
+def test_every_hitter_on_the_page_is_recorded_once(conn, tmp_path: Path) -> None:
+    ledger, page = Ledger(tmp_path, "real"), _packet(conn, NOW.date())
+    assert hp.record(ledger, page, NOW) == 2
+    size, head = ledger.verify(), ledger.head()
+
+    later = NOW + timedelta(hours=2)
+    again = hp.hitter_packet(
+        conn, 2026, NOW.date(), prevalence=0.05, snapshot_sha256="a" * 64, made_at=later
+    )
+    assert hp.record(ledger, again, later) == 2
+    assert (ledger.verify(), ledger.head()) == (size, head)
+    got = ledger.report(later)
+    assert (got["runs"], got["forecasts"], got["gaps"]) == (1, 2, 0)
+
+
+def test_a_page_about_the_past_is_not_recorded(conn, tmp_path: Path) -> None:
+    ledger = Ledger(tmp_path, "real")
+    with pytest.raises(LedgerError, match="too late"):
+        hp.record(ledger, _packet(conn, date(2026, 7, 1)), NOW)
+    assert ledger.verify() == 0
+
+
+def test_a_hitter_yet_to_bat_is_named_on_the_page(conn) -> None:
+    conn.execute(
+        "INSERT INTO team_rosters (team_id, season, roster_type, player_id, player_name, status) "
+        "VALUES (135, 2026, '40Man', 3, 'x', 'Active')"
+    )
+    page = _packet(conn, NOW.date())
+    assert page["not_batted"] == [3]
+    assert [h["player_id"] for h in page["hitters"]] == [1, 2]
+
+
+@pytest.mark.parametrize(("age", "code", "lines"), [(0, 0, 3), (30, 1, 0)])
+def test_the_command_records_only_when_asked_and_keeps_the_page(
+    conn, tmp_path: Path, monkeypatch, age: int, code: int, lines: int
+) -> None:
+    from contextlib import nullcontext
+
+    from typer.testing import CliRunner
+
+    from padres_analytics import cli
+
+    today = datetime.now(UTC).date()
+    conn.execute("UPDATE player_game_batting SET game_date = game_date + ?", [(today - NOW.date()).days])  # noqa: E501  # fmt: skip
+    store, out, book = tmp_path / "store.db", tmp_path / "page.json", tmp_path / "book"
+    store.write_bytes(b"x")
+    monkeypatch.setattr(cli, "DUCKDB_PATH", store)
+    monkeypatch.setattr("padres_analytics.storage.db.connect", lambda **_: nullcontext(conn))
+    args = ["lab", "hitter-packet", "2026", str(today - timedelta(days=age)), "--out", str(out)]
+
+    assert CliRunner().invoke(cli.app, args).exit_code == 0
+    assert not book.exists()
+    got = CliRunner().invoke(cli.app, [*args, "--record", str(book)])
+    assert got.exit_code == code, got.output
+    assert out.exists() and Ledger(book, "real").verify() == lines

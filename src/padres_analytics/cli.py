@@ -3505,11 +3505,16 @@ def lab_hitter_packet(
     prevalence: float = typer.Option(
         0.05, "--prevalence", help="Assumed share of hitters who change. Watchlist odds only."
     ),
+    record_to: Path | None = typer.Option(
+        None, "--record", help="Private folder of the forecast record to append to."
+    ),
 ) -> None:
     """Private evidence on each hitter and the claim it allows. Reads the store, alerts nobody."""
     from padres_analytics.storage.db import connect
-    from padres_analytics.study.hitter_packet import hitter_packet, sha256_file
+    from padres_analytics.study.forecast_ledger import Ledger, LedgerError
+    from padres_analytics.study.hitter_packet import hitter_packet, record, sha256_file
 
+    now = datetime.now(UTC)
     sha = sha256_file(DUCKDB_PATH)
     with connect(read_only=True) as conn:
         packet = hitter_packet(
@@ -3518,11 +3523,25 @@ def lab_hitter_packet(
             date.fromisoformat(as_of),
             prevalence=prevalence,
             snapshot_sha256=sha,
-            made_at=datetime.now(UTC),
+            made_at=now,
         )
     out.write_text(json.dumps(packet, indent=1, default=str), "utf-8")
     for h in packet["hitters"]:
         typer.echo(f"{h['name']} ({h['pa']} PA): {h['claim']}")
+    if packet["not_batted"]:
+        typer.echo(f"{len(packet['not_batted'])} on the roster had not batted: no forecast.")
+    if record_to is None:
+        return
+    ledger = Ledger(record_to, "real")
+    try:
+        kept = record(ledger, packet, now)
+        head = ledger.head()
+    except LedgerError as exc:
+        typer.echo(
+            f"The page was written, but its forecasts were NOT all recorded: {exc}", err=True
+        )
+        raise typer.Exit(1) from exc
+    typer.echo(f"{kept} hitters on record in {ledger.path}. Note this elsewhere: {head}")
 
 
 @lab_app.command("absence-check")
