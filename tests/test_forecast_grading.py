@@ -59,8 +59,9 @@ def game(conn, offset: int, events: list[str], status: str = "F", pitched: bool 
         )
 
 
-def grade(book, conn, through: date):
+def grade(book, conn, through: date, refreshed: date | None = None):
     now = datetime.combine(through + timedelta(days=1), MADE.timetz())
+    conn.execute("UPDATE game_schedule SET ingested_at = ?", [refreshed or now.date()])
     return grade_due(book, conn, through, SHA, now)
 
 
@@ -159,3 +160,11 @@ def test_a_postponed_game_counts_on_the_day_it_was_played(book, conn) -> None:
     assert grade(book, conn, DAY + timedelta(days=10))["waiting"] == 1
     grade(book, conn, LAST)
     assert (outcomes(book)[0]["pa"], outcomes(book)[0]["reached"]) == (3, 2)
+
+
+def test_a_schedule_not_refreshed_since_stops_all_grading(book, conn) -> None:
+    """It holds finished games only, so an old one cannot show what is missing."""
+    game(conn, 1, ["single"] * 100)
+    with pytest.raises(GradingError, match="last refreshed"):
+        grade(book, conn, LAST, refreshed=LAST)
+    assert outcomes(book) == []
