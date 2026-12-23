@@ -22,6 +22,10 @@ logger = logging.getLogger(__name__)
 
 _SD_BREF = "SDP"
 _SD_TEAM_ID = 135
+_TRADE_WINDOW = 5  # the trade season and the four after it
+# Results of trades from 2022 on are sealed (Trade Lab docs/EXPERIMENT_PROTOCOL.md). Only Rob
+# opens them, so this does not move with the calendar.
+_LAST_OPEN_TRADE = 2021
 
 # Only emit $/WAR if SD's last complete season has data
 _DOLLAR_PER_WAR_SQL = """
@@ -65,7 +69,7 @@ WITH trade_legs AS (
         END AS direction
     FROM hist.trade_movements tm
     WHERE (tm.to_team_id = ? OR tm.from_team_id = ?)
-      AND EXTRACT(YEAR FROM tm.date) >= 2010
+      AND EXTRACT(YEAR FROM tm.date) BETWEEN 2010 AND ?
 ),
 eligible_players AS (
     SELECT DISTINCT mlb_id FROM hist.bwar_player_seasons
@@ -75,20 +79,16 @@ war_window AS (
         tl.player_id,
         tl.trade_yr,
         tl.direction,
-        COALESCE(SUM(CASE
-            WHEN tl.direction = 'acquired'
-                 AND b.team_id = 'SDP'
-                 AND b.year_id BETWEEN tl.trade_yr AND tl.trade_yr + 4
-            THEN b.war
-            WHEN tl.direction = 'surrendered'
-                 AND b.team_id != 'SDP'
-                 AND b.year_id BETWEEN tl.trade_yr AND tl.trade_yr + 4
-            THEN b.war
-            ELSE 0
-        END), 0) AS war_5yr
+        COALESCE(SUM(b.war), 0) AS war_5yr,
+        -- What a replacement player earns in the same playing time. The rest is how he played.
+        COALESCE(SUM(b.war_rep), 0) AS rep_5yr,
+        COUNT(b.war) - COUNT(b.war_rep) AS unsplit
     FROM trade_legs tl
     INNER JOIN eligible_players ep ON tl.player_id = ep.mlb_id
-    LEFT JOIN hist.bwar_player_seasons b ON tl.player_id = b.mlb_id
+    LEFT JOIN hist.bwar_player_seasons b
+        ON tl.player_id = b.mlb_id
+        AND b.year_id BETWEEN tl.trade_yr AND tl.trade_yr + 4
+        AND (b.team_id = 'SDP') = (tl.direction = 'acquired')
     GROUP BY tl.player_id, tl.trade_yr, tl.direction
 )
 SELECT
@@ -101,7 +101,10 @@ SELECT
                   WHEN ww.direction = 'acquired'    THEN  ww.war_5yr
                   WHEN ww.direction = 'surrendered' THEN -ww.war_5yr
                   ELSE 0
-              END), 1)                                                           AS net_5yr
+              END), 1)                                                           AS net_5yr,
+    ROUND(SUM(CASE WHEN ww.direction = 'acquired' THEN ww.rep_5yr ELSE -ww.rep_5yr END), 1)
+                                                                                AS net_rep_5yr,
+    SUM(ww.unsplit)                                                             AS unsplit
 FROM war_window ww
 JOIN hist.team_regime_assignments ra
      ON ra.bref_code = 'SDP' AND ra.season = ww.trade_yr
@@ -240,20 +243,24 @@ class TradeWarDetector:
         Returns:
             One StatCandidate summarizing all GM eras, or empty list.
         """
-        rows = conn.execute(
-            _TRADE_WAR_SQL,
-            [_SD_TEAM_ID, _SD_TEAM_ID, _SD_TEAM_ID, _SD_TEAM_ID],
-        ).fetchall()
+        # A trade counts once its whole window is played: a recent one has had less playing time.
+        last_trade = min(as_of.year - _TRADE_WINDOW, _LAST_OPEN_TRADE)
+        rows = conn.execute(_TRADE_WAR_SQL, [_SD_TEAM_ID] * 4 + [last_trade]).fetchall()
 
         if not rows:
             logger.warning("trade_war_balance: no trade data found")
+            return []
+        if any(r[7] for r in rows):
+            logger.warning("trade_war_balance: WAR without its playing-time part, no card")
             return []
 
         # Highlight the most recent GM era (last row after ORDER BY era_start)
         highlight_idx = len(rows) - 1
         current_gm_row = rows[highlight_idx]
         current_gm = current_gm_row[0]
-        current_net = current_gm_row[5]
+        current_net = float(current_gm_row[5])
+        from_time = float(current_gm_row[6])
+        from_play = round(current_net - from_time, 1) + 0.0  # no -0.0
 
         # Bar rows: [GM (era), net WAR]. Current GM highlighted.
         data_rows: list[list[str | int | float | None]] = [
@@ -262,13 +269,17 @@ class TradeWarDetector:
         highlight = [Mark(row_index=highlight_idx, label=current_gm)]
 
         headline = (
-            f"SD trade returns by GM era (5-year WAR window): "
-            f"{current_gm} sits at {current_net:+.1f} net WAR since {current_gm_row[1]}"
+            f"SD trade returns by GM era (5-year WAR window, trades through {last_trade}): "
+            f"{current_gm} sits at {current_net:+.1f} net WAR since {current_gm_row[1]}, "
+            f"{from_time:+.1f} from playing time and {from_play:+.1f} from how well they played"
         )
 
         dataset = ChartDataset(
             title="TRADES BY GM ERA",
-            subtitle="Net WAR · 5-year window · acquired minus surrendered",
+            subtitle=(
+                f"Net WAR · 5-year window · trades through {last_trade} · "
+                "acquired minus surrendered"
+            ),
             as_of=as_of,
             columns=[
                 Column(key="gm", label="GM", role="dimension"),
@@ -286,11 +297,14 @@ class TradeWarDetector:
             source="Baseball Reference / trade-movements",
             headline=headline,
             claim_scope="since_2010",
-            population_label="SD GM eras since 2010",
+            population_label=f"SD GM eras, trades 2010-{last_trade}",
             card_hint="bar",
             facts={
                 "current_gm": current_gm,
-                "current_net_war": float(current_net),
+                "current_net_war": current_net,
+                "current_net_from_playing_time": from_time,
+                "current_net_from_play": from_play,
+                "last_trade_season": last_trade,
                 "n_eras": len(rows),
                 "_no_rank": True,  # GM eras are chronological, not a ranking
             },
@@ -315,7 +329,7 @@ class TradeWarDetector:
                 payload_kind="dataset",
                 facts_json=dataset.model_dump(mode="json"),
                 provenance_json=prov,
-                coverage_window="2010-present",
+                coverage_window=f"2010-{last_trade}",
                 claim_scope="since_2010",
                 novelty_score=0.72,
             )

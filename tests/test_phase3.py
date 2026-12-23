@@ -79,6 +79,8 @@ def _build_hist(hist: duckdb.DuckDBPyConnection) -> None:
         ],
     )
 
+    hist.execute("ALTER TABLE bwar_player_seasons ADD COLUMN war_rep DOUBLE DEFAULT 1.0")
+
     hist.execute("""
         CREATE TABLE trade_movements (
             player_id    INTEGER NOT NULL,
@@ -231,6 +233,65 @@ def test_trade_war_candidate_id_stable(hist_conn: duckdb.DuckDBPyConnection) -> 
     c1 = det.run(hist_conn, date(2026, 6, 9))[0]
     c2 = det.run(hist_conn, date(2026, 6, 9))[0]
     assert c1.candidate_id == c2.candidate_id
+
+
+def _trade_card(padres_db, tmp_path, seasons: list[tuple], trades: list[tuple], as_of: date):
+    """The trade card over made-up WAR rows (player, year, club, war, war_rep) and trades."""
+    from padres_analytics.detect.crossjoin import TradeWarDetector
+
+    path = tmp_path / "trades3.db"
+    hist = duckdb.connect(str(path))
+    hist.execute(
+        "CREATE TABLE bwar_player_seasons (mlb_id INT, year_id INT, team_id TEXT, war DOUBLE,"
+        " war_rep DOUBLE)"
+    )
+    hist.executemany("INSERT INTO bwar_player_seasons VALUES (?, ?, ?, ?, ?)", seasons)
+    hist.execute(
+        "CREATE TABLE trade_movements (player_id INT, date DATE, from_team_id INT, to_team_id INT)"
+    )
+    hist.executemany("INSERT INTO trade_movements VALUES (?, ?, ?, ?)", trades)
+    hist.execute(
+        "CREATE TABLE team_regime_assignments AS"
+        " SELECT 'SDP' AS bref_code, y AS season, 'A GM' AS gm FROM range(2010, 2030) t(y)"
+    )
+    hist.close()
+    padres_db.execute(f"ATTACH '{path}' AS hist (READ_ONLY)")
+    return TradeWarDetector().run(padres_db, as_of)
+
+
+@pytest.mark.parametrize(("rep", "play"), [(4.0, 0.0), (0.0, 4.0)])
+def test_trade_war_says_whether_the_gap_is_playing_time_or_play(
+    padres_db: duckdb.DuckDBPyConnection, tmp_path, rep: float, play: float
+) -> None:
+    """Both players return +4 net WAR: one was given the job, one was good."""
+    seasons = [(1, 2016, "SDP", 5.0, 1.0 + rep), (2, 2016, "NYM", 1.0, 1.0)]
+    trades = [(1, "2015-07-31", 121, 135), (2, "2015-07-31", 135, 121)]
+    [card] = _trade_card(padres_db, tmp_path, seasons, trades, date(2026, 6, 9))
+    facts = card.facts_json["facts"]
+    assert facts["current_net_war"] == 4.0
+    assert facts["current_net_from_playing_time"] == rep
+    assert facts["current_net_from_play"] == play
+    assert f"{rep:+.1f} from playing time" in card.facts_json["headline"]
+
+
+@pytest.mark.parametrize("as_of", [date(2026, 6, 9), date(2028, 6, 9)])
+def test_trade_war_leaves_out_unfinished_and_sealed_trades(
+    padres_db: duckdb.DuckDBPyConnection, tmp_path, as_of: date
+) -> None:
+    """A 2022 trade has a full window by 2028 but stays sealed; a 2020 one counts in both."""
+    seasons = [(1, 2020, "SDP", 2.0, 1.0), (2, 2022, "NYM", 9.0, 2.0)]
+    trades = [(1, "2020-02-01", 121, 135), (2, "2022-07-31", 135, 121)]
+    [card] = _trade_card(padres_db, tmp_path, seasons, trades, as_of)
+    assert card.facts_json["facts"]["current_net_war"] == 2.0
+    assert card.facts_json["facts"]["last_trade_season"] == 2021
+
+
+def test_trade_war_without_the_playing_time_part_makes_no_card(
+    padres_db: duckdb.DuckDBPyConnection, tmp_path
+) -> None:
+    seasons = [(1, 2016, "SDP", 5.0, None)]
+    trades = [(1, "2015-07-31", 121, 135)]
+    assert _trade_card(padres_db, tmp_path, seasons, trades, date(2026, 6, 9)) == []
 
 
 # ── FranchiseWarRankDetector ──────────────────────────────────────────────────

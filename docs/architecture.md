@@ -62,7 +62,7 @@ than by per-stat Python.
 | `nl_west_race` | standings | the NL West standings, Padres highlighted |
 | `farm_performance` | prospects | top farm-system hitters by OPS |
 | `dollar_per_war` | crossjoin | San Diego payroll efficiency against MLB |
-| `trade_war_balance` | crossjoin | net WAR returned by trades, per GM era |
+| `trade_war_balance` | crossjoin | net WAR returned by trades through 2021, per GM era, split into playing time and play |
 | `deadline_history` | trades | July deadline acquisition activity by year |
 | `hypothesis` | detector | the queue of model-proposed hypotheses, run through the scan engine's gates |
 | `age_ghost` | ghosts | a current Padre's franchise bWAR through his age, against the Padres before him |
