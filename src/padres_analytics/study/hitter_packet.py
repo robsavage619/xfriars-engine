@@ -2,7 +2,7 @@
 
 Joins the season-change test, the approach-and-contact reading and the watchlist without
 letting any of them borrow another's standing: only the test can say a hitter changed, the
-approach reading can say how he hits changed, and the watchlist is a reading order. A hitter
+approach reading can only say it cleared its bar, and the watchlist is a reading order. A hitter
 none of them settles is reported as unresolved, not left out. Nothing here is published,
 queued or fed to a detector.
 """
@@ -32,7 +32,7 @@ def conclude(cleared: list[str], approach: bool, tested: bool = True) -> str:
     if cleared:
         return f"changed: {', '.join(cleared)}. Cause not tested here."
     if approach:
-        return "approach or contact changed. No change in results shown, and none is forecast."
+        return "approach reading cleared its bar. No change in results shown, and none is forecast."
     if not tested:
         return "not tested: too few plate appearances to compare two stretches."
     return "unresolved: no test cleared. A change smaller than the test can see is possible."
@@ -127,6 +127,8 @@ def hitter_packet(
         "snapshot_sha256": snapshot_sha256,
         "watchlist": watch,
         "roster_limits": "names come from the latest roster on file, not the roster on that day",
+        "approach_limits": "with nothing changed, some hitter clears this bar in 4 to 7 of 100 "
+        "club-seasons; its power rested largely on one hitter's data",
         "watchlist_limits": "reading order only: about 1 name in 20 had changed in simulation, "
         "and the stated chances are not calibrated",
         "hitters": hitters,
