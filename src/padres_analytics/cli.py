@@ -6,7 +6,7 @@ import contextlib
 import json
 import logging
 import sys
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING
 from zoneinfo import ZoneInfo
@@ -3495,6 +3495,34 @@ def lab_provenance(
     typer.echo(json.dumps(out, sort_keys=True, indent=2))
     if out["fail"]:
         raise typer.Exit(1)
+
+
+@lab_app.command("hitter-packet")
+def lab_hitter_packet(
+    season: int = typer.Argument(..., help="Season year."),
+    as_of: str = typer.Argument(..., help="Last day of evidence allowed, YYYY-MM-DD."),
+    out: Path = typer.Option(..., "--out", help="Private JSON file to write."),
+    prevalence: float = typer.Option(
+        0.05, "--prevalence", help="Assumed share of hitters who change. Watchlist odds only."
+    ),
+) -> None:
+    """Private evidence on each hitter and the claim it allows. Reads the store, alerts nobody."""
+    from padres_analytics.storage.db import connect
+    from padres_analytics.study.hitter_packet import hitter_packet, sha256_file
+
+    sha = sha256_file(DUCKDB_PATH)
+    with connect(read_only=True) as conn:
+        packet = hitter_packet(
+            conn,
+            season,
+            date.fromisoformat(as_of),
+            prevalence=prevalence,
+            snapshot_sha256=sha,
+            made_at=datetime.now(UTC),
+        )
+    out.write_text(json.dumps(packet, indent=1, default=str), "utf-8")
+    for h in packet["hitters"]:
+        typer.echo(f"{h['name']} ({h['pa']} PA): {h['claim']}")
 
 
 @lab_app.command("absence-check")

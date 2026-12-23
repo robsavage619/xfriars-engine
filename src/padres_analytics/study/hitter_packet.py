@@ -1,0 +1,138 @@
+"""One private page of evidence on a club's hitters, as known at the end of a day.
+
+Joins the season-change test, the approach-and-contact reading and the watchlist without
+letting any of them borrow another's standing: only the test can say a hitter changed, the
+approach reading can say how he hits changed, and the watchlist is a reading order. A hitter
+none of them settles is reported as unresolved, not left out. Nothing here is published,
+queued or fed to a detector.
+"""
+
+from __future__ import annotations
+
+import hashlib
+from dataclasses import asdict
+from datetime import date, datetime, timedelta
+from pathlib import Path
+from typing import Any
+
+import duckdb
+
+from padres_analytics.detect.linked_evidence import linked_change
+from padres_analytics.detect.season_change import contact_shift, known_before, plate_shifts
+from padres_analytics.detect.sql import available_roster_ids
+from padres_analytics.detect.watchlist import watchlist
+
+MODEL_VERSION = "projection-last-season-plus-this-1"
+HORIZON_PA = 100
+Z90 = 1.645
+
+
+def conclude(cleared: list[str], approach: bool, tested: bool = True) -> str:
+    """The strongest claim the evidence allows for one hitter."""
+    if cleared:
+        return f"changed: {', '.join(cleared)}. Cause not tested here."
+    if approach:
+        return "approach or contact changed. No change in results shown, and none is forecast."
+    if not tested:
+        return "not tested: too few plate appearances to compare two stretches."
+    return "unresolved: no test cleared. A change smaller than the test can see is possible."
+
+
+def projection(reached: int, pa: int, known: tuple[float, float] | None) -> dict[str, float] | None:
+    """On-base rate for his next plate appearances: last season shrunk, plus this season."""
+    worth, rate = known or (0.0, 0.0)
+    n = pa + worth
+    if n <= 0:
+        return None
+    p = (reached + worth * rate) / n
+    half = Z90 * (p * (1 - p) / n) ** 0.5
+    return {"p": p, "lo": p - half, "hi": p + half} if p - half > 0 and p + half < 1 else None
+
+
+def hitter_packet(
+    conn: duckdb.DuckDBPyConnection,
+    season: int,
+    as_of: date,
+    *,
+    prevalence: float,
+    snapshot_sha256: str,
+    made_at: datetime,
+) -> dict[str, Any]:
+    """Evidence, the claim it allows and a forecast for every available hitter.
+
+    Args:
+        conn: Read connection to the store.
+        season: Season year.
+        as_of: Last day of evidence allowed.
+        prevalence: Assumed share of hitters who change in a season, for the watchlist only.
+        snapshot_sha256: Hash of the store the evidence came from.
+        made_at: The clock, with a time zone.
+    """
+    watch = watchlist(conn, season, as_of, prevalence=prevalence)
+    place = {row["player_id"]: i for i, row in enumerate(watch["rows"], start=1)}
+    hitters = []
+    for pid in available_roster_ids(conn, season):
+        row = conn.execute(
+            """
+            SELECT any_value(player_name), sum(hits + bb + hbp), sum(ab + bb + hbp)
+            FROM player_game_batting WHERE player_id = ? AND season = ? AND game_date <= ?
+            """,
+            [pid, season, as_of],
+        ).fetchone()
+        name, reached, pa = row if row else (None, 0, 0)
+        if not pa:
+            continue  # had not batted by then
+        shifts = plate_shifts(conn, pid, season, as_of)
+        contact = contact_shift(conn, pid, season, as_of)
+        shifts += [contact] if contact else []
+        approach = linked_change(conn, pid, season, as_of)
+        guess = projection(int(reached), int(pa), known_before(conn, pid, season).get("on_base"))
+        hitters.append(
+            {
+                "player_id": pid,
+                "name": name,
+                "pa": int(pa),
+                "claim": conclude(
+                    [s.measure for s in shifts if s.cleared], approach["cleared"], bool(shifts)
+                ),
+                "tests": [
+                    {k: v for k, v in asdict(s).items() if k != "series"} | {"cleared": s.cleared}
+                    for s in shifts
+                ],
+                "tests_missing": None if shifts else "too few plate appearances to split",
+                "approach": approach,
+                "watchlist_place": place.get(pid),
+                "forecast": {
+                    "kind": "real",
+                    "made_at": made_at.isoformat(),
+                    "as_of": as_of.isoformat(),
+                    "snapshot_sha256": snapshot_sha256,
+                    "model_version": MODEL_VERSION,
+                    "subject_id": pid,
+                    "eligible": True,
+                    "abstained": guess is None,
+                    "reason": None if guess else "no usable rate yet",
+                    "prediction": guess,
+                    "alternatives": [],
+                    "horizon": {"unit": "PA", "n": HORIZON_PA},
+                    "matures_when": (as_of + timedelta(days=60)).isoformat(),
+                    "scoring_rule": "log_loss_per_pa",
+                },
+            }
+        )
+    return {
+        "private": "evidence for review, not a story, lead or alert",
+        "season": season,
+        "as_of": as_of.isoformat(),
+        "snapshot_sha256": snapshot_sha256,
+        "watchlist": watch,
+        "roster_limits": "names come from the latest roster on file, not the roster on that day",
+        "watchlist_limits": "precision, misses and calibration are not measured yet",
+        "hitters": hitters,
+    }
+
+
+def sha256_file(path: Path) -> str:
+    """Hash of a store file."""
+    with path.open("rb") as f:
+        return hashlib.file_digest(f, "sha256").hexdigest()

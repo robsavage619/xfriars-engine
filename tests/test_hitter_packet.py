@@ -1,0 +1,97 @@
+"""The private hitter page keeps each kind of evidence to its own claim (offline)."""
+
+from __future__ import annotations
+
+from datetime import UTC, date, datetime, timedelta
+from pathlib import Path
+
+import duckdb
+import numpy as np
+import pytest
+
+from padres_analytics.storage.schemas import initialize
+from padres_analytics.study import hitter_packet as hp
+from padres_analytics.study.forecast_ledger import Ledger, LedgerError
+
+OPENING = date(2026, 4, 1)
+NOW = datetime(2026, 8, 10, 12, tzinfo=UTC)
+
+
+@pytest.fixture
+def conn() -> duckdb.DuckDBPyConnection:
+    """Player 1 goes from .300 to .600 on-base at game 60; player 2 never moves."""
+    c = duckdb.connect()
+    initialize(c)
+    c.execute(
+        "CREATE TABLE player_game_batting (player_id INTEGER, player_name VARCHAR, season INTEGER, "
+        "game_date DATE, game_pk INTEGER, ab INTEGER, hits INTEGER, bb INTEGER, hbp INTEGER)"
+    )
+    c.execute(
+        "CREATE TABLE team_rosters (team_id INTEGER, season INTEGER, roster_type VARCHAR, "
+        "player_id INTEGER, player_name VARCHAR, status VARCHAR)"
+    )
+    rng = np.random.default_rng(4)
+    rows = []
+    for pid, after in ((1, 0.60), (2, 0.30)):
+        for g in range(150):
+            hits = int(rng.binomial(4, after if g >= 60 else 0.30))
+            rows.append((pid, f"P{pid}", 2026, OPENING + timedelta(days=g), g, 4, hits, 0, 0))
+    c.executemany(
+        "INSERT INTO player_game_batting (player_id, player_name, season, game_date, game_pk, ab, "
+        "hits, bb, hbp) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        rows,
+    )
+    for pid in (1, 2):
+        c.execute(
+            "INSERT INTO team_rosters (team_id, season, roster_type, player_id, player_name, "
+            "status) VALUES (135, 2026, '40Man', ?, 'x', 'Active')",
+            [pid],
+        )
+    return c
+
+
+def _packet(conn: duckdb.DuckDBPyConnection, as_of: date) -> dict:
+    return hp.hitter_packet(
+        conn, 2026, as_of, prevalence=0.05, snapshot_sha256="a" * 64, made_at=NOW
+    )
+
+
+def test_a_real_change_is_named_and_a_steady_hitter_stays_unresolved(conn) -> None:
+    changed, steady = _packet(conn, NOW.date())["hitters"]
+
+    assert changed["claim"].startswith("changed: on_base")
+    assert changed["watchlist_place"] == 1
+    assert steady["claim"].startswith("unresolved")
+    reached, pa = conn.execute(
+        "SELECT sum(hits), sum(ab) FROM player_game_batting WHERE player_id = 2 AND game_date <= ?",
+        [NOW.date()],
+    ).fetchone()
+    assert steady["forecast"]["prediction"]["p"] == pytest.approx(reached / pa)
+
+
+def test_later_games_do_not_move_an_earlier_page(conn) -> None:
+    before = _packet(conn, date(2026, 7, 1))
+    conn.execute("UPDATE player_game_batting SET hits = 4 WHERE game_date > DATE '2026-07-01'")
+
+    assert _packet(conn, date(2026, 7, 1)) == before
+
+
+def test_the_approach_reading_never_becomes_a_claim_about_results() -> None:
+    assert hp.conclude([], True).startswith("approach or contact changed")
+    assert "forecast" in hp.conclude([], True)
+
+
+def test_a_hitter_with_few_plate_appearances_is_not_called_tested(conn) -> None:
+    assert _packet(conn, date(2026, 4, 20))["hitters"][0]["claim"].startswith("not tested")
+
+
+def test_the_ledger_takes_a_fresh_forecast_and_refuses_a_late_one(conn, tmp_path: Path) -> None:
+    ledger = Ledger(tmp_path, "real")
+    fresh = _packet(conn, NOW.date())["hitters"][0]["forecast"]
+    ledger.start_run(NOW.date(), hp.MODEL_VERSION, [1], NOW)
+    ledger.add(fresh, NOW)
+    late = _packet(conn, date(2026, 7, 1))["hitters"][0]["forecast"]
+
+    assert ledger.verify() == 2
+    with pytest.raises(LedgerError, match="too late"):
+        ledger.add(late, NOW)
