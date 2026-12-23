@@ -429,8 +429,6 @@ class MarkLink:
     # Share of the league at or above him on all the marks together. Only with a third measure of
     # the skill, on the card or agreeing: two lucky marks and nothing else look the same.
     together_tail: float | None = None
-    # Ways to pick this many marks from the measures linked to them: his best ones made the card.
-    ways_to_pick: int = 1
 
     def sentence(self) -> str:
         """Plain reading. A shared cause is at most plausible: one season cannot verify it."""
@@ -500,7 +498,6 @@ def link_marks(hits: list, boards: list) -> MarkLink | None:
         return MarkLink("separate", round(r, 2), round(chance, 1))
     used = {metric_family(h.metric.id) for h in hits}
     best: tuple[float, Any, list[np.ndarray]] | None = None
-    linked = set(used)
     for board in boards:
         family, pct = metric_family(board.metric.id), mark_percentiles(board)
         pids = [p for p in shared if p in pct]
@@ -508,8 +505,6 @@ def link_marks(hits: list, boards: list) -> MarkLink | None:
             continue
         columns = [scores(m, pids) for m in (*marks, pct)]
         strength = weakest(columns[-1], columns[:-1])
-        if strength:
-            linked.add(family)
         if strength and (best is None or strength > best[0]):
             best = (strength, board, columns)
 
@@ -517,7 +512,6 @@ def link_marks(hits: list, boards: list) -> MarkLink | None:
         mean = np.mean(columns, axis=0)
         return float(np.sum(mean >= mean[-1])) / len(mean)
 
-    ways = math.comb(len(linked), len(used))
     if best is None:
         return MarkLink(
             "linked",
@@ -540,5 +534,4 @@ def link_marks(hits: list, boards: list) -> MarkLink | None:
         math.floor(mark_percentiles(board)[pid]),
         math.floor(100 * norm.cdf(expected)),
         together(columns) if agrees else None,
-        ways,
     )
