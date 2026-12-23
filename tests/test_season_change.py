@@ -6,6 +6,7 @@ from datetime import date, timedelta
 from typing import TYPE_CHECKING
 
 import numpy as np
+import pytest
 
 from padres_analytics.detect.season_change import BARS, Shift, plate_shifts
 
@@ -113,6 +114,15 @@ def test_teammates_are_whoever_batted_beside_him(padres_db: duckdb.DuckDBPyConne
         [(START + timedelta(days=i), 5000 + i) for i in range(60)],
     )
     assert plate_shifts(padres_db, 1, 2026, asked) == then
+
+
+def test_a_log_holding_both_clubs_is_refused(padres_db: duckdb.DuckDBPyConnection) -> None:
+    """Opponents counted as teammates would turn the club's level into the league's."""
+    _store(padres_db, {i: STEADY * 27 for i in range(1, 10)})
+    assert _on_base(padres_db, 1, date(2026, 7, 18))
+    _store(padres_db, {i: STEADY * 27 for i in range(101, 110)})
+    with pytest.raises(ValueError, match="more than one club"):
+        plate_shifts(padres_db, 1, 2026, date(2026, 7, 18))
 
 
 def test_quiet_clubs_rarely_clear_the_lower_on_base_bar(

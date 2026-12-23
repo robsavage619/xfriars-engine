@@ -48,6 +48,7 @@ MIN_LEAGUE_HITTERS = 300  # fewer rows is one club's file, not a league average
 CLUB_SPREAD, CLUB_LEAP, CLUB_LEAP_SHARE = 0.010, 0.050, 0.05
 ON_BASE_NOISE = 0.222  # variance of one plate appearance
 CLUB_GAME_HITTERS = 5  # a traded hitter's log also holds games for another club
+MAX_CLUB_GAME_HITTERS = 17  # two clubs send up at least 18; one club's most in 2026 was 13
 
 
 @dataclass(frozen=True)
@@ -159,6 +160,9 @@ def club_offsets(
     Returns:
         The offset before and after each split of his games, and the variance of the club's
         level. All zeros when he has no teammates.
+
+    Raises:
+        ValueError: If the game log holds more than one club.
     """
     none = np.zeros(len(days) - 1)
     # Whoever batted beside him counts, not today's active roster: hitters since cut or hurt
@@ -170,13 +174,18 @@ def club_offsets(
             count(DISTINCT player_id) OVER (PARTITION BY game_pk) AS hitters
           FROM player_game_batting
           WHERE season = ? AND game_date <= ? AND ab + bb + hbp > 0)
-        SELECT player_id, game_date, sum(reached), sum(pa) FROM log
+        SELECT player_id, game_date, sum(reached), sum(pa), max(hitters) FROM log
         WHERE hitters >= ? AND player_id != ? GROUP BY ALL ORDER BY game_date, player_id
         """,
         [season, days[-1], CLUB_GAME_HITTERS, player_id],
     ).fetchall()
     if not rows:
         return (none, none), 0.0
+    if (most := max(r[4] for r in rows)) > MAX_CLUB_GAME_HITTERS:
+        raise ValueError(
+            f"player_game_batting has {most} hitters in one {season} game: more than one club, "
+            "so a hitter's teammates cannot be told from his opponents"
+        )
     who = [r[0] for r in rows]
     reached, pa = (np.array([float(r[i]) for r in rows]) for i in (2, 3))
     known = _known_for(conn, sorted(set(who)), season)
