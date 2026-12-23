@@ -645,7 +645,10 @@ def _profile(
             " seasons with the order of series shuffled, and its interval covers every date and"
             " all of the measures the record compares. Series stay whole because games against"
             " one opponent share its pitchers and park; shuffling single games would treat them"
-            " as unrelated and make chance look rarer than it is."
+            " as unrelated and make chance look rarer than it is. The p-values treat series as"
+            " unrelated to the next one. That holds for runs. Walks, strikeouts and on-base carry"
+            " over a little, so a best date read from a rate can be false up to about 14% of the"
+            " time."
         ),
     )
 
