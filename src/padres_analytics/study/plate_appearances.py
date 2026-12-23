@@ -309,13 +309,18 @@ def check(
 def append_checks(
     conn: duckdb.DuckDBPyConnection, start: date, end: date
 ) -> dict[str, dict[str, Any]]:
-    """The two checks the nightly append records for the days it covered."""
-    # Matched by game ID on any day; see games() for why the dates can differ.
+    """The two checks the nightly append records for the days it covered.
+
+    A makeup game keeps its first date on the schedule, so one that never arrived shows only
+    if every final of the season so far is checked, not just those dated ``start`` to ``end``.
+    """
+    # ponytail: a makeup finished after ``end`` but already on the schedule reads as missing
+    # until the next run; needs the played date on game_schedule to tell them apart.
     sched = conn.execute(
         "SELECT game_pk, game_pk IN (SELECT game_pk FROM statcast_all_pitches "
         "WHERE game_type = 'R' AND game_pk IS NOT NULL) FROM game_schedule "
-        "WHERE game_type = 'R' AND status = 'F' AND game_date BETWEEN ? AND ?",
-        [start, end],
+        "WHERE game_type = 'R' AND status = 'F' AND season BETWEEN ? AND ? AND game_date <= ?",
+        [start.year, end.year, end],
     ).fetchall()
     unknown = conn.execute(
         "SELECT count(DISTINCT game_pk) FROM statcast_all_pitches WHERE game_type = 'R' "

@@ -253,3 +253,16 @@ def test_a_postponed_game_is_not_missing_or_extra(db):
     sched(db, 2, day="2025-05-05")
     assert pa.games(db, SEASON, date(2025, 6, 1))["missing_count"] == 1
     assert not pa.append_checks(db, first, first)["games_complete"]["ok"]
+
+
+def test_the_nightly_check_notices_a_makeup_game_with_no_pitches(db):
+    sched(db, 1, day="2025-07-07")
+    pitch(db, 1, 1, 1, 10, "single", day="2025-07-07")
+    sched(db, 2, day="2025-05-05")  # made up July 7, still under its first date
+    night = date(2025, 7, 7)
+    got = pa.append_checks(db, night, night)["games_complete"]
+    assert not got["ok"] and "[2]" in got["detail"]
+    pitch(db, 2, 1, 1, 10, "single", day="2025-07-07")
+    assert pa.append_checks(db, night, night)["games_complete"]["ok"]
+    sched(db, 3, day="2025-07-08")  # after the days appended
+    assert pa.append_checks(db, night, night)["games_complete"]["ok"]
