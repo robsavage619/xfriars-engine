@@ -2,31 +2,37 @@
 
 Splitting a season wherever it looks best, for every hitter, on every measure, every day,
 finds a big gap in nearly any season of shuffled games. So the split, the hitters, the
-measures and the days are all inside one bar: ``BAR`` is the size of gap that a club-season
-of games in random order reaches 5% of the time, looked at every day from every split.
+measures and the days are all paid for by ``BARS``, one a measure: looked at every day from
+every split, a club-season of games in random order clears any of them about 3% of the time.
+On-base has the lowest bar because it is the sum of what a hitter does to get on, and most
+of the cost of searching four measures bought little. Walks have the highest: they bunch by
+stretch, so ten games of them vary 1.13 times as much as independent trials would.
 
 A hitter's own earlier games are few, and their noise hid most real changes. So what was
 known of him before the season counts as extra earlier plate appearances. That alone would
 call a man who is better than last year all year "changed", so the gap inside the season
 must also stand up by itself (``IN_SEASON_BAR``).
 
-Calibrated on shuffled seasons of 14 MLB clubs (2026) and 120 Triple-A clubs (2011 to 2014),
-in three-game and ten-game blocks so a hot stretch stays together. It assumes a full season
-of looks, so one look in May is stricter than 5%.
+Calibrated on shuffled seasons of 14 MLB clubs (2026) and 150 Triple-A clubs (2011 to 2014
+and 2017), in three-game and ten-game blocks so a hot stretch stays together. It assumes a
+full season of looks, so one look in May is stricter than that.
 """
 
 from __future__ import annotations
 
 import math
+from bisect import bisect_right
 from dataclasses import dataclass
 from datetime import date
 
 import duckdb
 import numpy as np
 
-BAR = 4.4
-IN_SEASON_BAR = 3.9
-MEASURED_TO = 4.6  # past this the chance of a gap by luck is a guess, so print only a ceiling
+from padres_analytics.detect.sql import available_roster_ids
+
+BARS = {"on_base": 4.18, "walks": 4.78, "strikeouts": 4.5, "contact": 4.5}
+IN_SEASON_BAR = 3.25
+MEASURED_TO = 0.25  # this far past its bar the chance of a gap by luck is a guess: print a ceiling
 MIN_BEFORE_PA, MIN_RECENT_PA = 100, 150
 MIN_BEFORE_BBE, MIN_RECENT_BBE = 70, 100
 # Share of a hitter's game-log plate appearances the pitch table must hold to read strikeouts.
@@ -39,6 +45,9 @@ TALENT = {
     "strikeouts": (0.0520, 0.0208),
 }
 MIN_LEAGUE_HITTERS = 300  # fewer rows is one club's file, not a league average
+# How far a whole club's on-base moves together: nearly always little, rarely a lot.
+CLUB_SPREAD, CLUB_LEAP, CLUB_LEAP_SHARE = 0.010, 0.050, 0.05
+ON_BASE_NOISE = 0.222  # variance of one plate appearance
 
 
 @dataclass(frozen=True)
@@ -61,16 +70,21 @@ class Shift:
     """Whether what was known of him before the season counted toward the test."""
 
     @property
+    def margin(self) -> float:
+        """How far past its own bar the gap is. Bars differ, so compare measures by this."""
+        return abs(self.z) - BARS[self.measure]
+
+    @property
     def cleared(self) -> bool:
         """Whether the change is larger than a season of shuffled games usually shows."""
-        return abs(self.z) >= BAR
+        return self.margin >= 0
 
     @property
     def p_season(self) -> float:
         """Chance that some hitter on a club shows a gap this large on some day of the season."""
-        # Never under the rate of 3,000 shuffled majors club-seasons from BAR to MEASURED_TO,
+        # Never under the rate of 2,000 shuffled majors club-seasons from the bar to MEASURED_TO,
         # in three-game or ten-game blocks, with or without last season on file.
-        return min(1.0, 0.032 * math.exp(-2.4 * (abs(self.z) - BAR)))
+        return min(1.0, 0.039 * math.exp(-3.0 * self.margin))
 
 
 def known_before(
@@ -85,29 +99,104 @@ def known_before(
         Per measure, the plate appearances that knowledge is worth and the rate. Empty when
         last season is not on file for the league.
     """
+    return _known_for(conn, [player_id], season).get(player_id, {})
+
+
+def _known_for(
+    conn: duckdb.DuckDBPyConnection, ids: list[int], season: int
+) -> dict[int, dict[str, tuple[float, float]]]:
+    """:func:`known_before` for several hitters in two queries."""
     line = """
-        SELECT count(DISTINCT player_id), sum(pa), sum(TRY_CAST(obp AS DOUBLE) * pa) / sum(pa),
+        count(DISTINCT player_id), sum(pa), sum(TRY_CAST(obp AS DOUBLE) * pa) / sum(pa),
           sum(bb) / sum(pa), sum(so) / sum(pa)
         FROM player_season_batting
         WHERE season = ? AND pa > 0 AND TRY_CAST(obp AS DOUBLE) IS NOT NULL
-          AND bb IS NOT NULL AND so IS NOT NULL AND player_id = coalesce(?, player_id)
+          AND bb IS NOT NULL AND so IS NOT NULL
         """
     try:
-        league = conn.execute(line, [season - 1, None]).fetchone()
-        his = conn.execute(line, [season - 1, player_id]).fetchone()
+        league = conn.execute(f"SELECT {line}", [season - 1]).fetchone()
+        own = conn.execute(
+            f"SELECT player_id, {line} AND list_contains(?, player_id) GROUP BY player_id",
+            [season - 1, ids],
+        ).fetchall()
     except duckdb.CatalogException:
         return {}
-    if league is None or his is None or league[0] < MIN_LEAGUE_HITTERS:
+    if league is None or league[0] < MIN_LEAGUE_HITTERS:
         return {}
+    his = {r[0]: r[1:] for r in own}
+    return {pid: _expected(league, his.get(pid)) for pid in ids}
+
+
+def _expected(league: tuple, his: tuple | None) -> dict[str, tuple[float, float]]:
+    """Worth and rate per measure, from the league's line and his (None when he has none)."""
     out = {}
     for i, (measure, (spread, drift)) in enumerate(TALENT.items(), start=2):
         mean = float(league[i])
         carry = 1 - drift**2 / (2 * spread**2)  # correlation of true rates a year apart
         noise = mean * (1 - mean)
-        seen = spread**2 / (spread**2 + noise / float(his[1])) if his[0] else 0.0
-        rate = mean + carry * seen * (float(his[i]) - mean) if his[0] else mean
+        seen = spread**2 / (spread**2 + noise / float(his[1])) if his else 0.0
+        rate = mean + carry * seen * (float(his[i]) - mean) if his else mean
         out[measure] = (rate * (1 - rate) / (spread**2 * (1 - carry**2 * seen)), rate)
     return out
+
+
+def club_offsets(
+    conn: duckdb.DuckDBPyConnection, player_id: int, season: int, days: list[date]
+) -> tuple[np.ndarray, np.ndarray]:
+    """How far his teammates' on-base ran from what was expected of them, around each split.
+
+    When a whole lineup moves, or a whole club is better than last season, that is not one
+    hitter's change. A small offset is mostly noise and mostly ignored; one too large for
+    noise is nearly all taken off.
+
+    Args:
+        conn: Read connection to the store.
+        player_id: The hitter, left out of his own club.
+        season: Season year.
+        days: His game days in order.
+
+    Returns:
+        The offset before and after each split of his games, zeros when he has no teammates.
+    """
+    none = np.zeros(len(days) - 1)
+    ids = [i for i in available_roster_ids(conn, season) if i != player_id]
+    rows = conn.execute(
+        """
+        SELECT player_id, game_date, sum(hits + bb + hbp), sum(ab + bb + hbp)
+        FROM player_game_batting
+        WHERE season = ? AND game_date <= ? AND list_contains(?, player_id)
+        GROUP BY ALL HAVING sum(ab + bb + hbp) > 0 ORDER BY game_date, player_id
+        """,
+        [season, days[-1], ids],
+    ).fetchall()
+    if not rows:
+        return none, none
+    who = [r[0] for r in rows]
+    reached, pa = (np.array([float(r[i]) for r in rows]) for i in (2, 3))
+    known = _known_for(conn, sorted(set(who)), season)
+    if known:
+        rate = np.array([known[i]["on_base"][1] for i in who])
+    else:  # no last season: each teammate against his own season so far
+        _, at = np.unique(who, return_inverse=True)
+        rate = (np.bincount(at, reached) / np.bincount(at, pa))[at]
+    played = [r[1] for r in rows]
+    through = np.array([bisect_right(played, d) for d in days])
+    excess = np.r_[0.0, np.cumsum(reached - pa * rate)][through]
+    chances = np.r_[0.0, np.cumsum(pa)][through]
+    talent = TALENT["on_base"][0] ** 2 / len(set(who))
+
+    def shrunk(over: np.ndarray, n: np.ndarray) -> np.ndarray:
+        n = np.maximum(n, 1)
+        seen, noise = over / n, talent + ON_BASE_NOISE / n
+        small, big = noise + CLUB_SPREAD**2, noise + CLUB_LEAP**2
+        odds = CLUB_LEAP_SHARE / (1 - CLUB_LEAP_SHARE) * np.sqrt(small / big)
+        odds = odds * np.exp(seen**2 / 2 * (1 / small - 1 / big))
+        return seen * (CLUB_SPREAD**2 / small + odds * CLUB_LEAP**2 / big) / (1 + odds)
+
+    return (
+        shrunk(excess[:-1], chances[:-1]),
+        shrunk(excess[-1] - excess[:-1], chances[-1] - chances[:-1]),
+    )
 
 
 def strongest_split(
@@ -117,6 +206,7 @@ def strongest_split(
     min_recent: int,
     squares: np.ndarray | None,
     known: tuple[float, float] | None = None,
+    club: tuple[np.ndarray, np.ndarray] | None = None,
 ) -> tuple[int, float, float] | None:
     """The split of games into earlier and recent with the largest standardized gap.
 
@@ -127,6 +217,7 @@ def strongest_split(
         min_recent: Chances needed after it.
         squares: Per-game sum of squares; None for a yes-or-no outcome.
         known: Chances that what was known before the season is worth, and the rate.
+        club: The club's offset before and after each split, taken off his own rates.
 
     Returns:
         Games before the split, z (recent minus earlier) and the standard error of the gap
@@ -135,6 +226,8 @@ def strongest_split(
     cx, cn = np.cumsum(total), np.cumsum(n)
     x0, n0 = cx[:-1], cn[:-1]
     x1, n1 = cx[-1] - x0, cn[-1] - n0
+    if club is not None:
+        x0, x1 = x0 - n0 * club[0], x1 - n1 * club[1]
     ok = np.flatnonzero((n0 >= min_before) & (n1 >= min_recent))
     if not len(ok):
         return None
@@ -147,10 +240,10 @@ def strongest_split(
     if known is not None:
         worth, rate = known
         a0, b0 = x0[ok] + worth * rate, n0[ok] + worth
-        p = (cx[-1] + worth * rate) / (cn[-1] + worth)
+        p = (a0 + x1[ok]) / (b0 + n1[ok])
         whole = (x1[ok] / n1[ok] - a0 / b0) / np.sqrt(p * (1 - p) * (1 / b0 + 1 / n1[ok]))
         stands = (np.abs(z) >= IN_SEASON_BAR) & (np.sign(z) == np.sign(whole))
-        # A split that fails inside the season keeps a value too small to clear BAR.
+        # A split that fails inside the season keeps a value too small to clear a bar.
         z = np.where(stands, whole, np.clip(z, -IN_SEASON_BAR, IN_SEASON_BAR))
     i = int(np.abs(z).argmax())
     return int(ok[i]) + 1, float(z[i]), float(se[i])
@@ -164,13 +257,14 @@ def _shift(
     *,
     spread: bool = False,
     known: tuple[float, float] | None = None,
+    club: tuple[np.ndarray, np.ndarray] | None = None,
 ) -> Shift | None:
     """Build a :class:`Shift` from ``(date, sum, chances[, squares])`` game rows."""
     if not rows:
         return None
     x, n = (np.array([float(r[i]) for r in rows]) for i in (1, 2))
     sq = np.array([float(r[3]) for r in rows]) if spread else None
-    split = strongest_split(x, n, min_before, min_recent, sq, known)
+    split = strongest_split(x, n, min_before, min_recent, sq, known, club)
     if split is None:
         return None
     k, z, se = split
@@ -183,7 +277,7 @@ def _shift(
         before_n=int(n[:k].sum()),
         recent_n=int(n[k:].sum()),
         z=z,
-        half=BAR * se,
+        half=BARS[measure] * se,
         series=series,
         recent_games=len(x) - k,
         recent_from=rows[k][0],
@@ -224,8 +318,16 @@ def plate_shifts(
         pitches = []  # a hitter's missing games would read as a change
     games = {"on_base": log, "walks": [(r[0], r[3], r[2]) for r in log], "strikeouts": pitches}
     known = known_before(conn, player_id, season)
+    club = club_offsets(conn, player_id, season, [r[0] for r in log]) if log else None
     found = [
-        _shift(m, rows, MIN_BEFORE_PA, MIN_RECENT_PA, known=known.get(m))
+        _shift(
+            m,
+            rows,
+            MIN_BEFORE_PA,
+            MIN_RECENT_PA,
+            known=known.get(m),
+            club=club if m == "on_base" else None,
+        )
         for m, rows in games.items()
     ]
     return [s for s in found if s is not None]
