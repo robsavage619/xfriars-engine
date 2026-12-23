@@ -36,7 +36,12 @@ from padres_analytics.detect.park import (
     neutralize,
     park_share_caveat,
 )
-from padres_analytics.detect.season_change import Shift, contact_shift, plate_shifts
+from padres_analytics.detect.season_change import (
+    MEASURED_TO,
+    Shift,
+    contact_shift,
+    plate_shifts,
+)
 
 # Re-exported: canonical definition lives in detect.sql; leads/reconcile import it here.
 from padres_analytics.detect.sql import available_roster_ids as available_roster_ids
@@ -1028,6 +1033,12 @@ def _schedule_note(ctx: _Ctx, shift: Shift) -> str:
     )
 
 
+_LAST_SEASON_LIMITS = (
+    "Last season helped set what was normal for him; the gap is this season's. A major leaguer "
+    "well up on last season is named by mistake more often than others, so check that first"
+)
+
+
 def _change_caveats(ctx: _Ctx, s: Shift, scale: int, unit: str) -> list[str]:
     size, half = abs(s.recent - s.before) * scale, s.half * scale
     places = 0 if scale == 1000 else 1
@@ -1035,10 +1046,10 @@ def _change_caveats(ctx: _Ctx, s: Shift, scale: int, unit: str) -> list[str]:
         f"{s.recent_n} recent against {s.before_n} earlier; recent through {s.recent_to}",
         f"Allowing for every hitter, measure and date looked at, the change could be as small as "
         f"{max(size - half, 0):.{places}f} {unit}. Shuffled seasons show a gap this large "
-        f"{'less than 1' if s.p_season < 0.01 else round(s.p_season * 100)}% of the time",
+        f"{'under 2' if abs(s.z) > MEASURED_TO else round(s.p_season * 100)}% of the time",
         "The stretch was picked because it stands out, so expect part of the gap to fade",
         _schedule_note(ctx, s),
-        *(["Last season helped set what was normal for him; the gap is this season's"] * s.known),
+        *([_LAST_SEASON_LIMITS] * s.known),
     ]
 
 
@@ -1490,6 +1501,7 @@ def detect_league_control(ctx: _Ctx) -> StoryAngle | None:
             f"{r_start}..{r_end} vs {p_start}..{p_end}; "
             f"controlled vs {n_cohort} non-Padres hitters",
             "OBP-class rate; calendar-matched windows; a results swing, not a talent verdict",
+            *([_LAST_SEASON_LIMITS] * shift.known),
         ],
         supports=["change"],
     )
