@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from contextlib import nullcontext
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from pathlib import Path
 
 import duckdb
@@ -59,9 +59,11 @@ def game(conn, offset: int, events: list[str], status: str = "F", pitched: bool 
         )
 
 
-def grade(book, conn, through: date, refreshed: date | None = None):
+def grade(book, conn, through: date, refreshed: datetime | None = None):
     now = datetime.combine(through + timedelta(days=1), MADE.timetz())
-    conn.execute("UPDATE game_schedule SET ingested_at = ?", [refreshed or now.date()])
+    conn.execute(
+        "UPDATE game_schedule SET ingested_at = ?", [refreshed or now.replace(tzinfo=None)]
+    )
     return grade_due(book, conn, through, SHA, now)
 
 
@@ -165,6 +167,11 @@ def test_a_postponed_game_counts_on_the_day_it_was_played(book, conn) -> None:
 def test_a_schedule_not_refreshed_since_stops_all_grading(book, conn) -> None:
     """It holds finished games only, so an old one cannot show what is missing."""
     game(conn, 1, ["single"] * 100)
-    with pytest.raises(GradingError, match="last refreshed"):
-        grade(book, conn, LAST, refreshed=LAST)
+    midnight = datetime.combine(LAST + timedelta(days=1), time())
+    # At 12:20 a late game can still be on, and an unfinished game is not on the schedule.
+    for early in (midnight - timedelta(hours=1), midnight + timedelta(minutes=20)):
+        with pytest.raises(GradingError, match="last refreshed"):
+            grade(book, conn, LAST, refreshed=early)
     assert outcomes(book) == []
+    nightly_sync = midnight + timedelta(hours=3, minutes=30)
+    assert grade(book, conn, LAST, refreshed=nightly_sync)["graded"] == 1

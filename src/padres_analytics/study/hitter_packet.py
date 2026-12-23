@@ -21,7 +21,7 @@ from padres_analytics.detect.linked_evidence import linked_change
 from padres_analytics.detect.season_change import Shift, contact_shift, known_before, plate_shifts
 from padres_analytics.detect.sql import available_roster_ids
 from padres_analytics.detect.watchlist import watchlist
-from padres_analytics.study.forecast_ledger import Ledger, LedgerError
+from padres_analytics.study.forecast_ledger import Ledger, LedgerError, saw_whole_day
 
 MODEL_VERSION = "projection-last-season-plus-this-2"
 PADRES_ID = 135
@@ -77,7 +77,7 @@ def evidence_gap(conn: duckdb.DuckDBPyConnection, season: int, as_of: date) -> s
     """
     total, refreshed, missing = conn.execute(
         """
-        SELECT count(*), CAST(max(ingested_at) AS DATE),
+        SELECT count(*), max(ingested_at),
                count(*) FILTER (WHERE status = 'F' AND game_date <= ?
                                 AND ? IN (home_team_id, away_team_id)
                                 AND game_pk NOT IN (SELECT game_pk FROM player_game_batting
@@ -88,8 +88,8 @@ def evidence_gap(conn: duckdb.DuckDBPyConnection, season: int, as_of: date) -> s
     ).fetchone() or (0, None, 0)
     if not total:
         return f"no {season} schedule on file"
-    if refreshed is None or refreshed <= as_of:
-        return f"the {season} schedule was last refreshed {refreshed}, not after {as_of}"
+    if not saw_whole_day(refreshed, as_of):
+        return f"the {season} schedule was last refreshed {refreshed}, before {as_of} was over"
     if missing:
         return f"{missing} finished games through {as_of} have no batting lines"
     return None

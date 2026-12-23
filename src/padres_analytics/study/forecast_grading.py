@@ -15,7 +15,7 @@ from typing import Any
 
 import duckdb
 
-from padres_analytics.study.forecast_ledger import Ledger, baseball_day
+from padres_analytics.study.forecast_ledger import Ledger, baseball_day, saw_whole_day
 
 NEVER_PLAYED = ("C", "D")  # cancelled, postponed
 
@@ -29,7 +29,7 @@ def _require_complete(conn: duckdb.DuckDBPyConnection, season: int, through: dat
     # played, so look for its pitches on any day.
     row = conn.execute(
         """
-        SELECT count(*), CAST(max(ingested_at) AS DATE),
+        SELECT count(*), max(ingested_at),
                count(*) FILTER (WHERE status IS DISTINCT FROM 'F'
                                 AND NOT coalesce(list_contains(?, status), false)),
                count(*) FILTER (WHERE status = 'F' AND game_pk NOT IN (
@@ -43,7 +43,7 @@ def _require_complete(conn: duckdb.DuckDBPyConnection, season: int, through: dat
     if not scheduled:
         raise GradingError(f"no schedule on file for {season}")
     # The schedule holds finished games only, so an old one cannot show what is missing.
-    if refreshed is None or refreshed <= through:
+    if not saw_whole_day(refreshed, through):
         raise GradingError(f"the {season} schedule was last refreshed {refreshed}: sync it first")
     if unfinished:
         raise GradingError(f"{unfinished} games through {through} are not final on the schedule")

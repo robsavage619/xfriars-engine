@@ -17,7 +17,7 @@ import hashlib
 import json
 import math
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta
 from pathlib import Path
 from typing import Any, Literal
 from zoneinfo import ZoneInfo
@@ -43,6 +43,16 @@ class LedgerError(ValueError):
 def baseball_day(now: datetime) -> date:
     """The day ``now`` falls on where the last games are played; a bare time is taken as is."""
     return (now.astimezone(BASEBALL_CLOCK) if now.tzinfo else now).date()
+
+
+def saw_whole_day(refreshed: datetime | None, day: date) -> bool:
+    """Whether a schedule refreshed then, by the store's Pacific clock, holds all of ``day``.
+
+    The schedule lists finished games only, so one still being played after midnight is not
+    late on it, it is absent. The nightly sync runs at 3:30 am. A game suspended to another
+    day stays absent until it ends, and this cannot see that.
+    """
+    return refreshed is not None and refreshed >= datetime.combine(day, time(3)) + timedelta(days=1)
 
 
 def _sha(value: Any) -> str:

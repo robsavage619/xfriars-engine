@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections import defaultdict
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from pathlib import Path
 
 import duckdb
@@ -62,7 +62,7 @@ def _store(through: date) -> duckdb.DuckDBPyConnection:
     for pk, first, played, bats in SEASON:
         if played > through:
             continue
-        schedule.append([pk, first, through + timedelta(days=1)])
+        schedule.append([pk, first, datetime.combine(through, time(3, 30)) + timedelta(days=1)])
         for pid, events in bats.items():
             walks = events.count("walk")
             logs.append(

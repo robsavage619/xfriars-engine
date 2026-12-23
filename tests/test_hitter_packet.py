@@ -166,6 +166,8 @@ def test_the_command_records_only_when_asked_and_keeps_the_page(
         ("DELETE FROM player_game_batting WHERE game_pk = 131", "1 finished games"),
         ("UPDATE game_schedule SET ingested_at = '2026-08-10'", "last refreshed 2026-08-10"),
         ("DELETE FROM game_schedule", "no 2026 schedule"),
+        # A refresh just after midnight cannot see a late game that was still being played.
+        ("UPDATE game_schedule SET ingested_at = '2026-08-11 00:20'", "last refreshed 2026-08-11"),
     ],
 )
 def test_a_page_from_an_old_store_is_not_recorded(conn, tmp_path: Path, change, why) -> None:
