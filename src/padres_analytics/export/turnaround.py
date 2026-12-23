@@ -572,6 +572,17 @@ def best_break(
     return int(cuts[int(np.argmax(between))]), m1, m2, fit
 
 
+def date_warning(runs: Profile) -> list[str]:
+    """What a reader of the explanation must know when the date search finds nothing in runs."""
+    if runs.supports == ["change"]:
+        return []
+    return [
+        "The date was given, not tested. Seasons in which nothing changes often show a rise in"
+        " scoring this large at some date, so if this date was picked because scoring rose, the"
+        " rise itself may be chance."
+    ]
+
+
 def _profile(
     measure: str,
     y: np.ndarray,
@@ -848,6 +859,15 @@ def _build(
         for i, ((name, y, w, places), k) in enumerate(zip(measures, top, strict=True))
     ]  # fmt: skip
     first_after = next(d for d in pdays if d > last_before)
+    story = explain(
+        conn,
+        season,
+        last_before,
+        _value(values),
+        _PA,
+        {h.player_id: h.name for h in (*hitters, *arrivals, *departures, *limited)},
+    )
+    story.notes.extend(date_warning(next(p for p in profiles if p.measure == "runs_per_game")))
     return TurnaroundCase(
         season=season,
         through=pdays[-1],
@@ -877,14 +897,7 @@ def _build(
             ),
         ),
         composition=_composition(conn, [r[0] for r in pad], pb, agg, rng),
-        explanation=explain(
-            conn,
-            season,
-            last_before,
-            _value(values),
-            _PA,
-            {h.player_id: h.name for h in (*hitters, *arrivals, *departures, *limited)},
-        ),
+        explanation=story,
         hitters=hitters,
         arrivals=arrivals,
         departures=departures,

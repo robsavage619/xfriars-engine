@@ -10,11 +10,13 @@ from padres_analytics.export.turnaround import (
     _COLS,
     _COMPOSITION_METHOD,
     _PA,
+    Profile,
     _metrics,
     _search_measures,
     best_break,
     build_outcomes,
     compose,
+    date_warning,
     decompose,
     refuse_missing,
     search_test,
@@ -113,6 +115,13 @@ def test_the_best_date_of_a_level_season_is_not_a_change() -> None:
                 level += apart
     assert level <= 6
     assert jumped >= 28
+
+
+def test_an_explanation_warns_when_its_date_could_be_a_lucky_pick() -> None:
+    """16 of 40 made-up level seasons, asked at their best date, got causes and no warning."""
+    lucky, real = (Profile.model_construct(supports=[s]) for s in ("cannot_tell", "change"))
+    assert len(date_warning(lucky)) == 1
+    assert date_warning(real) == []
 
 
 def test_the_date_search_covers_every_measure_the_record_compares() -> None:
