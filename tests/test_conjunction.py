@@ -428,15 +428,3 @@ def test_the_player_cannot_influence_which_third_mark_is_asked() -> None:
         assert link is not None
         asked.add((link.third_id, link.third_expected))
     assert len(asked) == 1
-
-
-def test_marks_are_read_as_one_skill_only_with_a_third_measure_of_it() -> None:
-    hits, boards = _marks(2.0, shared_cause=True)
-    agrees, two_only = link_marks(hits, boards), link_marks(hits, [])
-    on_the_card = link_marks([*hits, boards[0]], [])
-    disagrees = link_marks(*_marks(-0.2, shared_cause=True))
-    assert agrees is not None and two_only is not None
-    assert on_the_card is not None and disagrees is not None
-    assert agrees.together_tail == on_the_card.together_tail == 2 / 300
-    assert (two_only.kind, two_only.together_tail) == ("linked", None)
-    assert (disagrees.kind, disagrees.together_tail) == ("linked_third_disagrees", None)

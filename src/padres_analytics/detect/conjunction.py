@@ -426,9 +426,6 @@ class MarkLink:
     third_label: str | None = None
     third_percentile: float | None = None
     third_expected: float | None = None
-    # Share of the league at or above him on all the marks together. Only with a third measure of
-    # the skill, on the card or agreeing: two lucky marks and nothing else look the same.
-    together_tail: float | None = None
 
     def sentence(self) -> str:
         """Plain reading. A shared cause is at most plausible: one season cannot verify it."""
@@ -507,31 +504,19 @@ def link_marks(hits: list, boards: list) -> MarkLink | None:
         strength = weakest(columns[-1], columns[:-1])
         if strength and (best is None or strength > best[0]):
             best = (strength, board, columns)
-
-    def together(columns: list[np.ndarray]) -> float:
-        mean = np.mean(columns, axis=0)
-        return float(np.sum(mean >= mean[-1])) / len(mean)
-
     if best is None:
-        return MarkLink(
-            "linked",
-            round(r, 2),
-            round(chance, 1),
-            together_tail=together(z) if len(z) > 2 else None,
-        )
+        return MarkLink("linked", round(r, 2), round(chance, 1))
     _, board, columns = best
     x, y = np.column_stack(columns[:-1]), columns[-1]
     beta = np.linalg.lstsq(x[:-1], y[:-1], rcond=None)[0]
     expected = float(x[-1] @ beta)
-    # Nearer to what a shared cause predicts than to an average player.
-    agrees = bool(y[-1] > expected / 2)
     return MarkLink(
-        "linked_third_agrees" if agrees else "linked_third_disagrees",
+        # Nearer to what a shared cause predicts than to an average player.
+        "linked_third_agrees" if y[-1] > expected / 2 else "linked_third_disagrees",
         round(r, 2),
         round(chance, 1),
         board.metric.id,
         board.metric.label,
         math.floor(mark_percentiles(board)[pid]),
         math.floor(100 * norm.cdf(expected)),
-        together(columns) if agrees else None,
     )
