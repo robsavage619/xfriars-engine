@@ -3544,6 +3544,33 @@ def lab_hitter_packet(
     typer.echo(f"{kept} hitters on record in {ledger.path}. Note this elsewhere: {head}")
 
 
+@lab_app.command("grade-forecasts")
+def lab_grade_forecasts(
+    record_to: Path = typer.Option(..., "--record", help="Private folder of the forecast record."),
+    through: str = typer.Option(..., "--through", help="Last day whose games count, YYYY-MM-DD."),
+) -> None:
+    """Grade recorded hitter forecasts that are due. Reads the store, appends to the record."""
+    from padres_analytics.storage.db import connect
+    from padres_analytics.study.forecast_grading import GradingError, grade_due
+    from padres_analytics.study.forecast_ledger import Ledger, LedgerError
+    from padres_analytics.study.hitter_packet import sha256_file
+
+    now, ledger = datetime.now(UTC), Ledger(record_to, "real")
+    sha = sha256_file(DUCKDB_PATH)
+    try:
+        with connect(read_only=True) as conn:
+            out = grade_due(ledger, conn, date.fromisoformat(through), sha, now)
+    except GradingError as exc:
+        typer.echo(f"Nothing was graded: {exc}", err=True)
+        raise typer.Exit(1) from exc
+    except LedgerError as exc:
+        typer.echo(f"Grading stopped partway: {exc}", err=True)
+        raise typer.Exit(1) from exc
+    typer.echo(json.dumps({**out, "record": ledger.report(now), "head": ledger.head()}, indent=2))
+    if out["refused"]:
+        raise typer.Exit(1)
+
+
 @lab_app.command("absence-check")
 def lab_absence_check(
     as_of: str | None = typer.Option(None, "--as-of", help="YYYY-MM-DD, default today."),
