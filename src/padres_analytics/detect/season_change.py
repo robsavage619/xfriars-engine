@@ -45,7 +45,8 @@ TALENT = {
     "strikeouts": (0.0520, 0.0208),
 }
 MIN_LEAGUE_HITTERS = 300  # fewer rows is one club's file, not a league average
-# How far a whole club's on-base moves together: nearly always little, rarely a lot.
+# How far a whole club's on-base moves together during a season: nearly always little,
+# rarely a lot. How it compares with last season is measured, never assumed.
 CLUB_SPREAD, CLUB_LEAP, CLUB_LEAP_SHARE = 0.010, 0.050, 0.05
 ON_BASE_NOISE = 0.222  # variance of one plate appearance
 
@@ -142,12 +143,13 @@ def _expected(league: tuple, his: tuple | None) -> dict[str, tuple[float, float]
 
 def club_offsets(
     conn: duckdb.DuckDBPyConnection, player_id: int, season: int, days: list[date]
-) -> tuple[np.ndarray, np.ndarray]:
+) -> tuple[tuple[np.ndarray, np.ndarray], float]:
     """How far his teammates' on-base ran from what was expected of them, around each split.
 
     When a whole lineup moves, or a whole club is better than last season, that is not one
-    hitter's change. A small offset is mostly noise and mostly ignored; one too large for
-    noise is nearly all taken off.
+    hitter's change. The club's level over the season so far comes off in full: shrinking it
+    left part of a better club for last season to turn into his change. Only the difference
+    between the two windows is shrunk, because lineups rarely move together during a season.
 
     Args:
         conn: Read connection to the store.
@@ -156,7 +158,8 @@ def club_offsets(
         days: His game days in order.
 
     Returns:
-        The offset before and after each split of his games, zeros when he has no teammates.
+        The offset before and after each split of his games, and the variance of the club's
+        level. All zeros when he has no teammates.
     """
     none = np.zeros(len(days) - 1)
     ids = [i for i in available_roster_ids(conn, season) if i != player_id]
@@ -170,33 +173,38 @@ def club_offsets(
         [season, days[-1], ids],
     ).fetchall()
     if not rows:
-        return none, none
+        return (none, none), 0.0
     who = [r[0] for r in rows]
     reached, pa = (np.array([float(r[i]) for r in rows]) for i in (2, 3))
     known = _known_for(conn, sorted(set(who)), season)
+    mates, at = np.unique(who, return_inverse=True)
+    his_pa = np.bincount(at, pa)
     if known:
-        rate = np.array([known[i]["on_base"][1] for i in who])
-    else:  # no last season: each teammate against his own season so far
-        _, at = np.unique(who, return_inverse=True)
-        rate = (np.bincount(at, reached) / np.bincount(at, pa))[at]
+        worth, expected = np.array([known[int(i)]["on_base"] for i in mates]).T
+    else:  # no last season: each teammate against his own season so far, so the level is zero
+        worth, expected = np.full(len(mates), np.inf), np.bincount(at, reached) / his_pa
+    rate = expected[at]
     played = [r[1] for r in rows]
     through = np.array([bisect_right(played, d) for d in days])
     excess = np.r_[0.0, np.cumsum(reached - pa * rate)][through]
     chances = np.r_[0.0, np.cumsum(pa)][through]
-    talent = TALENT["on_base"][0] ** 2 / len(set(who))
-
-    def shrunk(over: np.ndarray, n: np.ndarray) -> np.ndarray:
-        n = np.maximum(n, 1)
-        seen, noise = over / n, talent + ON_BASE_NOISE / n
-        small, big = noise + CLUB_SPREAD**2, noise + CLUB_LEAP**2
-        odds = CLUB_LEAP_SHARE / (1 - CLUB_LEAP_SHARE) * np.sqrt(small / big)
-        odds = odds * np.exp(seen**2 / 2 * (1 / small - 1 / big))
-        return seen * (CLUB_SPREAD**2 / small + odds * CLUB_LEAP**2 / big) / (1 + odds)
-
-    return (
-        shrunk(excess[:-1], chances[:-1]),
-        shrunk(excess[-1] - excess[:-1], chances[-1] - chances[:-1]),
+    everyone = chances[-1]
+    if not everyone:
+        return (none, none), 0.0
+    level = excess[-1] / everyone
+    doubt = float(
+        (his_pa**2 * expected * (1 - expected) / worth).sum() / everyone**2
+        + ON_BASE_NOISE / everyone
     )
+    early = chances[:-1]
+    n0, n1 = np.maximum(early, 1), np.maximum(everyone - early, 1)
+    gap = (excess[-1] - excess[:-1]) / n1 - excess[:-1] / n0
+    noise = ON_BASE_NOISE * (1 / n0 + 1 / n1)
+    small, big = noise + CLUB_SPREAD**2, noise + CLUB_LEAP**2
+    odds = CLUB_LEAP_SHARE / (1 - CLUB_LEAP_SHARE) * np.sqrt(small / big)
+    odds = odds * np.exp(gap**2 / 2 * (1 / small - 1 / big))
+    gap = gap * (CLUB_SPREAD**2 / small + odds * CLUB_LEAP**2 / big) / (1 + odds)
+    return (level - gap * n1 / everyone, level + gap * n0 / everyone), doubt
 
 
 def strongest_split(
@@ -318,7 +326,12 @@ def plate_shifts(
         pitches = []  # a hitter's missing games would read as a change
     games = {"on_base": log, "walks": [(r[0], r[3], r[2]) for r in log], "strikeouts": pitches}
     known = known_before(conn, player_id, season)
-    club = club_offsets(conn, player_id, season, [r[0] for r in log]) if log else None
+    club = None
+    if log:
+        club, doubt = club_offsets(conn, player_id, season, [r[0] for r in log])
+        if known:  # not knowing the club's level makes last season say less about him
+            worth, rate = known["on_base"]
+            known["on_base"] = (worth / (1 + doubt * worth / (rate * (1 - rate))), rate)
     found = [
         _shift(
             m,

@@ -77,6 +77,20 @@ def test_a_club_better_than_last_season_all_year_is_not_ten_changes(
     assert not _on_base(padres_db, 1, date(2026, 8, 5)).cleared
 
 
+def test_how_much_the_whole_club_beat_last_season_does_not_decide_one_hitter(
+    padres_db: duckdb.DuckDBPyConnection,
+) -> None:
+    """Same games, with everyone on the club expected 0, 20 or 50 points lower beforehand."""
+    his = [1, 1, 1, 1] * 16 + [2, 2, 2, 1] * 15
+    _store(padres_db, {1: his} | {i: [1, 1, 2, 1] * 31 for i in range(2, 7)})
+    z = []
+    for short in (0.0, 0.02, 0.05):
+        padres_db.execute("DROP TABLE IF EXISTS player_season_batting")
+        _last_season(padres_db, {i: 0.3125 - short for i in range(1, 7)})
+        z.append(_on_base(padres_db, 1, date(2026, 8, 5)).z)
+    assert max(z) - min(z) < 0.2
+
+
 def test_later_games_of_teammates_change_nothing(padres_db: duckdb.DuckDBPyConnection) -> None:
     asked = START + timedelta(days=99)
     _store(padres_db, {1: COLD * 15 + HOT * 12} | {i: STEADY * 27 for i in range(2, 11)})
