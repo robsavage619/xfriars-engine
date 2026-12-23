@@ -1126,6 +1126,10 @@ def predictions_scorecard_cmd() -> None:
         f"Record: {s['correct']}-{s['incorrect']} ({acc}) · "
         f"{s['push']} push · {s['open']} open · {s['graded']} graded."
     )
+    typer.echo(
+        f"Open past due: {s['overdue']} · graded over a week late: {s['late']} · "
+        f"regraded on a corrected source: {s['corrected']}"
+    )
 
     brier, skill = s["brier"], s["skill"]
     if isinstance(brier, float):
