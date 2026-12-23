@@ -203,7 +203,7 @@ def record(ledger: Ledger, packet: dict[str, Any], now: datetime) -> int:
     """
     if packet["evidence_gap"]:
         raise LedgerError(packet["evidence_gap"])
-    calls = [h["forecast"] for h in packet["hitters"]]
+    calls = [h["forecast"] | {"kind": ledger.kind} for h in packet["hitters"]]
     eligible = [c["subject_id"] for c in calls]
     ledger.start_run(date.fromisoformat(packet["as_of"]), MODEL_VERSION, eligible, now)
     return len({ledger.add(c, now) for c in calls})
