@@ -273,26 +273,26 @@ def renamed_with(
     if early.all() or not early.any():
         return None
 
-    def moved(names: np.ndarray, which: str) -> float:
-        return (names[~early] == which).mean() - (names[early] == which).mean()
+    def share(side: np.ndarray, which: str) -> float:
+        return (kind[side] == which).mean()
 
-    filed = moved(kind, pitch)
-    if moved(named, pitch) * np.sign(filed) >= abs(filed) / 2:
-        return None
-    # A new pitch can sit near an old one, but the old one goes on. In a rename it goes away.
     mixed = ~early & (kind != named)
     swapped = np.r_[named[mixed & (kind == pitch)], kind[mixed & (named == pitch)]]
     if not len(swapped):
         return None
     names, counts = np.unique(swapped, return_counts=True)
     other = str(names[counts.argmax()])
-    if moved(kind, other) * np.sign(filed) > -abs(filed) / 2:
-        return None
-    # A pitcher can also swap one pitch for another close to it. A rename keeps its shape.
-    left, came = (other, pitch) if filed > 0 else (pitch, other)
+    left, came = (other, pitch) if share(~early, pitch) > share(early, pitch) else (pitch, other)
     was, now = shape[early & (kind == left)], shape[~early & (kind == came)]
     if not len(was) or not len(now):
         return None
+    # A new pitch can sit near an old one, but the old one goes on. In a rename it goes away.
+    if (
+        share(~early, left) >= share(early, left) / 2
+        or share(early, came) >= share(~early, came) / 2
+    ):
+        return None
+    # A pitcher can also swap one pitch for another close to it. A rename keeps its shape.
     gap = np.linalg.norm((was.mean(axis=0) - now.mean(axis=0)) / LOOKALIKE)
     return other if gap < SAME_SHAPE else None
 
