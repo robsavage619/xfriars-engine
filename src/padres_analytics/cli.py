@@ -2703,6 +2703,43 @@ def export_story_cmd(
     typer.echo(f"wrote {path}")
 
 
+@app.command("export-lab")
+def export_lab_cmd(
+    out: Path = typer.Option(Path("data/site"), "--out", help="Output directory."),
+) -> None:
+    """Export the question ledger, in plain language, for the site's research lab."""
+    from padres_analytics.export import ExportError
+    from padres_analytics.export.lab import export_lab
+    from padres_analytics.storage.db import connect
+
+    with connect(read_only=True) as conn:
+        try:
+            path = export_lab(conn, out)
+        except ExportError as exc:
+            typer.echo(f"export refused: {exc}", err=True)
+            raise typer.Exit(code=1) from exc
+    typer.echo(f"wrote {path}")
+
+
+@app.command("export-zone-shift")
+def export_zone_shift_cmd(
+    season: int = typer.Option(..., "--season", help="Later of the two seasons compared."),
+    out: Path = typer.Option(Path("data/site"), "--out", help="Output directory."),
+) -> None:
+    """Export how much of a chase-rate change is the strike zone being redrawn."""
+    from padres_analytics.export import ExportError
+    from padres_analytics.export.zone_shift import export_zone_shift
+    from padres_analytics.storage.db import connect
+
+    with connect(read_only=True) as conn:
+        try:
+            path = export_zone_shift(conn, season, out)
+        except ExportError as exc:
+            typer.echo(f"export refused: {exc}", err=True)
+            raise typer.Exit(code=1) from exc
+    typer.echo(f"wrote {path}")
+
+
 @app.command("export-travel")
 def export_travel_cmd(
     season: int = typer.Option(2024, "--season", help="Season for the leaderboard."),

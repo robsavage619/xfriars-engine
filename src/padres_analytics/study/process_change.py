@@ -17,9 +17,12 @@ PRIOR_OUTINGS = 12  # how many outings of a typical player his own spread is ave
 # Two pitches look alike inside one unit of this distance: mph, then inches of movement.
 LOOKALIKE = np.array([2.5, 5.0, 5.0])
 LOOKALIKES = 3  # earlier pitches needed before a shape counts as one he already threw
+NEW_DISTANCE = 2.0  # lookalike units; beyond this a pitch is not a drifted old one
 NEW_SHAPE_PITCHES = 3  # in an outing; fewer is as likely a slip as a pitch
 
 
+NAMING_OUTINGS = 5  # his first ones, whose pitch names are taken as given
+NEIGHBORS = 15  # of those pitches, that vote on what a later pitch is
 CENTER_PITCHES = 15  # of a pitch, his first ones, that set where he releases it from
 # Typical pitcher: variance from outing to outing, and from pitch to pitch (mph, inches, share).
 PITCHER_SPREAD = {
@@ -37,6 +40,32 @@ class Table:
     n: np.ndarray
     between: np.ndarray
     within: np.ndarray
+    ready: np.ndarray  # first outing each feature may be read, known at that outing
+
+
+def by_shape(kind: np.ndarray, shape: np.ndarray, outing: np.ndarray) -> np.ndarray:
+    """Name later pitches after the early ones they are shaped like, whatever they are called.
+
+    A pitch shaped like none of them is "new". Names rest on his first outings only, so a pitch
+    keeps its name however the season goes on, and renaming one changes nothing.
+
+    Args:
+        kind: Pitch type on file.
+        shape: Speed, horizontal and vertical movement.
+        outing: Outing number of each pitch, ascending from 0.
+    """
+    early = outing < NAMING_OUTINGS
+    known, votes = np.unique(kind[early], return_inverse=True)
+    base, late = shape[early] / LOOKALIKE, np.flatnonzero(~early)
+    out = kind.astype(object)
+    if not len(late):
+        return out.astype(str)
+    d = (((shape[late] / LOOKALIKE)[:, None, :] - base[None]) ** 2).sum(axis=2)
+    near = np.argsort(d, axis=1, kind="stable")[:, :NEIGHBORS]
+    close = np.take_along_axis(d, near, axis=1) <= NEW_DISTANCE**2
+    tally = np.stack([(close & (votes[near] == k)).sum(axis=1) for k in range(len(known))])
+    out[late] = np.where(close.sum(axis=1) >= LOOKALIKES, known[tally.argmax(axis=0)], "new")
+    return out.astype(str)
 
 
 def pitcher_table(
@@ -46,7 +75,7 @@ def pitcher_table(
     """What each outing looked like: every pitch's shape and share, and one release point.
 
     Release is read across all his pitches, each against where he released his first few of that
-    type, so a different mix cannot pass for a different arm slot.
+    type, so a different mix cannot pass for a different arm slot. Types go by shape, not name.
 
     Args:
         outing: Outing number of each pitch, ascending from 0.
@@ -55,16 +84,19 @@ def pitcher_table(
         release: Horizontal and vertical release point in inches.
         least: Pitches of a type needed before it is read.
     """
+    kind = by_shape(kind, shape, outing)
     total = np.bincount(outing)
     games = len(total)
     names: list[tuple[str, str]] = []
     means: list[np.ndarray] = []
     counts: list[np.ndarray] = []
+    ready: list[int] = []
 
-    def add(kind_: str, what: str, sums: np.ndarray, n: np.ndarray, floor: int) -> None:
+    def add(kind_: str, what: str, sums: np.ndarray, n: np.ndarray, floor: int, first: int) -> None:
         names.append((kind_, what))
         means.append(np.divide(sums, n, out=np.full(games, np.nan), where=n > 0))
         counts.append(np.where(n >= floor, n, 0))
+        ready.append(first)
 
     off = np.full((len(outing), 2), np.nan)
     for t in np.unique(kind):
@@ -75,78 +107,168 @@ def pitcher_table(
         if len(mine) < least:
             continue
         n = np.bincount(outing[mine], minlength=games)
+        first = int(outing[mine[least - 1]])
         for j, what in enumerate(("speed", "side movement", "rise")):
             sums = np.bincount(outing[mine], weights=shape[mine, j], minlength=games)
-            add(str(t), what, sums, n, 3)
+            add(str(t), what, sums, n, 3, first)
         names.append((str(t), "usage"))
         means.append(n / total)
         counts.append(np.where(total >= 8, total, 0))
+        ready.append(first)
     has = np.isfinite(off[:, 0])
     n = np.bincount(outing[has], minlength=games)
     for j, what in enumerate(("release side", "release height")):
-        add("all", what, np.bincount(outing[has], weights=off[has, j], minlength=games), n, 5)
+        add("all", what, np.bincount(outing[has], weights=off[has, j], minlength=games), n, 5, 0)
     spread = np.array([PITCHER_SPREAD[what] for _, what in names])
-    return Table(names, np.array(means).T, np.array(counts).T, spread[:, 0], spread[:, 1])
+    return Table(
+        names, np.array(means).T, np.array(counts).T, spread[:, 0], spread[:, 1], np.array(ready)
+    )
+
+
+SWING_TYPES = ("SI", "FC", "SL", "ST", "CU", "KC", "CH", "FS")
+# Expected bat speed (mph) and swing length (feet) by where the pitch was, whether the pitcher
+# threw from his side, and what it was: least squares on 54,300 swings by 60 hitters in 2025.
+# Order: 1, x, x^2, z, z^2, xz, same side, then SWING_TYPES against a four-seamer. x is
+# mirrored for left-handed hitters.
+SWING_EXPECTED = np.array(
+    [
+        [64.039, -2.834, -2.156, 8.344, -1.96, 0.819, 0.55, 0.042,
+         0.688, 0.076, -0.356, -0.318, -0.039, 0.919, 0.565],
+        [8.476, -0.196, 0.055, -0.537, -0.025, 0.122, 0.255, -0.139,
+         0.19, 0.343, 0.373, 0.337, 0.267, 0.469, 0.427],
+    ]
+)  # fmt: skip
+HITTER_SPREAD = {
+    "bat speed": (1.22, 18.9), "swing length": (0.0236, 0.26), "checked swings": (0.0002, 0.033),
+}  # fmt: skip
+CHECKED_SWING = 50.0  # mph; slower ones are held-up swings, a decision and not a speed
+
+
+def swing_table(
+    game: np.ndarray, kind: np.ndarray, x: np.ndarray, z: np.ndarray, right: np.ndarray,
+    same_side: np.ndarray, bat_speed: np.ndarray, length: np.ndarray,
+) -> Table:  # fmt: skip
+    """How he swung in each game, against what the pitches he swung at usually draw.
+
+    Args:
+        game: Game number of each pitch, ascending from 0.
+        kind: Pitch type.
+        x: Horizontal location in feet, catcher's view.
+        z: Height in feet.
+        right: Whether he batted right-handed.
+        same_side: Whether pitcher and hitter shared a side.
+        bat_speed: Miles per hour, NaN where there was no measured swing.
+        length: Feet, NaN likewise.
+    """
+    games = int(game.max()) + 1
+    has = np.isfinite(bat_speed) & np.isfinite(length) & np.isfinite(x) & np.isfinite(z)
+    full = bat_speed[has] >= CHECKED_SWING
+    g, x, z, kind = game[has], np.where(right, x, -x)[has], z[has], kind[has]
+    design = np.column_stack(
+        [np.ones(len(x)), x, x**2, z, z**2, x * z, same_side[has].astype(float)]
+        + [(kind == t).astype(float) for t in SWING_TYPES]
+    )
+    left = np.column_stack([bat_speed[has], length[has]]) - design @ SWING_EXPECTED.T
+    means, counts = [], []
+    for value, use in ((left[:, 0], full), (left[:, 1], full), (~full, np.ones(len(g), bool))):
+        n = np.bincount(g[use], minlength=games)
+        sums = np.bincount(g[use], weights=value[use].astype(float), minlength=games)
+        means.append(np.divide(sums, n, out=np.full(games, np.nan), where=n > 0))
+        counts.append(np.where(n >= 3, n, 0))
+    spread = np.array(list(HITTER_SPREAD.values()))
+    return Table([("swing", k) for k in HITTER_SPREAD], np.array(means).T, np.array(counts).T,
+                 spread[:, 0], spread[:, 1], np.zeros(3, int))  # fmt: skip
 
 
 @dataclass(frozen=True)
-class Split:
-    """The strongest before-and-after difference on one look."""
+class Looks:
+    """On every look, by feature: the strongest split and what it shows. NaN is too little."""
 
-    feature: int
-    first_new: int
-    last: int
-    z: float
-    before: float
-    shift: float
-    se: float
+    z: np.ndarray
+    first_new: np.ndarray  # outing where the later stretch starts
+    before: np.ndarray
+    shift: np.ndarray
+    se: np.ndarray
 
 
-def daily_splits(
-    mean: np.ndarray, n: np.ndarray, between: np.ndarray, within: np.ndarray,
-    least_before: int, least_after: int,
-) -> list[Split | None]:  # fmt: skip
-    """The strongest split on every look of a season, each from the outings up to it.
+def looks(t: Table, least_before: int, least_after: int) -> Looks:
+    """The strongest split of each feature on every look, from the outings up to that look.
 
     Args:
-        mean: Outings by features, oldest first; NaN where he had no such pitch or swing.
-        n: Pitches or swings behind each mean, 0 where missing.
-        between: A typical player's outing-to-outing variance, by feature.
-        within: A typical player's pitch-to-pitch variance, by feature.
+        t: One player's season.
         least_before: Outings with a value needed before a split.
         least_after: And after it.
-
-    Returns:
-        One entry per outing: the split seen that day, or None when there was too little.
     """
-    seen = (n > 0) & np.isfinite(mean)
-    w = np.where(seen, 1.0 / (between + within / np.maximum(n, 1)), 0.0)
-    y = np.where(seen, mean, 0.0)
-    pad = np.zeros((1, mean.shape[1]))
+    seen = (t.n > 0) & np.isfinite(t.mean)
+    w = np.where(seen, 1.0 / (t.between + t.within / np.maximum(t.n, 1)), 0.0)
+    y = np.where(seen, t.mean, 0.0)
+    pad = np.zeros((1, y.shape[1]))
     count, cw, cy, cyy = (
         np.vstack([pad, np.cumsum(a, axis=0)]) for a in (seen.astype(float), w, w * y, w * y * y)
     )
-    out: list[Split | None] = []
-    for e in range(1, len(mean) + 1):
+    out = Looks(*(np.full(y.shape, np.nan) for _ in range(5)))
+    cols = np.arange(y.shape[1])
+    for e in range(least_before + least_after, len(y) + 1):
         k = np.arange(1, e)
-        n0, n1 = count[k], count[e] - count[k]
-        w0, w1 = cw[k], cw[e] - cw[k]
+        n0, n1, w0, w1 = count[k], count[e] - count[k], cw[k], cw[e] - cw[k]
         ok = (n0 >= least_before) & (n1 >= least_after)
-        if not ok.any():
-            out.append(None)
-            continue
         with np.errstate(divide="ignore", invalid="ignore"):
             m0, m1 = cy[k] / w0, (cy[e] - cy[k]) / w1
             rss = np.maximum(cyy[e] - w0 * m0**2 - w1 * m1**2, 0)
             scale = (PRIOR_OUTINGS + rss) / (PRIOR_OUTINGS + n0 + n1 - 2)
             se = np.sqrt(scale * (1 / w0 + 1 / w1))
             z = np.where(ok, (m1 - m0) / se, 0.0)
-        i, f = np.unravel_index(np.abs(z).argmax(), z.shape)
-        out.append(
-            Split(int(f), int(k[i]), e - 1, float(z[i, f]), float(m0[i, f]),
-                  float(m1[i, f] - m0[i, f]), float(se[i, f]))
-        )  # fmt: skip
+        i = np.abs(z).argmax(axis=0)
+        some = ok.any(axis=0) & (t.ready < e)
+        for to, value in zip(
+            (out.z, out.first_new, out.before, out.shift, out.se),
+            (z[i, cols], k[i], m0[i, cols], (m1 - m0)[i, cols], se[i, cols]),
+            strict=True,
+        ):
+            to[e - 1] = np.where(some, value, np.nan)
     return out
+
+
+def others_shift(
+    others: list[tuple[np.ndarray, Table]], what: str, start: Any, end: Any
+) -> tuple[float, float, int]:
+    """How far the same measurement moved for everyone else between the same two stretches.
+
+    Args:
+        others: Each other player's outing dates and season.
+        what: The measurement.
+        start: First day of the later stretch.
+        end: Last day of it; rows after this are not read.
+
+    Returns:
+        The typical shift, its variance and how many players stand behind it; zeros for none.
+    """
+    est, var = [], []
+    for days, t in others:
+        late = (days >= start) & (days <= end)
+        early = days < start
+        seen = int((days <= end).sum())
+        got, weight = [], []
+        for f, (_, name) in enumerate(t.names):
+            if name != what or t.ready[f] >= seen:
+                continue
+            w = np.where(
+                t.n[:, f] > 0, 1 / (t.between[f] + t.within[f] / np.maximum(t.n[:, f], 1)), 0
+            )
+            w0, w1 = w[early].sum(), w[late].sum()
+            if (w[early] > 0).sum() < 3 or (w[late] > 0).sum() < 2:
+                continue
+            y = np.where(w > 0, t.mean[:, f], 0)
+            got.append((w * y)[late].sum() / w1 - (w * y)[early].sum() / w0)
+            weight.append(1 / (1 / w0 + 1 / w1))
+        if got:
+            est.append(float(np.average(got, weights=weight)))
+            var.append(1 / max(weight))
+    if len(est) < 4:
+        return 0.0, 0.0, len(est)
+    # The median, because one of the others may have changed too.
+    spread = float(np.median(np.abs(np.array(est) - np.median(est))) * 1.4826)
+    return float(np.median(est)), 1.57 * max(spread**2, min(var)) / len(est), len(est)
 
 
 def first_lookalike(shape: np.ndarray, outing: np.ndarray) -> np.ndarray:

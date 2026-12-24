@@ -88,6 +88,7 @@ class ZoneShift(_Strict):
     top_strip: Moved
     all_to_balls: Moved
     all_to_strikes: Moved
+    low_to_strikes: Moved
     peers: Peers
     source: str
     coverage: str
@@ -152,7 +153,9 @@ def build_zone_shift(conn: duckdb.DuckDBPyConnection, season: int) -> ZoneShift:
           coalesce(sum(swing) FILTER ({to_balls} AND plate_z > new_top + {BALL}), 0),
           count(*) FILTER ({to_strikes}),
           coalesce(sum(swing) FILTER ({to_strikes}), 0),
-          count(*) FILTER (now), max(game_date) FILTER (now)
+          count(*) FILTER (now), max(game_date) FILTER (now),
+          count(*) FILTER ({to_strikes} AND plate_z < sz_bot - {BALL}),
+          coalesce(sum(swing) FILTER ({to_strikes} AND plate_z < sz_bot - {BALL}), 0)
         FROM c GROUP BY 1
         HAVING count(*) FILTER (NOT now AND filed_out) >= $least
           AND count(*) FILTER (NOT now AND new_out) >= $least
@@ -208,6 +211,7 @@ def build_zone_shift(conn: duckdb.DuckDBPyConnection, season: int) -> ZoneShift:
         top_strip=_moved(rows, 12, 13),
         all_to_balls=_moved(rows, 10, 11),
         all_to_strikes=_moved(rows, 14, 15),
+        low_to_strikes=_moved(rows, 18, 19),
         peers=Peers(
             min_pitches=REGULAR,
             here=round(sum(here) / len(here), 1),
