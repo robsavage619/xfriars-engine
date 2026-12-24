@@ -4,6 +4,10 @@ Storage only; no detector reads them. Each row is a player's average for the day
 doubleheader is one row. ``stance_angle`` keeps Savant's sign: negative is open. The pitcher
 columns marked relative are measured from the body's center, so where the pitcher stood is
 ``release_pos_x`` minus ``release_ball_x_rel``.
+
+Past stance days carry hindsight. Savant averages a hitter's competitive swings, and its speed
+cutoff for those comes from the whole season, so a day fetched later can differ from the day as
+first published. Only rows whose ``ingested_at`` is close to ``game_date`` are what was known then.
 """
 
 from __future__ import annotations
