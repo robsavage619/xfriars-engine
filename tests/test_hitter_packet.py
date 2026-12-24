@@ -11,7 +11,7 @@ import pytest
 
 from padres_analytics.storage.schemas import initialize
 from padres_analytics.study import hitter_packet as hp
-from padres_analytics.study.forecast_ledger import Ledger, LedgerError
+from padres_analytics.study.forecast_ledger import Ledger, LedgerError, baseball_day
 
 OPENING = date(2026, 4, 1)
 NOW = datetime(2026, 8, 10, 12, tzinfo=UTC)
@@ -145,7 +145,7 @@ def test_the_command_records_only_when_asked_and_keeps_the_page(
 
     from padres_analytics import cli
 
-    today = datetime.now(UTC).date()
+    today = baseball_day(datetime.now(UTC))
     conn.execute("UPDATE player_game_batting SET game_date = game_date + ?", [(today - NOW.date()).days])  # noqa: E501  # fmt: skip
     store, out, book = tmp_path / "store.db", tmp_path / "page.json", tmp_path / "book"
     store.write_bytes(b"x")
