@@ -3,5 +3,6 @@
   "2": "sheet number in the site menu (S-1 to S-5), not a statistic",
   "3": "sheet number in the site menu (S-1 to S-5), not a statistic",
   "4": "sheet number in the site menu (S-1 to S-5), not a statistic",
-  "5": "sheet number in the site menu (S-1 to S-5), not a statistic"
+  "5": "sheet number in the site menu (S-1 to S-5), not a statistic",
+  "95": "the level of the range the record carries (1.96 standard errors)"
 }
