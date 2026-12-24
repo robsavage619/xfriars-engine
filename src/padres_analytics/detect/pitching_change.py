@@ -38,7 +38,7 @@ from padres_analytics.detect.candidates import (
 )
 from padres_analytics.detect.conjunction import metric_family
 from padres_analytics.detect.sql import available_padre_ids, fmt_name
-from padres_analytics.study.process_change import by_shape
+from padres_analytics.study.process_change import LOOKALIKE, SAME_SHAPE, by_shape
 
 if TYPE_CHECKING:
     import duckdb
@@ -286,7 +286,15 @@ def renamed_with(
         return None
     names, counts = np.unique(swapped, return_counts=True)
     other = str(names[counts.argmax()])
-    return other if moved(kind, other) * np.sign(filed) <= -abs(filed) / 2 else None
+    if moved(kind, other) * np.sign(filed) > -abs(filed) / 2:
+        return None
+    # A pitcher can also swap one pitch for another close to it. A rename keeps its shape.
+    left, came = (other, pitch) if filed > 0 else (pitch, other)
+    was, now = shape[early & (kind == left)], shape[~early & (kind == came)]
+    if not len(was) or not len(now):
+        return None
+    gap = np.linalg.norm((was.mean(axis=0) - now.mean(axis=0)) / LOOKALIKE)
+    return other if gap < SAME_SHAPE else None
 
 
 def _renamed(

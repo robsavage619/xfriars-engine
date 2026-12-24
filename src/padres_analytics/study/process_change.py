@@ -17,6 +17,7 @@ PRIOR_OUTINGS = 12  # how many outings of a typical player his own spread is ave
 # Two pitches look alike inside one unit of this distance: mph, then inches of movement.
 LOOKALIKE = np.array([2.5, 5.0, 5.0])
 LOOKALIKES = 3  # earlier pitches needed before a shape counts as one he already threw
+SAME_SHAPE = 1.25  # averages of one pitch before and after a split stay inside this
 NEW_DISTANCE = 2.0  # lookalike units; beyond this a pitch is not a drifted old one
 NEW_SHAPE_PITCHES = 3  # in an outing; fewer is as likely a slip as a pitch
 
@@ -58,7 +59,7 @@ def by_shape(kind: np.ndarray, shape: np.ndarray, outing: np.ndarray) -> np.ndar
     known, votes = np.unique(kind[early], return_inverse=True)
     base, late = shape[early] / LOOKALIKE, np.flatnonzero(~early)
     out = kind.astype(object)
-    if not len(late):
+    if not len(late) or not early.any():
         return out.astype(str)
     d = (((shape[late] / LOOKALIKE)[:, None, :] - base[None]) ** 2).sum(axis=2)
     near = np.argsort(d, axis=1, kind="stable")[:, :NEIGHBORS]
@@ -75,7 +76,8 @@ def filed_too(
     """Whether at least half of a pitch's move is there when pitches go by their filed type.
 
     Naming by shape hides a rename, and it can also file a rare pitch under a common one, which
-    then seems to slow down. A move in one pitch counts only when both namings show it.
+    then seems to slow down. A move in one pitch counts only when both namings show it. A pitch
+    renamed as it really moves has nothing left under its filed name, so that move is held back.
 
     Args:
         kind: Pitch type on file.

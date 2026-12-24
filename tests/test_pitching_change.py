@@ -207,6 +207,26 @@ def test_a_new_pitch_near_an_old_one_he_still_throws_is_kept(conn) -> None:
     assert NewPitchDetector().run(conn, date(2026, 4, 1) + timedelta(days=5 * 23))
 
 
+def test_swapping_a_pitch_for_a_nearby_one_is_a_change(conn) -> None:
+    _roster(conn, [9])
+    _season(conn, 9, [95.0] * 24, [{"FF": 40, "SL": 25}] * 12 + [{"FF": 40, "KC": 25}] * 12)
+    _shape(conn, 9, 0, "FF", 95.0, -0.5)
+    _shape(conn, 9, 0, "SL", 86.0, 0.4)
+    _shape(conn, 9, 0, "KC", 82.0, 0.7)  # 1.8 lookalike units away
+    day = date(2026, 4, 1) + timedelta(days=5 * 23)
+    assert PitchMixChangeDetector().run(conn, day) and NewPitchDetector().run(conn, day)
+
+
+def test_no_shape_on_file_in_his_first_outings_does_not_stop_the_staff(conn) -> None:
+    _roster(conn, [9])
+    old, new = {"FF": 40, "SL": 25}, {"FF": 20, "SL": 25, "ST": 20}
+    _season(conn, 9, [95.0] * 24, [old] * 12 + [new] * 12)
+    for name in ("FF", "SL", "ST"):
+        _shape(conn, 9, 0, name, 90.0, 0.0)
+    conn.execute("UPDATE statcast_pitches SET pfx_x = NULL WHERE game_pk < 9005")
+    assert NewPitchDetector().run(conn, date(2026, 4, 1) + timedelta(days=5 * 23))
+
+
 def test_new_pitch_fires_and_known_pitch_does_not(conn) -> None:
     _roster(conn, [3, 4])
     _season(conn, 3, [95.0] * 22, [BASE_MIX] * 11 + [{"FF": 30, "SL": 20, "CH": 10, "KC": 8}] * 11)
