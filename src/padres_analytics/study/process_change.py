@@ -87,8 +87,12 @@ def filed_too(
         shift: Size of the move under shape names.
     """
     pitch, what = name
-    if pitch in ("all", "new"):
+    if pitch == "all":
         return True
+    if (
+        pitch == "new"
+    ):  # may hold two pitches, and then a change of mix looks like a change of shape
+        return what == "usage"
     seen, late = outing <= last, outing >= first_new
     mine = kind == pitch
     if what == "usage":

@@ -130,3 +130,9 @@ def test_a_real_change_shows_under_both_namings_and_a_later_game_is_not_read() -
     assert filed_too(*args)
     shape[outing > 22, 0] += 50
     assert filed_too(*args)
+
+
+def test_a_change_of_shape_in_the_shared_new_name_is_not_trusted() -> None:
+    outing, kind, shape, _ = _pitches()
+    assert not filed_too(kind, shape, outing, ("new", "speed"), 18, 22, -4.0)
+    assert filed_too(kind, shape, outing, ("new", "usage"), 18, 22, 0.3)
