@@ -38,7 +38,6 @@ from padres_analytics.detect.candidates import (
 )
 from padres_analytics.detect.conjunction import metric_family
 from padres_analytics.detect.sql import available_padre_ids, fmt_name
-from padres_analytics.study.process_change import LOOKALIKE, SAME_SHAPE, by_shape
 
 if TYPE_CHECKING:
     import duckdb
@@ -64,6 +63,13 @@ TYPICAL_VELO_SD = 0.56  # mph, outing to outing
 TYPICAL_MIX_SPREAD = 2.04  # times what coin flips would give
 PRIOR_OUTINGS = 12
 FASTBALLS = ("FF", "SI")
+# Two pitches look alike inside one unit of this distance: mph, then inches of movement.
+LOOKALIKE = np.array([2.5, 5.0, 5.0])
+LOOKALIKES = 3  # earlier pitches needed before a shape counts as one he already threw
+SAME_SHAPE = 1.25  # averages of one pitch before and after a split stay inside this
+NEW_DISTANCE = 2.0  # lookalike units; beyond this a pitch is not a drifted old one
+NAMING_OUTINGS = 5  # his first ones, whose pitch names are taken as given
+NEIGHBORS = 15  # of those pitches, that vote on what a later pitch is
 
 PITCH_NAMES = {
     "FF": "four-seam fastball",
@@ -251,6 +257,31 @@ def _subjects(
 ) -> tuple[dict[int, list[_Game]], dict[int, str]]:
     ids = available_padre_ids(conn, season)
     return load_games(conn, season, as_of, ids)
+
+
+def by_shape(kind: np.ndarray, shape: np.ndarray, outing: np.ndarray) -> np.ndarray:
+    """Name later pitches after the early ones they are shaped like, whatever they are called.
+
+    A pitch shaped like none of them is "new". Names rest on his first outings only, so a pitch
+    keeps its name however the season goes on, and renaming one changes nothing.
+
+    Args:
+        kind: Pitch type on file.
+        shape: Speed, horizontal and vertical movement.
+        outing: Outing number of each pitch, ascending from 0.
+    """
+    early = outing < NAMING_OUTINGS
+    known, votes = np.unique(kind[early], return_inverse=True)
+    base, late = shape[early] / LOOKALIKE, np.flatnonzero(~early)
+    out = kind.astype(object)
+    if not len(late) or not early.any():
+        return out.astype(str)
+    d = (((shape[late] / LOOKALIKE)[:, None, :] - base[None]) ** 2).sum(axis=2)
+    near = np.argsort(d, axis=1, kind="stable")[:, :NEIGHBORS]
+    close = np.take_along_axis(d, near, axis=1) <= NEW_DISTANCE**2
+    tally = np.stack([(close & (votes[near] == k)).sum(axis=1) for k in range(len(known))])
+    out[late] = np.where(close.sum(axis=1) >= LOOKALIKES, known[tally.argmax(axis=0)], "new")
+    return out.astype(str)
 
 
 def renamed_with(
