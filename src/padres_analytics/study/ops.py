@@ -53,7 +53,7 @@ league_pitcher_sample
 league_pitching_constants league_window_batting live_pitches milb_batting mlb_leaders
 mlb_transactions mlb_transactions_league player_game_batting player_season_batting
 player_season_pitching
-people_register pitch_league_percentiles
+people_register pitch_league_percentiles pitcher_body_daily
 player_game_logs player_season_stats team_franchise_seed
 """.split()  # noqa: SIM905
 REBUILDABLE_PREFIXES = ("lahman_", "negro_league_", "retrosheet_", "statcast_")

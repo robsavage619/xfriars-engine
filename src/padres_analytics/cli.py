@@ -2275,26 +2275,30 @@ def ingest_league_pitching_cmd(
         raise typer.Exit(ERR)
 
 
-# ── pad ingest stance ─────────────────────────────────────────────────────────
+# ── pad ingest savant-days ────────────────────────────────────────────────────
 
 
-@ingest_app.command("stance")
-def ingest_stance_cmd(
+@ingest_app.command("savant-days")
+def ingest_savant_days_cmd(
+    feed: str = typer.Argument(help="stance (hitters, 2023 on) or pitcher-body (2020 on)."),
     start: str = typer.Option("", "--start", help="First day. Defaults to the last stored day."),
     end: str = typer.Option("", "--end", help="Last day. Defaults to yesterday."),
 ) -> None:
-    """Load Savant's batting stance by hitter and day (2023 on)."""
+    """Load a Savant page that answers for single days."""
     configure_logging()
     from datetime import date, timedelta
 
-    from padres_analytics.ingest.stance_daily import ingest_stance_days
+    from padres_analytics.ingest.savant_daily import FEEDS, ingest_days
     from padres_analytics.storage.db import connect
 
+    if feed not in FEEDS:
+        typer.echo(f"Error: feed must be one of {sorted(FEEDS)}", err=True)
+        raise typer.Exit(ERR)
     try:
         first = date.fromisoformat(start) if start else None
         last = date.fromisoformat(end) if end else date.today() - timedelta(days=1)
         with connect() as conn:
-            out = ingest_stance_days(conn, first, last)
+            out = ingest_days(conn, FEEDS[feed], first, last)
     except (ValueError, RuntimeError) as exc:
         typer.echo(f"Error: {exc}", err=True)
         raise typer.Exit(ERR) from exc
