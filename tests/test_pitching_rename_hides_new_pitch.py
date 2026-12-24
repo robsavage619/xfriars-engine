@@ -1,8 +1,8 @@
-"""Isolation fixture: a provider rename on the day a pitcher really adds a pitch.
+"""A provider rename on the day a pitcher really adds a pitch.
 
 ``NewPitchDetector`` keeps one candidate per pitcher, the least likely. A renamed slider used in
-every outing beats a real curve used in all but one, so the curve is never reported. The held fix
-(33d00cf) withholds the renamed one and still does not go on to the real one.
+every outing beats a real curve used in all but one, so the two names are read as one and the
+pitcher is tested again.
 """
 
 from __future__ import annotations
@@ -10,7 +10,6 @@ from __future__ import annotations
 from datetime import date, timedelta
 
 import duckdb
-import pytest
 
 from padres_analytics.detect.pitching_change import NewPitchDetector
 from padres_analytics.storage.schemas import initialize
@@ -58,11 +57,9 @@ def test_a_real_new_curve_is_named_when_nothing_is_renamed() -> None:
     assert _named(renamed=False, curve=True) == {"KC"}
 
 
-@pytest.mark.xfail(strict=True, reason="main reads the provider's new name as a new pitch")
 def test_a_rename_alone_names_nothing() -> None:
     assert _named(renamed=True, curve=False) == set()
 
 
-@pytest.mark.xfail(strict=True, reason="the renamed slider hides the real curve")
 def test_a_real_new_curve_is_named_on_the_day_sliders_are_renamed() -> None:
     assert _named(renamed=True, curve=True) == {"KC"}

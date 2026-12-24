@@ -22,7 +22,7 @@ from __future__ import annotations
 import logging
 import math
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 from typing import TYPE_CHECKING, Any
 
@@ -253,10 +253,10 @@ def _subjects(
     return load_games(conn, season, as_of, ids)
 
 
-def only_renamed(
+def renamed_with(
     kind: np.ndarray, shape: np.ndarray, outing: np.ndarray, pitch: str, before: int
-) -> bool:
-    """Whether a pitch's move in usage is one name taking over another for the same shape.
+) -> str | None:
+    """The other name for the same shape, when a pitch's move in usage is one taking over the other.
 
     Args:
         kind: Pitch type on file, one per pitch.
@@ -266,29 +266,32 @@ def only_renamed(
         before: Outings before the move.
     """
     if not len(kind):
-        return False
+        return None
     named = by_shape(kind, shape, outing)
     named = np.where(named == "new", kind, named)
     early = outing < before
     if early.all() or not early.any():
-        return False
+        return None
 
     def moved(names: np.ndarray, which: str) -> float:
         return (names[~early] == which).mean() - (names[early] == which).mean()
 
     filed = moved(kind, pitch)
     if moved(named, pitch) * np.sign(filed) >= abs(filed) / 2:
-        return False
+        return None
     # A new pitch can sit near an old one, but the old one goes on. In a rename it goes away.
     mixed = ~early & (kind != named)
     swapped = np.r_[named[mixed & (kind == pitch)], kind[mixed & (named == pitch)]]
     if not len(swapped):
-        return False
+        return None
     names, counts = np.unique(swapped, return_counts=True)
-    return bool(moved(kind, str(names[counts.argmax()])) * np.sign(filed) <= -abs(filed) / 2)
+    other = str(names[counts.argmax()])
+    return other if moved(kind, other) * np.sign(filed) <= -abs(filed) / 2 else None
 
 
-def _is_rename(conn: duckdb.DuckDBPyConnection, t: _Test, games: list[_Game]) -> bool:
+def _renamed(
+    conn: duckdb.DuckDBPyConnection, t: _Test, games: list[_Game], same: dict[str, str]
+) -> str | None:
     order = {
         g.game_pk: i for i, g in enumerate(g for g in games if g.total >= MIN_PITCHES_PER_GAME)
     }
@@ -303,8 +306,8 @@ def _is_rename(conn: duckdb.DuckDBPyConnection, t: _Test, games: list[_Game]) ->
         [t.pid],
     ).fetchall()
     rows = [r for r in rows if r[0] in order]
-    return only_renamed(
-        np.array([r[1] for r in rows], dtype=str),
+    return renamed_with(
+        np.array([same.get(r[1], r[1]) for r in rows], dtype=str),
         np.array([r[2:] for r in rows], dtype=float),
         np.array([order[r[0]] for r in rows], dtype=int),
         t.facts["pitch_type"],
@@ -319,16 +322,30 @@ def _run(
     test: Callable[[int, str, list[_Game], date], _Test | None],
 ) -> list[StatCandidate]:
     games_by, names = _subjects(conn, as_of.year, as_of)
-    found = [test(pid, names[pid], games, as_of) for pid, games in games_by.items()]
     out = []
-    for t in found:
-        if t is None:
-            continue
-        if name != "fastball_velo_change" and _is_rename(conn, t, games_by[t.pid]):
-            logger.info("%s: %s withheld, the pitch looks renamed", name, t.name)
-            continue
-        out.append(_candidate(name, name, t, as_of.year, as_of, len(games_by)))
+    for pid, games in games_by.items():
+        t = test(pid, names[pid], games, as_of)
+        same: dict[str, str] = {}
+        while t is not None and name != "fastball_velo_change":
+            pitch = t.facts["pitch_type"]
+            other = _renamed(conn, t, games, same)
+            if other is None:
+                break
+            # Only one pitch is reported per pitcher, so a rename could hide a real new one.
+            logger.info("%s: %s, %s and %s look like one pitch", name, t.name, pitch, other)
+            same = {k: other if v == pitch else v for k, v in same.items()} | {pitch: other}
+            games = [_one_name(g, pitch, other) for g in games]
+            t = test(pid, names[pid], games, as_of)
+        if t is not None:
+            out.append(_candidate(name, name, t, as_of.year, as_of, len(games_by)))
     return out
+
+
+def _one_name(g: _Game, pitch: str, other: str) -> _Game:
+    counts = dict(g.counts)
+    if n := counts.pop(pitch, 0):
+        counts[other] = counts.get(other, 0) + n
+    return replace(g, counts=counts)
 
 
 class FastballVeloChangeDetector:
