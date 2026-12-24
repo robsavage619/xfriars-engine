@@ -256,7 +256,7 @@ def _subjects(
 def only_renamed(
     kind: np.ndarray, shape: np.ndarray, outing: np.ndarray, pitch: str, before: int
 ) -> bool:
-    """Whether most of a pitch's move in usage goes away once pitches are named by shape.
+    """Whether a pitch's move in usage is one name taking over another for the same shape.
 
     Args:
         kind: Pitch type on file, one per pitch.
@@ -272,10 +272,20 @@ def only_renamed(
     early = outing < before
     if early.all() or not early.any():
         return False
-    filed, shaped = (
-        (k[~early] == pitch).mean() - (k[early] == pitch).mean() for k in (kind, named)
-    )
-    return bool(shaped * np.sign(filed) < abs(filed) / 2)
+
+    def moved(names: np.ndarray, which: str) -> float:
+        return (names[~early] == which).mean() - (names[early] == which).mean()
+
+    filed = moved(kind, pitch)
+    if moved(named, pitch) * np.sign(filed) >= abs(filed) / 2:
+        return False
+    # A new pitch can sit near an old one, but the old one goes on. In a rename it goes away.
+    mixed = ~early & (kind != named)
+    swapped = np.r_[named[mixed & (kind == pitch)], kind[mixed & (named == pitch)]]
+    if not len(swapped):
+        return False
+    names, counts = np.unique(swapped, return_counts=True)
+    return bool(moved(kind, str(names[counts.argmax()])) * np.sign(filed) <= -abs(filed) / 2)
 
 
 def _is_rename(conn: duckdb.DuckDBPyConnection, t: _Test, games: list[_Game]) -> bool:
