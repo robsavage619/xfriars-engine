@@ -2281,10 +2281,12 @@ def ingest_league_pitching_cmd(
 @ingest_app.command("savant-days")
 def ingest_savant_days_cmd(
     feed: str = typer.Argument(help="stance (hitters, 2023 on) or pitcher-body (2020 on)."),
-    start: str = typer.Option("", "--start", help="First day. Defaults to the last stored day."),
+    start: str = typer.Option(
+        "", "--start", help="First day. Defaults to the day after the last stored."
+    ),
     end: str = typer.Option("", "--end", help="Last day. Defaults to yesterday."),
 ) -> None:
-    """Load a Savant page that answers for single days."""
+    """Load a Savant page that answers for single days. Stored days are never replaced."""
     configure_logging()
     from datetime import date, timedelta
 

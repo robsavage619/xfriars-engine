@@ -36,24 +36,23 @@ DRIFT_MIN_ROWS = 30
 PADRES = 135
 
 _KEEP = """
-availability_freezes board_cards board_leads consent_terms contract_years corrections
-decision_dependencies discovery_ledger draft_signings evidence_manifest
+availability_freezes batting_stance_daily board_cards board_leads consent_terms contract_years
+corrections decision_dependencies discovery_ledger draft_signings evidence_manifest
 history_known_disagreements hypothesis_log hypothesis_queue ingest_runs learned_priors
-learning_runs milb_clubs milb_hitting_days milb_loads milb_pitching_days
+learning_runs milb_clubs milb_hitting_days milb_loads milb_pitching_days pitcher_body_daily
 post_metrics predictions prospect_evaluations research_deliveries research_jobs research_ledger
-research_state review_verdicts rights_imports roster_snapshot_players roster_snapshots
-standings team_rosters
-schema_version scoring_attempts sealed_outcomes stat_candidates studio_jobs study_dossiers
-team_payroll transaction_leg_events transaction_legs transaction_loads tweet_drafts
+research_state review_verdicts rights_imports roster_snapshot_players roster_snapshots standings
+team_rosters schema_version scoring_attempts sealed_outcomes stat_candidates studio_jobs
+study_dossiers team_payroll transaction_leg_events transaction_legs transaction_loads tweet_drafts
 xw_allowlist xw_lahman_rejections
 """.split()  # noqa: SIM905
 _REBUILD = """
-batting_stance batting_stance_daily game_box game_schedule game_win_probability
+batting_stance game_box game_schedule game_win_probability
 league_pitcher_sample
 league_pitching_constants league_window_batting live_pitches milb_batting mlb_leaders
 mlb_transactions mlb_transactions_league player_game_batting player_season_batting
 player_season_pitching
-people_register pitch_league_percentiles pitcher_body_daily
+people_register pitch_league_percentiles
 player_game_logs player_season_stats team_franchise_seed
 """.split()  # noqa: SIM905
 REBUILDABLE_PREFIXES = ("lahman_", "negro_league_", "retrosheet_", "statcast_")
