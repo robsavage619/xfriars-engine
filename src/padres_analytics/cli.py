@@ -2275,6 +2275,32 @@ def ingest_league_pitching_cmd(
         raise typer.Exit(ERR)
 
 
+# ── pad ingest stance ─────────────────────────────────────────────────────────
+
+
+@ingest_app.command("stance")
+def ingest_stance_cmd(
+    start: str = typer.Option("", "--start", help="First day. Defaults to the last stored day."),
+    end: str = typer.Option("", "--end", help="Last day. Defaults to yesterday."),
+) -> None:
+    """Load Savant's batting stance by hitter and day (2023 on)."""
+    configure_logging()
+    from datetime import date, timedelta
+
+    from padres_analytics.ingest.stance_daily import ingest_stance_days
+    from padres_analytics.storage.db import connect
+
+    try:
+        first = date.fromisoformat(start) if start else None
+        last = date.fromisoformat(end) if end else date.today() - timedelta(days=1)
+        with connect() as conn:
+            out = ingest_stance_days(conn, first, last)
+    except (ValueError, RuntimeError) as exc:
+        typer.echo(f"Error: {exc}", err=True)
+        raise typer.Exit(ERR) from exc
+    typer.echo(f"Done. {out['rows']} rows over {out['days']} days ({out['empty']} without games).")
+
+
 # ── pad ingest milb ───────────────────────────────────────────────────────────
 
 

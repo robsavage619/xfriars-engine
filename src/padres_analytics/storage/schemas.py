@@ -15,7 +15,7 @@ from padres_analytics.storage.history_tables import TABLES
 
 logger = logging.getLogger(__name__)
 
-SCHEMA_VERSION = 50
+SCHEMA_VERSION = 51
 
 DDL_STATEMENTS: tuple[str, ...] = (
     """
@@ -990,6 +990,17 @@ DDL_STATEMENTS: tuple[str, ...] = (
         sport_id INTEGER NOT NULL, grp VARCHAR NOT NULL, fetched_at TIMESTAMP NOT NULL,
         row_count INTEGER NOT NULL, kept_count INTEGER NOT NULL, dropped_count INTEGER NOT NULL,
         new_count INTEGER NOT NULL, changed_count INTEGER NOT NULL, status VARCHAR NOT NULL
+    )
+    """,
+    # Savant's per-day stance averages, inches and degrees. stance_angle is negative when open.
+    """
+    CREATE TABLE IF NOT EXISTS batting_stance_daily (
+        game_date DATE NOT NULL, player_id INTEGER NOT NULL, bat_side VARCHAR NOT NULL,
+        season INTEGER NOT NULL, player_name VARCHAR,
+        batter_y_position DOUBLE, batter_x_position DOUBLE, foot_sep DOUBLE,
+        stance_angle DOUBLE, intercept_y_vs_batter DOUBLE, intercept_y_vs_plate DOUBLE,
+        ingested_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        PRIMARY KEY (game_date, player_id, bat_side)
     )
     """,
     # Referee verdicts — the agentic reasoning gate. One row per lens per review.

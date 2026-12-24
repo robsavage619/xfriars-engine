@@ -48,7 +48,8 @@ team_payroll transaction_leg_events transaction_legs transaction_loads tweet_dra
 xw_allowlist xw_lahman_rejections
 """.split()  # noqa: SIM905
 _REBUILD = """
-batting_stance game_box game_schedule game_win_probability league_pitcher_sample
+batting_stance batting_stance_daily game_box game_schedule game_win_probability
+league_pitcher_sample
 league_pitching_constants league_window_batting live_pitches milb_batting mlb_leaders
 mlb_transactions mlb_transactions_league player_game_batting player_season_batting
 player_season_pitching
