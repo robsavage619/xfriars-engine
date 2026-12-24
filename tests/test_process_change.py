@@ -6,6 +6,7 @@ import numpy as np
 
 from padres_analytics.study.process_change import (
     Table,
+    filed_too,
     first_lookalike,
     looks,
     others_shift,
@@ -105,3 +106,27 @@ def test_what_moved_for_everyone_is_measured_from_the_others() -> None:
     shift, variance, n = others_shift(others, "release side", 15, 29)
     assert n == 10 and abs(shift - 3.0) < 0.6 and variance > 0
     assert others_shift(others[:3], "release side", 15, 29) == (0.0, 0.0, 3)
+
+
+def test_a_rare_curve_taken_for_a_sweeper_is_not_a_slower_sweeper() -> None:
+    rng = np.random.default_rng(4)
+    outing = np.repeat(np.arange(24), 40)
+    late = outing >= 8
+    kind = np.where(rng.random(len(outing)) < 0.6, "SI", np.where(late, "KC", "ST"))
+    kind[np.isin(np.arange(len(outing)), np.flatnonzero((kind == "ST") & ~late)[::20])] = "KC"
+    center = {"SI": (94.0, 14.0, 8.0), "ST": (86.0, -12.0, 0.0), "KC": (82.0, -9.0, -5.0)}
+    shape = np.array([center[k] for k in kind]) + rng.normal(0, 1, (len(kind), 3))
+    t = pitcher_table(outing, kind, shape, np.zeros((len(kind), 2)))
+    f, found = t.names.index(("ST", "speed")), looks(t, 5, 3)
+    assert found.shift[-1, f] < -2 and abs(found.z[-1, f]) > 8
+    args = (("ST", "speed"), int(found.first_new[-1, f]), 23, float(found.shift[-1, f]))
+    assert not filed_too(kind, shape, outing, *args)
+
+
+def test_a_real_change_shows_under_both_namings_and_a_later_game_is_not_read() -> None:
+    outing, kind, shape, _ = _pitches()
+    shape[(kind == "SL") & (outing >= 18), 0] -= 2.5
+    args = (kind, shape, outing, ("SL", "speed"), 18, 22, -2.5)
+    assert filed_too(*args)
+    shape[outing > 22, 0] += 50
+    assert filed_too(*args)

@@ -176,6 +176,27 @@ def test_mix_change_fires(conn) -> None:
     assert f["fdr_family"] == "pitch_mix"
 
 
+def _shape(c, pid: int, first_game: int, called: str, speed: float, side: float) -> None:
+    c.execute(
+        "UPDATE statcast_pitches SET release_speed = ?, pfx_x = ?, pfx_z = 0.2 "
+        "WHERE pitcher_id = ? AND game_pk >= ? AND pitch_type = ?",
+        [speed, side, pid, pid * 1000 + first_game, called],
+    )
+
+
+@pytest.mark.parametrize("speed", [86.0, 78.0])
+def test_a_renamed_pitch_is_not_a_change_but_a_new_shape_is(conn, speed) -> None:
+    _roster(conn, [9])
+    old, new = {"FF": 40, "SL": 25}, {"FF": 40, "ST": 25}
+    _season(conn, 9, [95.0] * 24, [old] * 12 + [new] * 12)
+    _shape(conn, 9, 0, "FF", 95.0, -0.5)
+    _shape(conn, 9, 0, "SL", 86.0, 0.4)
+    _shape(conn, 9, 0, "ST", speed, 0.4 if speed == 86.0 else 1.4)
+    day = date(2026, 4, 1) + timedelta(days=5 * 23)
+    found = [d.run(conn, day) for d in (PitchMixChangeDetector(), NewPitchDetector())]
+    assert [bool(f) for f in found] == ([False, False] if speed == 86.0 else [True, True])
+
+
 def test_new_pitch_fires_and_known_pitch_does_not(conn) -> None:
     _roster(conn, [3, 4])
     _season(conn, 3, [95.0] * 22, [BASE_MIX] * 11 + [{"FF": 30, "SL": 20, "CH": 10, "KC": 8}] * 11)

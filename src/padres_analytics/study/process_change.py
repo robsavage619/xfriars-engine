@@ -68,6 +68,39 @@ def by_shape(kind: np.ndarray, shape: np.ndarray, outing: np.ndarray) -> np.ndar
     return out.astype(str)
 
 
+def filed_too(
+    kind: np.ndarray, shape: np.ndarray, outing: np.ndarray,
+    name: tuple[str, str], first_new: int, last: int, shift: float,
+) -> bool:  # fmt: skip
+    """Whether at least half of a pitch's move is there when pitches go by their filed type.
+
+    Naming by shape hides a rename, and it can also file a rare pitch under a common one, which
+    then seems to slow down. A move in one pitch counts only when both namings show it.
+
+    Args:
+        kind: Pitch type on file.
+        shape: Speed, horizontal and vertical movement.
+        outing: Outing number of each pitch, ascending from 0.
+        name: The pitch and the measure, as in ``Table.names``.
+        first_new: First outing after the move.
+        last: Outing of the look; nothing later is read.
+        shift: Size of the move under shape names.
+    """
+    pitch, what = name
+    if pitch in ("all", "new"):
+        return True
+    seen, late = outing <= last, outing >= first_new
+    mine = kind == pitch
+    if what == "usage":
+        sides = [mine[seen & side] for side in (~late, late)]
+    else:
+        value = shape[:, ("speed", "side movement", "rise").index(what)]
+        sides = [value[seen & side & mine] for side in (~late, late)]
+    if not all(len(s) for s in sides):
+        return False
+    return bool((sides[1].mean() - sides[0].mean()) * np.sign(shift) >= abs(shift) / 2)
+
+
 def pitcher_table(
     outing: np.ndarray, kind: np.ndarray, shape: np.ndarray, release: np.ndarray,
     least: int = 40,

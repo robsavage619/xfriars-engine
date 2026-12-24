@@ -38,6 +38,7 @@ from padres_analytics.detect.candidates import (
 )
 from padres_analytics.detect.conjunction import metric_family
 from padres_analytics.detect.sql import available_padre_ids, fmt_name
+from padres_analytics.study.process_change import by_shape
 
 if TYPE_CHECKING:
     import duckdb
@@ -252,6 +253,55 @@ def _subjects(
     return load_games(conn, season, as_of, ids)
 
 
+def only_renamed(
+    kind: np.ndarray, shape: np.ndarray, outing: np.ndarray, pitch: str, before: int
+) -> bool:
+    """Whether most of a pitch's move in usage goes away once pitches are named by shape.
+
+    Args:
+        kind: Pitch type on file, one per pitch.
+        shape: Speed, horizontal and vertical movement (mph, inches).
+        outing: Outing number of each pitch, ascending from 0.
+        pitch: The type whose usage moved.
+        before: Outings before the move.
+    """
+    if not len(kind):
+        return False
+    named = by_shape(kind, shape, outing)
+    named = np.where(named == "new", kind, named)
+    early = outing < before
+    if early.all() or not early.any():
+        return False
+    filed, shaped = (
+        (k[~early] == pitch).mean() - (k[early] == pitch).mean() for k in (kind, named)
+    )
+    return bool(shaped * np.sign(filed) < abs(filed) / 2)
+
+
+def _is_rename(conn: duckdb.DuckDBPyConnection, t: _Test, games: list[_Game]) -> bool:
+    order = {
+        g.game_pk: i for i, g in enumerate(g for g in games if g.total >= MIN_PITCHES_PER_GAME)
+    }
+    rows = conn.execute(
+        """
+        SELECT game_pk, pitch_type, release_speed, pfx_x * 12, pfx_z * 12
+        FROM statcast_pitches
+        WHERE pitcher_id = ? AND pitch_type IS NOT NULL AND release_speed IS NOT NULL
+          AND pfx_x IS NOT NULL AND pfx_z IS NOT NULL
+        ORDER BY game_date, game_pk, at_bat_number, pitch_number
+        """,
+        [t.pid],
+    ).fetchall()
+    rows = [r for r in rows if r[0] in order]
+    return only_renamed(
+        np.array([r[1] for r in rows], dtype=str),
+        np.array([r[2:] for r in rows], dtype=float),
+        np.array([order[r[0]] for r in rows], dtype=int),
+        t.facts["pitch_type"],
+        len(order) - t.facts["recent_games"],
+    )
+
+
 def _run(
     conn: duckdb.DuckDBPyConnection,
     as_of: date,
@@ -260,9 +310,15 @@ def _run(
 ) -> list[StatCandidate]:
     games_by, names = _subjects(conn, as_of.year, as_of)
     found = [test(pid, names[pid], games, as_of) for pid, games in games_by.items()]
-    return [
-        _candidate(name, name, t, as_of.year, as_of, len(games_by)) for t in found if t is not None
-    ]
+    out = []
+    for t in found:
+        if t is None:
+            continue
+        if name != "fastball_velo_change" and _is_rename(conn, t, games_by[t.pid]):
+            logger.info("%s: %s withheld, the pitch looks renamed", name, t.name)
+            continue
+        out.append(_candidate(name, name, t, as_of.year, as_of, len(games_by)))
+    return out
 
 
 class FastballVeloChangeDetector:
