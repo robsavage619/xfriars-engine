@@ -307,6 +307,20 @@ def renamed_with(
     def share(side: np.ndarray, which: str) -> float:
         return (kind[side] == which).mean()
 
+    # Two pitches filed under one name since: it now looks like both of them, not like itself.
+    rose = share(~early, pitch) > share(early, pitch)
+    for other in np.unique(kind[kind != pitch]):
+        left, came = (other, pitch) if rose else (pitch, other)
+        was = [share(early, k) for k in (left, came)]
+        if min(was) < MIX_MIN_SHARE or share(~early, left) >= was[0] / 2 or not share(~early, came):
+            continue
+        now = shape[~early & (kind == came)].mean(axis=0)
+        alone = shape[early & (kind == came)].mean(axis=0)
+        both = shape[early & np.isin(kind, (left, came))].mean(axis=0)
+        off, pooled = (np.linalg.norm((now - x) / LOOKALIKE) for x in (alone, both))
+        if pooled < off / 2:
+            return str(other)
+
     mixed = ~early & (kind != named)
     swapped = np.r_[named[mixed & (kind == pitch)], kind[mixed & (named == pitch)]]
     if not len(swapped):
@@ -329,8 +343,14 @@ def renamed_with(
 
 
 def _renamed(
-    conn: duckdb.DuckDBPyConnection, t: _Test, games: list[_Game], same: dict[str, str]
+    conn: duckdb.DuckDBPyConnection,
+    pid: int,
+    pitch: str,
+    recent: int | None,
+    games: list[_Game],
+    same: dict[str, str],
 ) -> str | None:
+    """The older name for a pitch; ``recent`` is outings since the move, None for first real use."""
     order = {
         g.game_pk: i for i, g in enumerate(g for g in games if g.total >= MIN_PITCHES_PER_GAME)
     }
@@ -342,15 +362,19 @@ def _renamed(
           AND pfx_x IS NOT NULL AND pfx_z IS NOT NULL
         ORDER BY game_date, game_pk, at_bat_number, pitch_number
         """,
-        [t.pid],
+        [pid],
     ).fetchall()
     rows = [r for r in rows if r[0] in order]
+    kind = np.array([same.get(r[1], r[1]) for r in rows], dtype=str)
+    used = [g.counts.get(pitch, 0) >= MIN_FB_PER_GAME for g in games if g.game_pk in order]
+    if recent is None and True not in used:
+        return None
     return renamed_with(
-        np.array([same.get(r[1], r[1]) for r in rows], dtype=str),
+        kind,
         np.array([r[2:] for r in rows], dtype=float),
         np.array([order[r[0]] for r in rows], dtype=int),
-        t.facts["pitch_type"],
-        len(order) - t.facts["recent_games"],
+        pitch,
+        used.index(True) if recent is None else len(order) - recent,
     )
 
 
@@ -363,11 +387,17 @@ def _run(
     games_by, names = _subjects(conn, as_of.year, as_of)
     out = []
     for pid, games in games_by.items():
+        if name == "fastball_velo_change":
+            # Renamed as it slowed, a fastball has no one name with outings on both sides.
+            for new in FASTBALLS:
+                if old := _renamed(conn, pid, new, None, games, {}):
+                    games = [_one_name(g, new, old) for g in games]
+                    break
         t = test(pid, names[pid], games, as_of)
         same: dict[str, str] = {}
         while t is not None and name != "fastball_velo_change":
             pitch = t.facts["pitch_type"]
-            other = _renamed(conn, t, games, same)
+            other = _renamed(conn, pid, pitch, t.facts["recent_games"], games, same)
             if other is None:
                 break
             # Only one pitch is reported per pitcher, so a rename could hide a real new one.
@@ -381,10 +411,13 @@ def _run(
 
 
 def _one_name(g: _Game, pitch: str, other: str) -> _Game:
-    counts = dict(g.counts)
+    counts, velo = dict(g.counts), dict(g.velo)
     if n := counts.pop(pitch, 0):
-        counts[other] = counts.get(other, 0) + n
-    return replace(g, counts=counts)
+        was = counts.get(other, 0)
+        counts[other] = was + n
+        if (v := velo.pop(pitch, None)) is not None:
+            velo[other] = (n * v + was * velo.get(other, v)) / (n + was)
+    return replace(g, counts=counts, velo=velo)
 
 
 class FastballVeloChangeDetector:

@@ -9,7 +9,6 @@ from __future__ import annotations
 from datetime import date, timedelta
 
 import duckdb
-import pytest
 
 from padres_analytics.detect.pitching_change import (
     FastballVeloChangeDetector,
@@ -64,9 +63,6 @@ def test_a_fastball_that_slows_is_reported() -> None:
     assert f["direction"] == "down" and f["delta_mph"] == 2.0
 
 
-@pytest.mark.xfail(
-    strict=True, reason="known gap: a rename on the day of the slowdown hides it"
-)
 def test_a_fastball_that_slows_the_day_it_is_renamed_is_reported() -> None:
     (f,) = _run(FastballVeloChangeDetector(), FASTBALL, SLOWER, {"FF": "SI"})
     assert f["direction"] == "down" and f["delta_mph"] == 2.0
@@ -81,10 +77,6 @@ def test_dropping_a_four_seamer_for_a_real_sinker_is_not_lost_speed() -> None:
     assert not _run(FastballVeloChangeDetector(), FASTBALL, sinker, {})
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="known gap: merged names read as a usage change",
-)
 def test_two_pitches_filed_as_one_are_not_a_usage_change() -> None:
     assert not _run(PitchMixChangeDetector(), BREAKING, BREAKING, {"ST": "SL"})
 
