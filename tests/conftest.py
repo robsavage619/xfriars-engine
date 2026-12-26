@@ -179,3 +179,21 @@ def clear_card(conn: duckdb.DuckDBPyConnection, card_id: str) -> None:
 
 def pytest_configure(config: pytest.Config) -> None:
     config.addinivalue_line("markers", "review_gate: run with the real design-review gate")
+
+
+def missing_browser(report: str) -> bool:
+    """Whether a failure report says Playwright's browser binary is not installed."""
+    return "Executable doesn't exist" in report and "playwright" in report
+
+
+def pytest_terminal_summary(terminalreporter: pytest.TerminalReporter) -> None:
+    """Split failures into missing-browser and everything else; outcomes are unchanged."""
+    reports = [r for key in ("failed", "error") for r in terminalreporter.stats.get(key, [])]
+    missing = sum(missing_browser(r.longreprtext) for r in reports)
+    if missing:
+        terminalreporter.write_sep("=", "browser not installed")
+        terminalreporter.write_line(
+            f"{missing} of {len(reports)} failures stopped at a missing Chromium, "
+            f"so their checks never ran; {len(reports) - missing} other failures. "
+            "Fix: uv run playwright install chromium"
+        )
