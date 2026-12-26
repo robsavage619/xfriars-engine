@@ -364,3 +364,17 @@ def test_a_clearance_stored_before_the_wording_part_still_counts() -> None:
     old = adjudicate(packet, [_v(lens, "PASS") for lens in LENSES])
     old.packet_hash = old.packet_hash.split("-")[0]
     require_clearance(old, packet)
+
+
+def test_only_the_editor_brief_carries_fan_context(tmp_path, monkeypatch) -> None:
+    """The CLI referee path judges interest against the same taste file as the Studio."""
+    from padres_analytics.app import prompts
+    from padres_analytics.review.lenses import PANEL, brief
+
+    taste = tmp_path / "TASTE.md"
+    taste.write_text("Every closer sits in Hoffman's chair.\n")
+    monkeypatch.setattr(prompts, "_PRIVATE_TASTE", taste)
+
+    with_context = [lens for lens in PANEL if "Hoffman's chair" in brief(lens, "{}")]
+
+    assert with_context == ["editor"]

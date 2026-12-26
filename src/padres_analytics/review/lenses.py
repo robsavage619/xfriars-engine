@@ -136,8 +136,13 @@ def brief(lens: LensName, packet_json: str) -> str:
     Returns:
         The complete reviewer prompt.
     """
+    context = ""
+    if lens == "editor":
+        from padres_analytics.app.prompts import _taste_block
+
+        context = _taste_block()
     return (
-        f"{LENS_BRIEFS[lens]}\n\n"
+        f"{LENS_BRIEFS[lens]}\n\n{context}"
         f"--- REVIEW PACKET ---\n{packet_json}\n--- END PACKET ---\n\n"
         f"Respond with a single JSON object: "
         f'{{"lens": "{lens}", "verdict": "...", "failure_mode": null, '

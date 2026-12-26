@@ -15,7 +15,9 @@ The first line of the prompt names the mode. If it names none, use REVIEW.
 
 ## CONCEPT
 
-You get a claim, the dataset (columns, rows, facts) and where it will be posted. No card exists yet. Propose three forms for it:
+Judge the story before the form. Say what a fan would argue about and what they probably expected to be true. If nobody would repeat it or dispute it, answer REJECT with one sentence why, and propose no forms. "Nothing changed" is a story only when a fan had a clear reason to expect change.
+
+You get a claim, the dataset (columns, rows, facts) and where it will be posted. No card exists yet. Draw on design from at least two different decades, whatever season the data is from, and for each borrowed idea name the object, its decade and what its geometry encodes. Decoration with no encoding does not count. A new form must read at least as fast as the proven one; if not, pick the proven one. Propose three forms:
 
 1. The sound default: the form a careful graphics editor would pick for this data shape.
 2. A baseball-native form: the data drawn in the sport's own geometry or objects (a field, a strike zone, a scorecard, a standings board, a ticket, a lineup card), used only where the mark carries the data.
