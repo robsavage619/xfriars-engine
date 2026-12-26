@@ -115,7 +115,7 @@ def build_zone_shift(conn: duckdb.DuckDBPyConnection, season: int) -> ZoneShift:
     from padres_analytics.detect.aggregates import _SWING
     from padres_analytics.detect.sql import regular_season_sql, resolve_table
 
-    src = resolve_table(conn, "statcast_batter_pitches")
+    src = resolve_table(conn, "statcast_all_pitches")
     out = (
         f"abs(plate_x) > {HALF_WIDTH} OR plate_z > {{0}}_top + {BALL}"
         f" OR plate_z < {{0}}_bot - {BALL}"
@@ -124,7 +124,8 @@ def build_zone_shift(conn: duckdb.DuckDBPyConnection, season: int) -> ZoneShift:
         "NOT now AND new_out AND NOT filed_out",
         "NOT now AND filed_out AND NOT new_out",
     )
-    pitches = f"""p AS (SELECT batter_id, game_date, season = $season AS now, plate_x, plate_z,
+    pitches = f"""p AS (SELECT batter::INT AS batter_id, game_date::DATE AS game_date,
+              season = $season AS now, plate_x, plate_z,
               sz_top, sz_bot, ({_SWING})::INT AS swing,
               plate_x IS NOT NULL AND plate_z IS NOT NULL AND sz_top IS NOT NULL
                 AND sz_bot IS NOT NULL AS located
@@ -221,7 +222,7 @@ def build_zone_shift(conn: duckdb.DuckDBPyConnection, season: int) -> ZoneShift:
         ),
         source="Baseball Savant (Statcast)",
         coverage=(
-            "MLB hitters in our pitch data with enough pitches outside the zone in both seasons. "
+            "MLB hitters with enough pitches outside the zone in both seasons. "
             "It is not every hitter in the league."
         ),
     )

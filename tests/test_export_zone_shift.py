@@ -25,7 +25,7 @@ def _league(*, drop: float, looser: float, hitters: int = 40) -> duckdb.DuckDBPy
             frames.append(
                 pd.DataFrame(
                     {
-                        "batter_id": batter, "season": season, "game_date": f"{season}-05-01",
+                        "batter": batter, "season": season, "game_date": f"{season}-05-01",
                         "game_type": "R", "description": np.where(swung, "foul", "ball"),
                         "plate_x": x, "plate_z": z, "sz_top": 3.46 - drop * (season == 2026),
                         "sz_bot": 1.6 + 0.01 * (season == 2026),
@@ -34,7 +34,7 @@ def _league(*, drop: float, looser: float, hitters: int = 40) -> duckdb.DuckDBPy
             )  # fmt: skip
     pitches = pd.concat(frames)  # noqa: F841 - read by DuckDB
     conn = duckdb.connect()
-    conn.execute("CREATE TABLE statcast_batter_pitches AS SELECT * FROM pitches")
+    conn.execute("CREATE TABLE statcast_all_pitches AS SELECT * FROM pitches")
     return conn
 
 
