@@ -21,7 +21,7 @@ from __future__ import annotations
 import json
 import logging
 import statistics
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from datetime import date
 
 import duckdb
@@ -86,6 +86,7 @@ class Lead:
     headline: str  # the observation, one line
     explore: str  # a suggested exploration prompt for Claude Code
     interest: float  # 0..1 from detect.interest, the same scale as candidates and angles
+    claim: str = ""  # stable identity of the claim; empty means "read it off the headline"
 
 
 def _ops_career(
@@ -452,7 +453,8 @@ def _candidate_leads(conn: duckdb.DuckDBPyConnection, season: int, today: date) 
     """
     rows = conn.execute(
         """
-        SELECT candidate_id, subject, as_of, facts_json, novelty_score FROM (
+        SELECT candidate_id, subject, as_of, facts_json, novelty_score, detector, claim_scope
+        FROM (
             SELECT * FROM stat_candidates
             WHERE status != 'superseded'
             QUALIFY ROW_NUMBER() OVER (
@@ -488,8 +490,9 @@ def _candidate_leads(conn: duckdb.DuckDBPyConnection, season: int, today: date) 
         ).fetchall()
     )
 
-    leads: dict[str, Lead] = {}
-    for candidate_id, key, as_of, raw, score in rows:
+    leads: list[Lead] = []
+    subjects: set[str] = set()
+    for candidate_id, key, as_of, raw, score, detector, scope in rows:
         payload = json.loads(raw)
         facts = payload.get("facts") or {}
         # ponytail: a payload with no season field is dated by as_of, so one
@@ -523,30 +526,32 @@ def _candidate_leads(conn: duckdb.DuckDBPyConnection, season: int, today: date) 
         player = _short(names.get(int(pid)) or name) if pid is not None else ""
         subject = player or str(payload.get("title") or "Padres")
         explore = f"Dive candidate {candidate_id}: does the claim still hold?"
-        if subject in leads:
-            head = leads[subject]
-            leads[subject] = replace(head, explore=f"{head.explore} Also: {headline}.")
-        elif len(leads) < _MAX_CANDIDATES:
-            leads[subject] = Lead(subject, "engine", str(headline), explore, float(score))
-    return list(leads.values())
+        if subject in subjects or len(subjects) < _MAX_CANDIDATES:
+            subjects.add(subject)
+            claim = f"{detector}|{key or candidate_id}|{scope}"
+            leads.append(Lead(subject, "engine", str(headline), explore, float(score), claim))
+    return leads
+
+
+def by_subject_turns(leads: list[Lead]) -> list[Lead]:
+    """Strongest first, but every subject's best claim before anyone's second."""
+    seen: dict[str, int] = {}
+    turns = []
+    for lead in sorted(leads, key=lambda x: x.interest, reverse=True):
+        turns.append((seen.get(lead.subject, 0), -lead.interest, len(turns), lead))
+        seen[lead.subject] = seen.get(lead.subject, 0) + 1
+    return [turn[-1] for turn in sorted(turns, key=lambda x: x[:3])]
 
 
 def scout(conn: duckdb.DuckDBPyConnection, season: int, *, as_of: date | None = None) -> list[Lead]:
-    """Cast the net: one ranked lead per subject, strongest flag first.
+    """Cast the net: every distinct claim, one turn per subject, strongest first.
 
-    A down year, a contact move and a luck gap on the same hitter are one story
-    to dig into, not three, so the weaker flags ride along in ``explore``.
+    A down year, a contact move and a luck gap on the same hitter are separate
+    claims that can each be read or dismissed; the ordering keeps one player from
+    filling the top of the list.
     """
-    merged: dict[str, Lead] = {}
     found = _candidate_leads(conn, season, as_of or date.today()) + _flags(conn, season)
-    for lead in sorted(found, key=lambda x: x.interest, reverse=True):
-        head = merged.get(lead.subject)
-        if head is None:
-            merged[lead.subject] = lead
-        else:
-            also = lead.headline.removeprefix(f"{lead.subject}: ")
-            merged[lead.subject] = replace(head, explore=f"{head.explore} Also: {also}.")
-    return list(merged.values())
+    return by_subject_turns(found)
 
 
 def digest(leads: list[Lead], as_of: date) -> str:

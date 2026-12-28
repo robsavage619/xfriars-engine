@@ -12,6 +12,7 @@ error.
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable
 from datetime import UTC, date, datetime, timedelta
 from typing import TYPE_CHECKING
 
@@ -48,41 +49,36 @@ def _coverage_preflight(conn: duckdb.DuckDBPyConnection) -> str:
 
 
 def _run_detectors(conn: duckdb.DuckDBPyConnection, ref_date: date) -> str:
-    """Run every registered detector, emitting candidates. Mirrors ``pad detect run all``."""
-    import importlib
+    """Run every standing detector. Mirrors ``pad detect run all``."""
+    from padres_analytics.detect.inventory import run_standing
 
-    from padres_analytics.detect.base import all_detectors, emit, get_detector
+    outcomes = run_standing(conn, ref_date)
+    note = f"{sum(o.new for o in outcomes)} new candidate(s) from {len(outcomes)} detector(s)"
+    failed = [o.name for o in outcomes if o.error is not None]
+    if failed:  # what did run is already written; the step must still read as failed
+        raise RuntimeError(f"{note}; failed: {', '.join(failed)}")
+    return note
 
-    for mod in (
-        "changepoint",
-        "contrast",
-        "gems",
-        "leaderboards",
-        "milestones",
-        "pitching_change",
-        "prospects",
-        "standings",
-        "statcast",
-        "struggles",
-        "trades",
-    ):
-        try:
-            importlib.import_module(f"padres_analytics.detect.{mod}")
-        except Exception:
-            logger.exception("could not import detector module %r", mod)
 
-    total = 0
-    failed: list[str] = []
-    for name in all_detectors():
-        try:
-            candidates = get_detector(name).run(conn, ref_date)
-            total += emit(conn, candidates)
-        except Exception as exc:
-            logger.warning("detector %s failed: %s", name, exc)
-            failed.append(name)
+def refresh_candidates(
+    conn: duckdb.DuckDBPyConnection, season: int, ref_date: date, step: Callable[..., object]
+) -> None:
+    """Detectors then scanner, on fresh data only, before anything reads candidates.
 
-    note = f"{total} new candidate(s) from {len(all_detectors())} detector(s)"
-    return f"{note}; failed: {', '.join(failed)}" if failed else note
+    A claim is dated the day it is emitted, so running on stale data would pass
+    last week's figures off as today's.
+    """
+    from padres_analytics.storage.coverage import require_fresh
+
+    def _fresh(run: Callable[[duckdb.DuckDBPyConnection, date], str]) -> Callable[[], str]:
+        def call() -> str:
+            require_fresh(conn, season, ref_date)
+            return run(conn, ref_date)
+
+        return call
+
+    step("detect", _fresh(_run_detectors))
+    step("scan", _fresh(_run_scan))
 
 
 def _run_scan(conn: duckdb.DuckDBPyConnection, ref_date: date) -> str:
@@ -95,7 +91,7 @@ def _run_scan(conn: duckdb.DuckDBPyConnection, ref_date: date) -> str:
     candidates = get_detector("scan").run(conn, ref_date)
     if not candidates:
         return "no candidates surfaced"
-    n = emit(conn, candidates[: reg.scan.top_k])
+    n = emit(conn, candidates[: reg.scan.top_k], detector="scan")
     return f"{len(candidates)} surfaced, {n} new (top {reg.scan.top_k})"
 
 
@@ -144,8 +140,7 @@ def discovery_worker(season: int) -> Worker:
                 logger.info("trades DB not attached: %s", exc)
 
             reporter.step("coverage", lambda: _coverage_preflight(conn))
-            reporter.step("detect", lambda: _run_detectors(conn, ref_date))
-            reporter.step("scan", lambda: _run_scan(conn, ref_date))
+            refresh_candidates(conn, season, ref_date, reporter.step)
 
             briefing_note = {"text": ""}
 
@@ -158,19 +153,20 @@ def discovery_worker(season: int) -> Worker:
                 briefing_note["text"] = f"{briefing.story.title} — {briefing.story.headline}"
                 return briefing_note["text"]
 
-            reporter.step("briefing", _briefing)
+            briefed = reporter.step("briefing", _briefing)
             reporter.step("final-cards", lambda: _run_final_cards(conn, ref_date))
-            reporter.step("scout", lambda: _run_scout(conn, season, ref_date))
+            if not briefed:
+                reporter.step("scout", lambda: _run_scout(conn, season, ref_date))
             reporter.summarize(briefing_note["text"])
 
     return worker
 
 
 def daily_worker(season: int) -> Worker:
-    """Build the scheduled daily worker. Mirrors ``pad daily``.
+    """Build the scheduled daily worker.
 
-    Coverage preflight → briefing (grade, discover, verify, render, caption, log,
-    queue) → final cards. No detect/scan/scout pass and no model call; nothing
+    Coverage preflight → detectors → registry scan → briefing (grade, discover,
+    verify, render, caption, log, queue leads) → final cards. No model call; nothing
     posts. A stale season fails the briefing step, so the run is recorded as failed.
     """
 
@@ -190,6 +186,7 @@ def daily_worker(season: int) -> Worker:
                 logger.info("trades DB not attached: %s", exc)
 
             reporter.step("coverage", lambda: _coverage_preflight(conn))
+            refresh_candidates(conn, season, ref_date, reporter.step)
 
             def _briefing() -> str:
                 require_fresh(conn, season, ref_date)

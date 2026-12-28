@@ -80,7 +80,7 @@ def _run_hypothesis_cycle(conn: duckdb.DuckDBPyConnection, today: date) -> list[
         detector = get_detector("hypothesis")
         candidates = detector.run(conn, today)
         if candidates:
-            emit(conn, candidates)
+            emit(conn, candidates, detector="hypothesis")
             notes.append(f"Hypothesis scan: {len(candidates)} candidate(s) from queued proposals.")
     except Exception as exc:
         logger.warning("daily: hypothesis scan failed: %s", exc)
@@ -161,8 +161,9 @@ def _queue_leads(conn: duckdb.DuckDBPyConnection, season: int, today: date) -> l
     from padres_analytics.detect.leads import scout
 
     try:
+        leads = scout(conn, season, as_of=today)  # before any write, so a failure erases nothing
         add_leads(conn, [], lane="candidates")  # rows the old per-detector writer left
-        n = add_leads(conn, scout(conn, season, as_of=today))
+        n = add_leads(conn, leads)
     except Exception as exc:
         logger.warning("daily: leads unavailable: %s", exc)
         return [f"Could not queue leads on the Board: {exc}"]

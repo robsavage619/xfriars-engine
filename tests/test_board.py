@@ -204,3 +204,52 @@ def test_a_card_whose_text_its_stats_do_not_back_is_refused(
     assert list_cards(padres_db) == []
     angle = replace(_angle(), headline="He is owed 43 points.")
     assert add_card(padres_db, angle, "/tmp/x.png", kind="season_story", reconciled=True)
+
+
+def test_a_dismissed_claim_leaves_the_players_other_claims_alone(
+    padres_db: duckdb.DuckDBPyConnection,
+) -> None:
+    hr = Lead("Machado", "engine", "Machado has 224 HR", "dig", 0.95, "gems|hr")
+    swing = Lead("Machado", "engine", "Machado: swing gap", "dig", 0.60, "scan|swing")
+    add_leads(padres_db, [hr, swing])
+    assert len(list_leads(padres_db)) == 2
+    hr_id = next(x["lead_id"] for x in list_leads(padres_db) if "HR" in x["headline"])
+    set_lead_status(padres_db, hr_id, "dismissed")
+
+    moved = Lead("Machado", "engine", "Machado has 225 HR", "dig", 0.97, "gems|hr")
+    add_leads(padres_db, [moved, swing])
+    assert [x["headline"] for x in list_leads(padres_db, status="new")] == ["Machado: swing gap"]
+
+
+def test_a_legacy_dismissal_quiets_only_the_claim_it_was_about(
+    padres_db: duckdb.DuckDBPyConnection,
+) -> None:
+    """Rows written before claims had keys are identified by subject and kind alone."""
+    from padres_analytics.board import _id
+
+    padres_db.execute(
+        "INSERT INTO board_leads (lead_id, subject, kind, headline, status) VALUES (?,?,?,?,?)",
+        [_id("Machado", "engine"), "Machado", "engine", "Machado has 224 HR", "dismissed"],
+    )
+    n = add_leads(
+        padres_db,
+        [
+            Lead("Machado", "engine", "Machado has 225 HR", "dig", 0.97, "gems|hr"),
+            Lead("Machado", "engine", "Machado: swing gap", "dig", 0.60, "scan|swing"),
+        ],
+    )
+    assert n == 1
+    assert [x["headline"] for x in list_leads(padres_db, status="new")] == ["Machado: swing gap"]
+
+
+def test_the_board_shows_each_player_once_before_any_second_claim(
+    padres_db: duckdb.DuckDBPyConnection,
+) -> None:
+    leads = [
+        Lead("Tatis", "engine", f"claim {i}", "dig", 0.9 - i / 100, f"d|{i}") for i in range(5)
+    ]
+    leads.append(Lead("Fermin", "down_year", "Fermin: .589 OPS", "dig", 0.3))
+    n = add_leads(padres_db, leads + leads[:1])
+    rows = list_leads(padres_db)
+    assert n == len(rows) == 4  # three claims per player at most, duplicates counted once
+    assert [r["subject"] for r in rows] == ["Tatis", "Fermin", "Tatis", "Tatis"]

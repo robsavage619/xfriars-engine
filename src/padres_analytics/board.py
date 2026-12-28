@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from datetime import UTC, date, datetime
 from typing import TYPE_CHECKING, Any
 
@@ -268,6 +269,13 @@ def add_facts_card(
     return row[0] if row else None
 
 
+_CLAIMS_PER_SUBJECT = 3
+
+
+def _blank_figures(headline: str) -> str:
+    return re.sub(r"[-+]?\.?\d[\d.,]*", "#", headline)
+
+
 def add_leads(conn: duckdb.DuckDBPyConnection, leads: list[Lead], *, lane: str = "scout") -> int:
     """Refresh one writer's open leads, leaving reviewed leads and the other lane alone.
 
@@ -275,9 +283,10 @@ def add_leads(conn: duckdb.DuckDBPyConnection, leads: list[Lead], *, lane: str =
     refresh used to delete every open lead first, so whichever ran last erased
     the other, and a lead marked "exploring" was wiped mid-investigation.
 
-    A lead is the same lead while its subject and kind are the same. Keying it
-    on the headline text meant a dismissed "Machado: .609 OPS" came back the
-    next day as "Machado: .611 OPS".
+    A lead is one claim. Engine claims are keyed by detector, subject and scope;
+    the scout's own flags by their headline with the figures blanked, so ".609
+    OPS" moving to ".611" stays dismissed while a new metric is a new claim. A
+    dismissal never covers a player's other claims.
 
     Args:
         conn: Write connection.
@@ -287,7 +296,7 @@ def add_leads(conn: duckdb.DuckDBPyConnection, leads: list[Lead], *, lane: str =
     Returns:
         Number of leads written.
     """
-    from padres_analytics.detect.leads import SCOUT_KINDS
+    from padres_analytics.detect.leads import SCOUT_KINDS, by_subject_turns
 
     now = datetime.now(UTC)
     kinds = ",".join("?" * len(SCOUT_KINDS))
@@ -297,18 +306,32 @@ def add_leads(conn: duckdb.DuckDBPyConnection, leads: list[Lead], *, lane: str =
     conn.execute(f"DELETE FROM board_leads WHERE status = 'new' AND {mine}", sorted(SCOUT_KINDS))
     # ponytail: a dismissal lasts as long as the row does; add an expiry if
     # stale dismissals start hiding stories that have grown.
-    reviewed = {
-        (r[0], r[1]) for r in conn.execute("SELECT subject, kind FROM board_leads").fetchall()
-    }
+    reviewed: set[str] = set()
+    legacy: set[tuple[str, str, str]] = set()
+    for lead_id, subject, kind, headline in conn.execute(
+        "SELECT lead_id, subject, kind, headline FROM board_leads"
+    ).fetchall():
+        reviewed.add(lead_id)
+        # Rows from before claims had keys: match the one claim they showed.
+        if lead_id == _id(subject, kind):
+            legacy.add((subject, kind, _blank_figures(headline)))
     n = 0
-    for lead in leads:
-        if (lead.subject, lead.kind) in reviewed:
+    shown: dict[str, int] = {}
+    for lead in by_subject_turns(leads):
+        lead_id = _id("claim", lead.subject, lead.claim or _blank_figures(lead.headline))
+        if (
+            lead_id in reviewed
+            or (lead.subject, lead.kind, _blank_figures(lead.headline)) in legacy
+            or shown.get(lead.subject, 0) >= _CLAIMS_PER_SUBJECT
+        ):
             continue
+        reviewed.add(lead_id)
+        shown[lead.subject] = shown.get(lead.subject, 0) + 1
         conn.execute(
             "INSERT INTO board_leads (lead_id, subject, kind, headline, explore, interest, "
             "status, created_at) VALUES (?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING",
             [
-                _id(lead.subject, lead.kind),
+                lead_id,
                 lead.subject,
                 lead.kind,
                 lead.headline,
@@ -363,7 +386,10 @@ def list_leads(conn: duckdb.DuckDBPyConnection, status: str | None = None) -> li
     if status:
         sql += " WHERE status = ?"
         params.append(status)
-    sql += " ORDER BY interest DESC"
+    # Every player's strongest claim before anyone's second.
+    sql += (
+        " ORDER BY row_number() OVER (PARTITION BY subject ORDER BY interest DESC), interest DESC"
+    )
     cols = ["lead_id", "subject", "kind", "headline", "explore", "interest", "status", "created_at"]
     return [dict(zip(cols, r, strict=True)) for r in conn.execute(sql, params).fetchall()]
 

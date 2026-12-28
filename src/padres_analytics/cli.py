@@ -6,6 +6,7 @@ import contextlib
 import json
 import logging
 import sys
+from collections.abc import Callable
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -99,36 +100,11 @@ def _require_fresh(conn: duckdb.DuckDBPyConnection, season: int) -> None:
 
 # Detector modules that self-register on import. Loaded via importlib so the
 # side-effect imports can't be stripped by lint autofix.
-_DETECTOR_MODULES = (
-    "crossjoin",
-    "first_since",
-    "batting_order",  # batting_order_second
-    "rotation_starts",  # rotation_starts
-    "drought",  # one_run_history
-    "left_field",  # left_field_platoon
-    "ghosts",  # age_ghost
-    "gems",  # career_chase, milestone_club, hit_streak, career_conjunction, pitcher_career_chase
-    "historical",
-    "leaderboards",
-    "milestones",
-    "offseason",  # season_review, offseason_acquisitions, franchise_history
-    "percentile_gap",  # percentile_outcome_gap
-    "pitching_change",  # fastball_velo_change, pitch_mix_change, new_pitch
-    "prospects",  # farm_performance
-    "standings",
-    "statcast",
-    "struggles",  # cold_streak, weakness
-    "trades",  # deadline_history
-    "weak_contact",  # weak_contact_hits
-)
-
-
 def _load_detectors() -> None:
     """Import every detector module so its register() side effect runs."""
-    import importlib
+    from padres_analytics.detect.inventory import load
 
-    for mod in _DETECTOR_MODULES:
-        importlib.import_module(f"padres_analytics.detect.{mod}")
+    load()
 
 
 # ── pad init ───────────────────────────────────────────────────────────────────
@@ -180,7 +156,8 @@ def detect_run(
     """Run detector(s) and emit candidates to padres.db."""
     configure_logging()
     _load_detectors()
-    from padres_analytics.detect.base import all_detectors, emit, get_detector
+    from padres_analytics.detect.base import get_detector
+    from padres_analytics.detect.inventory import run_standing, standing
     from padres_analytics.storage.db import (
         TradesDbNotFoundError,
         attach_trades,
@@ -189,14 +166,14 @@ def detect_run(
 
     ref_date = date.fromisoformat(as_of) if as_of else _la_today()
 
-    names = all_detectors() if detector == "all" else [detector]
+    names = standing() if detector == "all" else [detector]
     try:
-        detectors = [get_detector(n) for n in names]
+        for name in names:
+            get_detector(name)
     except KeyError as exc:
         typer.echo(f"Error: {exc}", err=True)
         raise typer.Exit(ERR) from exc
 
-    total = 0
     with connect() as conn:
         try:
             attach_trades(conn)
@@ -204,19 +181,14 @@ def detect_run(
             typer.echo(f"Error: {exc}", err=True)
             raise typer.Exit(ERR) from exc
 
-        for det in detectors:
-            typer.echo(f"Running detector: {det.name} (as_of={ref_date})")
-            try:
-                candidates = det.run(conn, ref_date)
-            except Exception as exc:
-                typer.echo(f"Detector {det.name} failed: {exc}", err=True)
-                raise typer.Exit(ERR) from exc
+        outcomes = run_standing(conn, ref_date, names)
 
-            n = emit(conn, candidates, detector=det.name)
-            typer.echo(f"  {det.name}: {len(candidates)} found, {n} new")
-            total += n
-
-    typer.echo(f"Total new candidates: {total}")
+    for o in outcomes:
+        status = f"failed: {o.error}" if o.error is not None else f"{o.found} found, {o.new} new"
+        typer.echo(f"  {o.name}: {status}", err=o.error is not None)
+    typer.echo(f"Total new candidates: {sum(o.new for o in outcomes)}")
+    if any(o.error is not None for o in outcomes):
+        raise typer.Exit(ERR)
 
 
 # ── pad detect list ────────────────────────────────────────────────────────────
@@ -1580,6 +1552,16 @@ def discover_cmd(
             typer.echo(f"   ↳ {a.rank_note}")
 
 
+def _echo_step(name: str, run: Callable[[], str]) -> bool:
+    """Run one refresh step for the CLI: report it, and keep going if it fails."""
+    try:
+        typer.echo(f"{name}: {run()}")
+    except Exception as exc:
+        typer.echo(f"{name} failed: {exc}", err=True)
+        return False
+    return True
+
+
 @app.command("daily")
 def daily_cmd(
     season: int = typer.Option(
@@ -1593,6 +1575,7 @@ def daily_cmd(
     on the Board for approval. Nothing posts.
     """
     configure_logging()
+    from padres_analytics.app.chains import refresh_candidates
     from padres_analytics.daily import run_briefing
     from padres_analytics.final_cards import DAILY_LOOKBACK_DAYS, queue_final_cards
     from padres_analytics.storage.db import connect
@@ -1602,6 +1585,7 @@ def daily_cmd(
     with connect(migrate=True) as conn:
         initialize(conn)
         _require_fresh(conn, yr)
+        refresh_candidates(conn, yr, _la_today(), _echo_step)
         b = run_briefing(conn, yr, as_of=_la_today(), out_dir=CARDS_DIR, site_dir=SITE_DATA_DIR)
         fc = queue_final_cards(conn, _la_today() - timedelta(days=DAILY_LOOKBACK_DAYS))
 

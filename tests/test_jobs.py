@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import threading
 import time
+from datetime import date
 from pathlib import Path
 
 import duckdb
@@ -328,3 +329,27 @@ def test_sync_scope_moves_runs_only_roster_and_transactions(
     assert client.post("/api/actions/sync?scope=moves").json()["started"] is True
     _wait_for_idle()
     assert seen["only"] == {"roster", "current-roster", "transactions"}
+
+
+def test_the_scheduled_daily_job_runs_the_detectors_and_the_scan(
+    db: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(api.chains, "_run_detectors", lambda conn, day: "2 new")
+    monkeypatch.setattr(api.chains, "_run_scan", lambda conn, day: "1 new")
+    client = TestClient(api.app)
+    assert client.post("/api/actions/daily?season=2026").json()["started"] is True
+    _wait_for_idle()
+    steps = [s["name"] for s in client.get("/api/actions/daily").json()["steps"]]
+    assert steps[:4] == ["coverage", "detect", "scan", "briefing"]
+
+
+def test_a_crashed_detector_fails_the_step(db: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    def boom(name: str) -> None:
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr("padres_analytics.detect.base.get_detector", boom)
+    conn = duckdb.connect(str(db))
+    initialize(conn)
+    with pytest.raises(RuntimeError, match="failed: "):
+        api.chains._run_detectors(conn, date(2026, 7, 5))
+    conn.close()

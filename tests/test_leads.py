@@ -61,12 +61,12 @@ def test_scout_surfaces_active_player_leads(padres_db) -> None:
     subjects = {x.subject for x in leads}
     assert "Down" in subjects  # the active down-year star
     assert "Guy" not in subjects  # injured -> never a lead
-    # His down year and his luck gap arrive as one lead, strongest flag first.
+    # His down year and his luck gap are two claims, each readable and dismissable.
     down = [x for x in leads if x.subject == "Down"]
-    assert len(down) == 1
-    text = f"{down[0].headline} {down[0].explore}"
+    assert len(down) == 2
+    text = " ".join(x.headline for x in down)
     assert "pts wOBA vs expected" in text and "below his" in text
-    # ranked by interest descending
+    # ranked by interest descending (one subject here, so turns do not reorder)
     assert [x.interest for x in leads] == sorted((x.interest for x in leads), reverse=True)
 
 
@@ -261,7 +261,9 @@ def test_scout_reads_open_current_season_candidates(padres_db) -> None:
         0.99,
     )
     assert "candidate current" in top.explore
-    assert "pts wOBA vs expected" in top.explore  # the scout's own flag rides along
+    # the scout's own flag is its own claim, not text hidden inside this one
+    assert any(x.subject == "Down" and "pts wOBA vs expected" in x.headline for x in leads[1:])
+    assert "Also" not in top.explore
     assert [x.headline for x in leads if x.kind == "engine"] == ["Star has 213", "team", "revived"]
     assert {x.kind for x in leads} <= SCOUT_KINDS
 
