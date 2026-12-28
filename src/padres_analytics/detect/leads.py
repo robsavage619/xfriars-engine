@@ -153,6 +153,19 @@ def _prior(seasons: dict[int, float], year: int) -> float | None:
     return sum(vals) / len(vals) if vals else None
 
 
+def _runs_backwards(by: dict[int, dict[int, float]], season: int) -> bool:
+    """True when players rank in the reverse of last season's order.
+
+    Savant turned swing length's percentile around in 2026. Read as filed, every
+    hitter's swing had changed.
+    """
+    pairs = [(s[season - 1], s[season]) for s in by.values() if season - 1 in s and season in s]
+    if len(pairs) < _MOVER_MIN_HISTORY:
+        return False
+    last, this = zip(*pairs, strict=True)
+    return len(set(last)) > 1 and len(set(this)) > 1 and statistics.correlation(last, this) < 0
+
+
 def _movers(
     conn: duckdb.DuckDBPyConnection, season: int, eligible: dict[int, str]
 ) -> tuple[list[Lead], set[tuple[int, str]]]:
@@ -194,6 +207,9 @@ def _movers(
         for row in rows:
             if row[i] is not None:
                 by.setdefault(int(row[0]), {})[int(row[1])] = float(row[i])
+        if _runs_backwards(by, season):
+            logger.warning("scout: %s percentiles run backwards this season, not compared", col)
+            continue
 
         drift: list[float] = []
         cases: list[tuple[float, float]] = []

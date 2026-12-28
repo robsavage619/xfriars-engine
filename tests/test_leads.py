@@ -205,6 +205,22 @@ def test_mover_lead_is_about_change_not_standing(padres_db) -> None:
     assert 0.0 < movers[0].interest <= 1.0
 
 
+def test_a_percentile_that_runs_backwards_is_not_a_player_who_changed(padres_db) -> None:
+    """Savant turned swing length's percentile around in 2026; no hitter's swing had."""
+    _setup(padres_db)
+    for i in range(40):
+        a, b = 10 + 2 * i, 10 + 2 * i + (i % 5) - 2
+        _history(padres_db, 500 + i, f"League, P{i}", {2023: (a, a), 2024: (b, b), 2025: (a, a)})
+        padres_db.execute(
+            "INSERT INTO statcast_batter_percentile_ranks (player_id, player_name, year, "
+            "whiff_percent, sprint_speed, ingested_at) VALUES (?,?,2026,?,?,?)",
+            [500 + i, f"League, P{i}", 100 - a, a, _NOW],
+        )
+    _history(padres_db, 1, "Same, Guy", {2024: (15, 50), 2025: (15, 50), 2026: (85, 50)})
+
+    assert [x for x in _flags(padres_db, 2026) if x.kind == "mover"] == []
+
+
 def _candidate(
     conn,
     cid: str,
