@@ -19,6 +19,7 @@ Nothing here is installed or loaded by the repo. These are the files and the ste
 | `run-job.sh` | Starts the job through the API, waits for it, and exits non-zero on failure. |
 | `studio-tunnel.sh` | Laptop side. Forwards the Studio port over SSH. |
 | `pull-snapshot.sh` | Laptop side. Copies the database down for development. |
+| `research-copy.sh` | Runs on the machine over SSH. Clones the live database to `~/padres-research` for experiments, validates it, keeps the previous copy, and can roll back. Nothing lands on the laptop. |
 
 ## What the jobs do
 
