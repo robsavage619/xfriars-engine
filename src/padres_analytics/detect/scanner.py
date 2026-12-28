@@ -19,6 +19,7 @@ from datetime import date
 from types import SimpleNamespace
 from typing import TYPE_CHECKING
 
+from padres_analytics.config import SWING_LENGTH_SEASONS
 from padres_analytics.detect.base import register
 from padres_analytics.detect.candidates import (
     ChartDataset,
@@ -101,6 +102,9 @@ def _fetch_rows(
         Tuple of (rows, resolved_table_name). Rows are (player_id, player_name, value).
     """
     src = resolve_table(conn, metric.table)
+    if metric.id == "pctl_B_swing_length" and year not in SWING_LENGTH_SEASONS:
+        logger.info("scan: swing length percentile direction not verified for %d, skipped", year)
+        return [], src
     value_expr = metric.derived_expr if metric.derived_expr else metric.value_col
     where = f"AND ({metric.filter_sql})" if metric.filter_sql else ""
     order_dir = "DESC" if metric.direction == "higher" else "ASC"

@@ -20,6 +20,11 @@ else:
 
 # MLB API team constants — never hardcode inline; always import from here.
 PADRES_TEAM_ID = 135  # MLB Stats API
+# Seasons where a higher Savant swing_length percentile is a longer swing, checked against
+# measured feet. 2023-2025 rank the other way (2025 correlation -0.94, 2026 +0.95). Add a
+# new season only after the same check.
+SWING_LENGTH_SEASONS = frozenset({2026})
+
 BREF = "SDP"  # Baseball-Reference bwar_* tables
 RETRO = "SDN"  # Retrosheet event/game files
 

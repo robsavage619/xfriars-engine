@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import date
 
+import duckdb
 import pytest
 
 from padres_analytics.detect.conjunction import (
@@ -14,6 +15,7 @@ from padres_analytics.detect.conjunction import (
     find_conjunctions,
     metric_family,
 )
+from padres_analytics.detect.discovery import discover_metrics
 from padres_analytics.detect.lenses import LensResult
 from padres_analytics.detect.registry import MetricSpec, ScanConfig
 from padres_analytics.detect.scanner import (
@@ -22,6 +24,7 @@ from padres_analytics.detect.scanner import (
     _build_candidate,
     _build_conjunction_candidate,
     _build_leaderboard_candidate,
+    _fetch_rows,
     _Hit,
     _passes_hero_gate,
 )
@@ -454,3 +457,19 @@ def test_boosted_rarity_is_never_printed_as_a_percentile() -> None:
         .facts_json["hero"]["context"]
         .endswith(" 5% in MLB")
     )
+
+
+def test_swing_length_percentile_is_only_read_in_a_verified_season() -> None:
+    conn = duckdb.connect()
+    conn.execute(
+        "CREATE TABLE statcast_batter_percentile_ranks "
+        "(player_id INT, player_name VARCHAR, year INT, swing_length DOUBLE)"
+    )
+    conn.execute(
+        "INSERT INTO statcast_batter_percentile_ranks VALUES "
+        "(1, 'Bat, A', 2025, 90), (1, 'Bat, A', 2026, 90)"
+    )
+    metric = next(m for m in discover_metrics(conn) if m.id == "pctl_B_swing_length")
+
+    assert _fetch_rows(conn, metric, 2025)[0] == []
+    assert [r[2] for r in _fetch_rows(conn, metric, 2026)[0]] == [90.0]

@@ -176,3 +176,14 @@ def test_cohort_rank_compares_every_mark_within_the_qualified_hitters(
         "max_ev": (67, 4, 100, 3),
         "oaa": (40, 1, None, None),
     }
+
+
+def test_swing_length_is_left_off_a_season_ranked_the_other_way(
+    padres_db: duckdb.DuckDBPyConnection, tmp_path: Path
+) -> None:
+    _roster(padres_db, 1, "Bat, A")
+    _ranks(padres_db, 1, "Bat, A", xwoba=44.0, swing_length=90.0)
+    padres_db.execute("UPDATE statcast_batter_percentile_ranks SET year = 2025")
+    export_players(padres_db, tmp_path)
+    rec = json.loads((tmp_path / "1.json").read_text())
+    assert [m["key"] for m in rec["marks"]] == ["xwoba"]

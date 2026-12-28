@@ -24,7 +24,7 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from padres_analytics.config import PADRES_TEAM_ID
+from padres_analytics.config import PADRES_TEAM_ID, SWING_LENGTH_SEASONS
 from padres_analytics.export import ExportError
 
 if TYPE_CHECKING:
@@ -353,6 +353,8 @@ def _bars(conn: duckdb.DuckDBPyConnection, latest: int) -> dict[int, PlayerBars]
             )
             for k, v in zip(LABELS, vals, strict=True)
             if v is not None
+            # its gloss says longer bar, longer swing, which other seasons reverse
+            and (k != "swing_length" or year in SWING_LENGTH_SEASONS)
         ]
         if not marks:
             continue
