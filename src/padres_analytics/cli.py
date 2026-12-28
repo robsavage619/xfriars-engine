@@ -1724,6 +1724,9 @@ def scout_cmd(
     ),
     cutoff: str = typer.Option("", "--cutoff", help="With --overlooked: last date read to select."),
     seed: int = typer.Option(20261228, "--seed", help="With --overlooked: shuffle seed."),
+    against: str = typer.Option(
+        "halves", "--against", help="With --overlooked: 'halves' or 'year' (prior season)."
+    ),
 ) -> None:
     """Scout for leads — a broad, ranked digest of what's worth exploring (not finished stories)."""
     configure_logging()
@@ -1743,7 +1746,11 @@ def scout_cmd(
 
         with connect(read_only=True) as conn:
             result = search(
-                conn, ref_season, cutoff=date.fromisoformat(cutoff) if cutoff else None, seed=seed
+                conn,
+                ref_season,
+                cutoff=date.fromisoformat(cutoff) if cutoff else None,
+                against=against,
+                seed=seed,
             )
         target = Path(out).with_suffix(".json")
         target.parent.mkdir(parents=True, exist_ok=True)

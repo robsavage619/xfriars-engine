@@ -130,23 +130,27 @@ class Panel:
     season: int
     players: np.ndarray
     names: list[str]
-    clubs: list[str]
+    clubs: np.ndarray  # (player, game) club abbreviation
     days: np.ndarray  # (player, game) ordinal date, 0 where there is no game
     cells: list[tuple[str, str, str]]  # (measure, split, part)
     num: np.ndarray  # (player, game, cell)
     den: np.ndarray
 
 
-def load(conn: duckdb.DuckDBPyConnection, season: int, role: str, end: date) -> Panel:
-    """Read one season's regular-season counts for hitters (``b``) or pitchers (``p``).
+def load(
+    conn: duckdb.DuckDBPyConnection, season: int, role: str, end: date, *, years: int = 1
+) -> Panel:
+    """Read ``years`` seasons to ``season``: regular-season counts for ``b`` or ``p``.
 
     Nothing dated after ``end`` is read.
     """
     who, other = ("batter", "p_throws") if role == "b" else ("pitcher", "stand")
     home_when = "Bot" if role == "b" else "Top"
+    # The 2026 zone is the challenge system's and location moved, so these do not cross years.
+    moved = ("chase", "zone", "first_pitch_strike") if years > 1 and season == 2026 else ()
     cells, selects = [], []
     for name, m in MEASURES.items():
-        if role not in m.roles:
+        if role not in m.roles or name in moved:
             continue
         for split, parts in SPLITS.items():
             if split == "pitch" and name in ("fastball", "fastball_speed"):
@@ -163,9 +167,9 @@ def load(conn: duckdb.DuckDBPyConnection, season: int, role: str, end: date) -> 
                              ELSE away_team END) AS club,
               {", ".join(selects)}
             FROM statcast_all_pitches
-            WHERE season = ? AND game_type = 'R' AND game_date::DATE <= ?
+            WHERE season BETWEEN ? AND ? AND game_type = 'R' AND game_date::DATE <= ?
             GROUP BY 1, 2 ORDER BY 1, day, 2""",
-        [season, end],
+        [season - years + 1, season, end],
     ).fetchnumpy()
     if not len(rows["who"]):
         raise ValueError(f"no regular-season pitches for {season} through {end}")
@@ -179,10 +183,11 @@ def load(conn: duckdb.DuckDBPyConnection, season: int, role: str, end: date) -> 
         den[row_p, row_g, i] = np.ma.filled(rows[f"d{i}"], 0)
     days = np.zeros(shape[:2], np.int64)
     days[row_p, row_g] = [d.toordinal() for d in rows["day"].astype("datetime64[D]").tolist()]
-    last = first + counts - 1
+    clubs = np.zeros(shape[:2], "U3")
+    clubs[row_p, row_g] = rows["club"].astype("U3")
     return Panel(
         role, season, players, _names(conn, season, players, role),
-        [str(rows["club"][i]) for i in last], days, cells, num, den,
+        clubs, days, cells, num, den,
     )  # fmt: skip
 
 
@@ -299,19 +304,28 @@ def _tradeoffs(panel: Panel, ch: _Change) -> list[tuple[float, int, tuple[int, .
     return out
 
 
-Pairs = list[tuple[int, int, float]]
+Cell = tuple[str, str, str]
+Pairs = list[tuple[Cell, Cell, float]]
 
 
-def learn_pairs(conn: duckdb.DuckDBPyConnection, season: int, role: str) -> Pairs:
-    """(x cell, y cell, slope) for measures that moved together in the three prior seasons."""
+def _split(year: int, against: str) -> date:
+    return date(year, 1, 1) if against == "year" else date(year, 7, 1)
+
+
+def learn_pairs(
+    conn: duckdb.DuckDBPyConnection, season: int, role: str, against: str = "halves"
+) -> Pairs:
+    """(x, y, slope), cells by name, for measures that moved together in earlier seasons."""
     past: list[np.ndarray] = []
     cells: list[tuple[str, str, str]] = []
     for year in (season - 3, season - 2, season - 1):
         try:
-            panel = load(conn, year, role, date(year, 8, 15))
+            panel = load(conn, year, role, date(year, 8, 15), years=1 + (against == "year"))
         except ValueError:
             continue
-        w = windows(panel, date(year, 7, 1), date(year, 8, 15))
+        w = windows(panel, _split(year, against), date(year, 8, 15))
+        if not w["a"].any():
+            continue
         past.append(_change(panel, w["a"] | w["reserved"], w["b"]).delta)
         cells = panel.cells
     if not past:
@@ -333,14 +347,18 @@ def learn_pairs(conn: duckdb.DuckDBPyConnection, season: int, role: str) -> Pair
             continue
         vx, vy = np.concatenate(xs), np.concatenate(ys)
         if len(vx) >= 300 and abs(np.corrcoef(vx, vy)[0, 1]) >= 0.30:
-            out.append((x, y, float(vx @ vy / (vx @ vx))))
+            out.append((cells[x], cells[y], float(vx @ vy / (vx @ vx))))
     return out
 
 
 def _missing(panel: Panel, ch: _Change, pairs: Pairs) -> list[tuple[float, int, tuple[int, ...]]]:
     z = ch.z()
     out = []
-    for k, (x, y, slope) in enumerate(pairs):
+    index = {c: i for i, c in enumerate(panel.cells)}
+    for k, (first, second, slope) in enumerate(pairs):
+        if first not in index or second not in index:  # a measure this comparison leaves out
+            continue
+        x, y = index[first], index[second]
         dx, dy = ch.delta[:, x], ch.delta[:, y]
         resid = dy - slope * dx
         with np.errstate(invalid="ignore", divide="ignore"):
@@ -409,6 +427,9 @@ def search(
             null[kind].append([s for s, _, _ in _finder(panel, fake, kind, pairs)])
     later = _change(panel, w["reserved"], w["c"]) if w["c"].any() else None
     leads: list[Lead] = []
+    before_cutoff = (panel.days > 0) & (panel.days <= cutoff.toordinal())
+    last = before_cutoff.shape[1] - 1 - before_cutoff[:, ::-1].argmax(axis=1)
+    club = np.where(before_cutoff.any(1), panel.clubs[np.arange(len(panel.players)), last], "")
     account: dict = {"role": panel.role, "players": len(panel.players), "pairs": len(pairs)}
     account["testable_values"] = int(np.isfinite(real.delta).sum())
     for kind in kinds:
@@ -416,7 +437,7 @@ def search(
         cut = _threshold([s for s, _, _ in hits], null[kind])
         best: dict[int, tuple[float, int, tuple[int, ...]]] = {}
         for hit in sorted(hits, key=lambda h: (-h[0], h[1], h[2])):
-            if hit[0] >= cut and panel.clubs[hit[1]] == PADRES:
+            if hit[0] >= cut and club[hit[1]] == PADRES:
                 best.setdefault(hit[1], hit)
         account[kind] = {
             "passing_shape": len(hits),
@@ -478,22 +499,27 @@ def overlooked(
     *,
     cutoff: date | None = None,
     end: date | None = None,
+    against: str = "halves",
     shuffles: int = 50,
     seed: int = 20261228,
 ) -> dict:
-    """Search one season. Selection reads nothing after ``cutoff``; the check reads to ``end``."""
-    split, cutoff = date(season, 7, 1), cutoff or date(season, 8, 15)
+    """Search one season. Selection reads nothing after ``cutoff``; the check reads to ``end``.
+
+    ``against`` is what the season is compared with: ``halves`` (from July 1, against before
+    it) or ``year`` (this season, against the whole prior one).
+    """
+    split, cutoff = _split(season, against), cutoff or date(season, 8, 15)
     end = end or date(season, 12, 31)
     leads, accounts = [], []
     for role in ("b", "p"):
-        panel = load(conn, season, role, end)
-        found, account = search(
-            panel, split, cutoff, learn_pairs(conn, season, role), shuffles=shuffles, seed=seed
-        )
+        panel = load(conn, season, role, end, years=1 + (against == "year"))
+        pairs = learn_pairs(conn, season, role, against)
+        found, account = search(panel, split, cutoff, pairs, shuffles=shuffles, seed=seed)
         leads += found
         accounts.append(account)
     return {
         "season": season,
+        "against": against,
         "split": split.isoformat(),
         "cutoff": cutoff.isoformat(),
         "seed": seed,

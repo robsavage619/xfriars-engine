@@ -8,7 +8,7 @@ import duckdb
 import numpy as np
 import pytest
 
-from padres_analytics.detect.overlooked import overlooked
+from padres_analytics.detect.overlooked import load, overlooked, search
 
 SEASON = 2031
 CUTOFF = date(SEASON, 8, 15)
@@ -90,3 +90,27 @@ def test_rows_after_the_cutoff_do_not_move_the_selection(planted) -> None:
 
 def test_reruns_give_the_same_questions(planted) -> None:
     assert _run(planted)["leads"] == _run(planted)["leads"]
+
+
+def test_a_change_from_last_season_is_found_by_the_year_comparison() -> None:
+    conn = _world(planted=False)
+    # Last season is this one moved back a year; this season hitter 1's swings cross.
+    conn.execute(
+        f"INSERT INTO statcast_all_pitches SELECT * REPLACE ({SEASON - 1} AS season, "
+        "(game_date::DATE - INTERVAL 1 YEAR)::VARCHAR AS game_date, game_pk + 100000 AS game_pk) "
+        "FROM statcast_all_pitches"
+    )
+    conn.execute(
+        "UPDATE statcast_all_pitches SET description = CASE WHEN "
+        "(pitch_type = 'FF') = (random() < 0.75) THEN 'foul' ELSE 'ball' END "
+        f"WHERE season = {SEASON} AND batter = 1"
+    )
+    result = overlooked(conn, SEASON, cutoff=CUTOFF, against="year", shuffles=20)
+    assert [x["player_id"] for x in _swing_leads(result)] == [1]
+
+
+def test_a_pair_about_a_measure_left_out_is_skipped(planted) -> None:
+    panel = load(planted, SEASON, "b", date(SEASON, 12, 31))
+    pairs = [(("not measured", "all", "all"), ("swing", "all", "all"), 1.0)]
+    _, account = search(panel, date(SEASON, 7, 1), CUTOFF, pairs, shuffles=2)
+    assert account["missing"]["passing_shape"] == 0
