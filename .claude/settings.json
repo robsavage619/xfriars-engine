@@ -3,7 +3,7 @@
     "Stop": [
       {
         "hooks": [
-          { "type": "command", "command": "command -v uv >/dev/null || exit 0; { uv run --no-sync ruff check --no-cache . && uv run --no-sync pyright; } 1>&2 || exit 2" }
+          { "type": "command", "command": "cd \"$CLAUDE_PROJECT_DIR\" || exit 2; command -v uv >/dev/null || exit 0; { uv run --no-sync ruff check --no-cache . && uv run --no-sync pyright; } 1>&2 || exit 2" }
         ]
       }
     ]
