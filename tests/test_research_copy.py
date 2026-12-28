@@ -106,3 +106,17 @@ def test_unsaved_writes_and_an_interrupted_copy_are_refused(box: dict[str, str])
     assert "clone failed" in broken.stderr
     assert _rows(box) == 10
     assert not list(Path(box["RESEARCH_ROOT"]).glob("padres.staging*"))
+
+
+def test_a_second_run_is_refused_and_leaves_the_first_alone(box: dict[str, str]) -> None:
+    root = Path(box["RESEARCH_ROOT"])
+    (root / "lock").mkdir(parents=True)
+    staged = root / "padres.staging.db"
+    staged.write_text("the first run's file")
+    second = _run(box)
+    assert second.returncode == 1
+    assert "another run holds" in second.stderr
+    assert staged.exists()
+    (root / "lock").rmdir()
+    assert _run(box).returncode == 0
+    assert not (root / "lock").exists()

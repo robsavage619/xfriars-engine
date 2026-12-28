@@ -19,6 +19,14 @@ part=$root/padres.staging.db
 swap=$root/padres.swap.db
 
 die() { echo "research-copy: $1" >&2; exit 1; }
+# One run at a time: two runs share the staging file and fight over the disk.
+lock() {
+  mkdir -p "$root"
+  chmod 700 "$root"
+  mkdir "$root/lock" 2>/dev/null || die "another run holds $root/lock. If none is running, remove that folder"
+}
+# Set outside a function: zsh fires a function's EXIT trap when the function returns.
+cleanup='rm -f "$part" "$part.wal" "$part.json"; rmdir "$root/lock"'
 mv_pair() {
   mv "$1" "$2"
   if [[ -f $1.json ]]; then mv "$1.json" "$2.json"; fi
@@ -26,6 +34,8 @@ mv_pair() {
 
 if [[ ${1:-} == rollback ]]; then
   [[ -f $prev ]] || die "no previous copy to go back to"
+  lock
+  trap "$cleanup" EXIT
   if [[ -f $good ]]; then mv_pair "$good" "$swap"; fi
   mv_pair "$prev" "$good"
   if [[ -f $swap ]]; then mv_pair "$swap" "$prev"; fi
@@ -37,10 +47,9 @@ fi
 [[ $root != $repo && $root != $repo/* ]] || die "keep the research folder outside $repo"
 schema=$(sed -n 's/^SCHEMA_VERSION = \([0-9]*\).*/\1/p' "$repo/src/padres_analytics/storage/schemas.py")
 [[ -n $schema ]] || die "cannot read SCHEMA_VERSION from $repo"
-mkdir -p "$root"
-chmod 700 "$root"
+lock
+trap "$cleanup" EXIT
 rm -f "$part" "$part.wal" "$part.json"
-trap 'rm -f "$part" "$part.wal" "$part.json"' EXIT
 
 state() { stat -f '%i %z %m' "$src"; }
 quiet() { [[ ! -e $src.wal ]] || die "the live database has unsaved writes ($src.wal). Try again later"; }
@@ -48,11 +57,14 @@ quiet() { [[ ! -e $src.wal ]] || die "the live database has unsaved writes ($src
 quiet
 before=$(state)
 cp -c "$src" "$part" || die "clone failed; the last good copy is untouched"
+echo "$(date +%T) cloned, checking the copy's checksum"
 sum_part=$(shasum -a 256 "$part" | cut -d' ' -f1)
+echo "$(date +%T) checking the live file's checksum"
 sum_src=$(shasum -a 256 "$src" | cut -d' ' -f1)
 quiet
 [[ $(state) == "$before" ]] || die "the live database changed during the copy. Try again"
 [[ $sum_part == "$sum_src" ]] || die "checksums differ"
+echo "$(date +%T) checksums match, validating the tables"
 
 "$py" -I - "$part" "$schema" "$max_age" "$min_pitches" "$sum_part" "$src" <<'PY' || die "validation failed; the last good copy is untouched"
 import json, sys
