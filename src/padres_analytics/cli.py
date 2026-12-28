@@ -1719,6 +1719,11 @@ def scout_cmd(
         0, "--season", help="Season year. Defaults to the latest season started."
     ),
     out: str = typer.Option("data/leads.md", "--out", help="Where to write the leads digest."),
+    overlooked: bool = typer.Option(
+        False, "--overlooked", help="Read-only search for questions the leads miss."
+    ),
+    cutoff: str = typer.Option("", "--cutoff", help="With --overlooked: last date read to select."),
+    seed: int = typer.Option(20261228, "--seed", help="With --overlooked: shuffle seed."),
 ) -> None:
     """Scout for leads — a broad, ranked digest of what's worth exploring (not finished stories)."""
     configure_logging()
@@ -1730,6 +1735,21 @@ def scout_cmd(
     from padres_analytics.storage.schemas import initialize
 
     ref_season = season or _default_season()
+    if overlooked:
+        import json
+        from datetime import date
+
+        from padres_analytics.detect.overlooked import overlooked as search
+
+        with connect(read_only=True) as conn:
+            result = search(
+                conn, ref_season, cutoff=date.fromisoformat(cutoff) if cutoff else None, seed=seed
+            )
+        target = Path(out).with_suffix(".json")
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(json.dumps(result, indent=1), encoding="utf-8")
+        typer.echo(f"{len(result['leads'])} lead(s) → {target} · nothing written to the board")
+        return
     today = _la_today()
     with connect(migrate=True) as conn:
         initialize(conn)
