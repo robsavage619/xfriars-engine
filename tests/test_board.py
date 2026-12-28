@@ -242,6 +242,21 @@ def test_a_legacy_dismissal_quiets_only_the_claim_it_was_about(
     assert [x["headline"] for x in list_leads(padres_db, status="new")] == ["Machado: swing gap"]
 
 
+def test_a_dismissal_keyed_on_the_headline_survives_new_figures(
+    padres_db: duckdb.DuckDBPyConnection,
+) -> None:
+    """The oldest rows are identified by subject and headline."""
+    from padres_analytics.board import _id
+
+    old = "Campusano: 0.949 OPS, 286 pts above his 0.663 career"
+    padres_db.execute(
+        "INSERT INTO board_leads (lead_id, subject, kind, headline, status) VALUES (?,?,?,?,?)",
+        [_id("Campusano", old), "Campusano", "up_year", old, "dismissed"],
+    )
+    moved = "Campusano: 0.796 OPS, 130 pts above his 0.666 career"
+    assert add_leads(padres_db, [Lead("Campusano", "up_year", moved, "dig", 0.7)]) == 0
+
+
 def test_the_board_shows_each_player_once_before_any_second_claim(
     padres_db: duckdb.DuckDBPyConnection,
 ) -> None:

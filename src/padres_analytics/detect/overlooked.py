@@ -138,10 +138,17 @@ class Panel:
 
 
 def load(
-    conn: duckdb.DuckDBPyConnection, season: int, role: str, end: date, *, years: int = 1
+    conn: duckdb.DuckDBPyConnection,
+    season: int,
+    role: str,
+    end: date,
+    *,
+    years: int = 1,
+    clubs_as_units: bool = False,
 ) -> Panel:
     """Read ``years`` seasons to ``season``: regular-season counts for ``b`` or ``p``.
 
+    With ``clubs_as_units`` each row is a club's hitting or pitching, not a player.
     Nothing dated after ``end`` is read.
     """
     who, other = ("batter", "p_throws") if role == "b" else ("pitcher", "stand")
@@ -161,10 +168,12 @@ def load(
                 cells.append((name, split, part))
                 selects.append(f"sum(CASE WHEN {cond} THEN {m.num} ELSE 0 END) AS n{i}")
                 selects.append(f"sum(CASE WHEN {cond} THEN {m.den} ELSE 0 END) AS d{i}")
+    club_of = f"CASE WHEN inning_topbot = '{home_when}' THEN home_team ELSE away_team END"
+    if clubs_as_units:
+        who = club_of
     rows = conn.execute(
         f"""SELECT {who} AS who, game_pk, any_value(game_date::DATE) AS day,
-              any_value(CASE WHEN inning_topbot = '{home_when}' THEN home_team
-                             ELSE away_team END) AS club,
+              any_value({club_of}) AS club,
               {", ".join(selects)}
             FROM statcast_all_pitches
             WHERE season BETWEEN ? AND ? AND game_type = 'R' AND game_date::DATE <= ?
@@ -186,7 +195,8 @@ def load(
     clubs = np.zeros(shape[:2], "U3")
     clubs[row_p, row_g] = rows["club"].astype("U3")
     return Panel(
-        role, season, players, _names(conn, season, players, role),
+        role, season, players,
+        [str(c) for c in players] if clubs_as_units else _names(conn, season, players, role),
         clubs, days, cells, num, den,
     )  # fmt: skip
 

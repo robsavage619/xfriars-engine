@@ -1706,6 +1706,9 @@ def scout_cmd(
     overlooked: bool = typer.Option(
         False, "--overlooked", help="Read-only search for questions the leads miss."
     ),
+    kind: str = typer.Option(
+        "pairs", "--search", help="With --overlooked: 'pairs', 'mix', 'absence' or 'rest'."
+    ),
     cutoff: str = typer.Option("", "--cutoff", help="With --overlooked: last date read to select."),
     seed: int = typer.Option(20261228, "--seed", help="With --overlooked: shuffle seed."),
     against: str = typer.Option(
@@ -1726,16 +1729,21 @@ def scout_cmd(
         import json
         from datetime import date
 
-        from padres_analytics.detect.overlooked import overlooked as search
+        from padres_analytics.detect.absence import absence_search, rest_search
+        from padres_analytics.detect.mix import mix_search
+        from padres_analytics.detect.overlooked import overlooked as pair_search
 
+        until = date.fromisoformat(cutoff) if cutoff else None
         with connect(read_only=True) as conn:
-            result = search(
-                conn,
-                ref_season,
-                cutoff=date.fromisoformat(cutoff) if cutoff else None,
-                against=against,
-                seed=seed,
-            )
+            if kind == "pairs":
+                result = pair_search(conn, ref_season, cutoff=until, against=against, seed=seed)
+            elif kind == "mix":
+                result = mix_search(conn, ref_season, cutoff=until, seed=seed)
+            elif kind in ("absence", "rest"):
+                run = absence_search if kind == "absence" else rest_search
+                result = run(conn, ref_season, end=until, seed=seed)
+            else:
+                raise typer.BadParameter(f"unknown search {kind!r}", param_hint="--search")
         target = Path(out).with_suffix(".json")
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(json.dumps(result, indent=1), encoding="utf-8")

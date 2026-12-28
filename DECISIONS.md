@@ -23,6 +23,7 @@
 | [ADR-017](#adr-017-the-research-worker-stays-fake-only) | The research worker stays fake-only | 2026-12-14 | Decided |
 | [ADR-018](#adr-018-no-detector-leads-until-it-passes-a-noise-test) | No detector leads until it passes a noise test | 2026-12-21 | Decided |
 | [ADR-019](#adr-019-a-claim-needs-whole-numbers-and-a-full-panel) | A claim needs whole numbers and a full panel | 2026-12-21 | Decided |
+| [ADR-021](#adr-021-one-detector-list-and-one-board-row-per-claim) | One detector list, and one Board row per claim | 2026-12-28 | Decided |
 
 Newest first is the bottom of the file. ADR-007, ADR-013 and ADR-015 are the
 multiplicity thread and read in that order; ADR-012 and ADR-016 are the two
@@ -380,3 +381,21 @@ FIP is a partial exception: unlike xwOBA it credits HR directly, and HR rate is 
 **What this does not catch:** "Unverified" says nothing about whether a sentence is true. A small wrong number that equals another true one can still pass. A wrong export that is then sealed still prints.
 
 **Not changed:** the five lenses, their prompts, packet hashes and human approval.
+
+## ADR-021: One detector list, and one Board row per claim
+
+**Date:** 2026-12-28
+**Status:** Decided
+
+**Context:** The CLI and the Studio each kept a module list, so the Studio ran fewer detectors than the CLI knew about, and the scheduled daily job ran none. A player's claims were folded into one lead's "Also:" text, and every engine lead shared the Board key (subject, kind), so one dismissal hid unrelated claims.
+
+**Decision:**
+
+- `detect/inventory.py` is the only module list. `scan` (top-k) and `hypothesis` (proposal queue) keep their own steps and are never part of a standing run.
+- The daily job and `pad daily` run detectors then the scanner before the briefing reads candidates, only on fresh data. A failed detector fails the step after the others have run.
+- A Board row is one claim: detector, subject and scope for engine claims, and the headline with figures blanked for the scout's own flags. At most three per player, and every player's strongest claim is listed before anyone's second.
+- Rows written before this have no claim key. A dismissed one still matches the same subject, kind and headline shape. No rows are rewritten, so reverting the code restores the old behavior.
+
+**What this does not do:** a dismissed engine claim reopens only if its detector, subject or scope changes. A larger figure alone does not reopen it.
+
+**Research searches (opt-in, never on the Board):** `pad scout --overlooked --search pairs|mix|absence|rest`. Planted-effect tests show `pairs` and `mix` cannot find realistic shifts on half-season windows, so an empty result from them is not evidence that nothing changed. `absence` and `rest` find only large effects.

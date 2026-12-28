@@ -312,8 +312,9 @@ def add_leads(conn: duckdb.DuckDBPyConnection, leads: list[Lead], *, lane: str =
         "SELECT lead_id, subject, kind, headline FROM board_leads"
     ).fetchall():
         reviewed.add(lead_id)
-        # Rows from before claims had keys: match the one claim they showed.
-        if lead_id == _id(subject, kind):
+        # Rows from before claims had keys (by kind, or earlier by headline): match
+        # the one claim they showed.
+        if lead_id in (_id(subject, kind), _id(subject, headline)):
             legacy.add((subject, kind, _blank_figures(headline)))
     n = 0
     shown: dict[str, int] = {}
