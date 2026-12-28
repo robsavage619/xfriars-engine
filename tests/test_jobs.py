@@ -353,3 +353,28 @@ def test_a_crashed_detector_fails_the_step(db: Path, monkeypatch: pytest.MonkeyP
     with pytest.raises(RuntimeError, match="failed: "):
         api.chains._run_detectors(conn, date(2026, 7, 5))
     conn.close()
+
+
+def test_pad_daily_attaches_history_before_the_detectors(
+    db: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from typer.testing import CliRunner
+
+    from padres_analytics import cli, daily
+    from padres_analytics.storage import db as storage_db
+
+    calls: list[str] = []
+
+    class StopError(Exception):
+        pass
+
+    monkeypatch.setattr(storage_db, "attach_trades", lambda conn: calls.append("attach"))
+    monkeypatch.setattr(cli, "_require_fresh", lambda conn, season: None)
+    monkeypatch.setattr(api.chains, "refresh_candidates", lambda *a: calls.append("refresh"))
+
+    def stop(*a: object, **k: object) -> None:
+        raise StopError
+
+    monkeypatch.setattr(daily, "run_briefing", stop)
+    CliRunner().invoke(cli.app, ["daily", "--season", "2026"])
+    assert calls == ["attach", "refresh"]

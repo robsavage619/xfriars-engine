@@ -1578,12 +1578,16 @@ def daily_cmd(
     from padres_analytics.app.chains import refresh_candidates
     from padres_analytics.daily import run_briefing
     from padres_analytics.final_cards import DAILY_LOOKBACK_DAYS, queue_final_cards
-    from padres_analytics.storage.db import connect
+    from padres_analytics.storage.db import TradesDbNotFoundError, attach_trades, connect
     from padres_analytics.storage.schemas import initialize
 
     yr = season or _default_season()
     with connect(migrate=True) as conn:
         initialize(conn)
+        try:
+            attach_trades(conn)
+        except TradesDbNotFoundError as exc:  # the history detectors then fail by name
+            typer.echo(f"Warning: {exc}", err=True)
         _require_fresh(conn, yr)
         refresh_candidates(conn, yr, _la_today(), _echo_step)
         b = run_briefing(conn, yr, as_of=_la_today(), out_dir=CARDS_DIR, site_dir=SITE_DATA_DIR)
