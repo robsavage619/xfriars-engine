@@ -10,7 +10,7 @@ Rob’s December 11, 2026 decisions apply across both repos.
 - **Historical cards and web features** can take their own direction. Choose the typography, composition, illustration and palette for the evidence and its period. Motion is available on the web. A historical share card must also work as a still.
 - **Homepage** keeps the field and the featured story together. The field is evergreen. The lead changes with the reporting. This replaces the earlier player-free opening sheet.
 
-The examples below are starting points. A decade can support many visual languages. A second 1989 piece should have a good reason to use pinstripes again. Retain the source, accessible reading order, truthful scale, unit and scope in every treatment.
+The examples below are starting points. A decade can support many visual languages. A second 1989 piece should have a good reason to use pinstripes again. Retain the source, accessible reading order, truthful scale, unit and scope in every treatment. For a piece about a past season, start with `private/ERA_STYLE.md` when available; it points to the era concept playbooks.
 
 ## How to find an original form
 
