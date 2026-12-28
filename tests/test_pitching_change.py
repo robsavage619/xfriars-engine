@@ -247,6 +247,15 @@ def test_new_pitch_fires_and_known_pitch_does_not(conn) -> None:
     assert metric_family("new_pitch") == metric_family("pitch_mix_change")
 
 
+def test_a_pitch_added_long_before_the_season_ended_is_dated_not_called_late(conn) -> None:
+    _roster(conn, [3])
+    _season(conn, 3, [95.0] * 22, [BASE_MIX] * 9 + [{"FF": 30, "SL": 20, "CH": 10, "KC": 8}] * 13)
+    (found,) = NewPitchDetector().run(conn, date(2026, 12, 28))
+    headline = found.facts_json["headline"]
+    assert "late in the season" not in headline
+    assert "on May 16:" in headline and "in his first" in headline
+
+
 def test_staff_includes_non_active_and_season_line(conn) -> None:
     _roster(conn, [1])
     conn.execute("UPDATE team_rosters SET status = 'Injured 15-Day'")

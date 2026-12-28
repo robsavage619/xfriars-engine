@@ -590,11 +590,12 @@ class NewPitchDetector:
         b, r = (sum(g.counts.get(ptype, 0) for g in part) for part in (base, recent))
         b_total, r_total = (sum(g.total for g in part) for part in (base, recent))
         pn = PITCH_NAMES.get(ptype, ptype)
-        verb, span = _tense(recent[-1], as_of, "has started throwing", "started throwing")
-        span = " late in the season" if span else ""
+        verb, _ = _tense(recent[-1], as_of, "has started throwing", "started throwing")
+        # Dated, because an April addition is not "late" just because the season is over.
         headline = (
-            f"{name} {verb} a {pn}{span}: {r} of his last {r_total} pitches "
-            f"across {used} outings, after {b} in his previous {b_total}."
+            f"{name} {verb} a {pn} on {recent[0].game_date:%B} {recent[0].game_date.day}: "
+            f"{r} of his {r_total} pitches since, across {used} outings, "
+            f"after {b} in his first {b_total} of the season."
         )
         facts: dict[str, Any] = {
             "pitch_type": ptype,
