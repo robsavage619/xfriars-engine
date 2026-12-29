@@ -46,6 +46,25 @@ Choose the year of the evidence. Sketch from the period's printed programs, unif
 
 The archive should read as the right club era with the date covered. The paper and the analyst's voice should still feel familiar with the logo covered. The 1989 uniform is an illustrative season marker. Its 89 is the year.
 
+## Straight out of the year
+
+Rob, December 29, 2026: "I can't emphasize this enough that the design of the elements has to feel straight out of that year/decade." For a piece about a past season this comes before every other style choice, the house look included. It covers each element: headline, numerals, axis, rules, bars, shading, notes, source line, figures, ground, buttons and motion. The logo, accessibility and honest numbers still apply.
+
+Before the first idea, run the brief from the engine root with the season and the relationship in the claim:
+
+```sh
+uv run --no-sync python private/reference_library/concepts.py brief 1987 "change over time"
+```
+
+It prints how each part was made that year, the giveaways that expose a fake, how things moved, what has been made lately, the forms that have rested, and one form from another decade. On a checkout without `private/`, find real objects from the season and write down the same facts from sources you opened.
+
+1. **Pick the object, then build all of it.** Choose one thing from that season and make every part the way its makers did. A modern chart in old colors fails.
+2. **Use only what they had.** Each part needs a period object behind it. Ideas from other decades belong in the early sketches. They can change the form. They leave no trace on the finished page.
+3. **Dress the controls too.** The replay button, focus ring and mobile layout are where the present leaks in. Give the button the shape of a switch, key or printed box from the object. Keep it a real button that a keyboard can reach.
+4. **Set the small type first.** On December 29, 2026 a blind judge dated eight of our historical pieces, some of them approved, to 2021-23. The big names passed. Inter, Space Grotesk and DM Sans in the small type gave them away first, then the phone-column spacing, the thin computer-exact chart and the perfect edges. No house screen font appears on a historical piece. Use the kinds of faces in the brief, and do not carry one headline face across 1972 to 1984.
+5. **Print everything with one process.** If a dot-matrix printer made the page, it made the logo, the notes and the source line too. A smooth vector logo or neatly set paragraph on that page gives it away. Where the period really mixed processes, such as a preprinted form, only the parts that never change from page to page belong to the form. Real machines were also a little uneven: vary the ink the way the process did, and never move a data mark to do it.
+6. **Pass a blind dating.** Give a fresh agent only the rendered image. Tell it to ignore the subject, written dates and team colors, give the year the elements look made, and name anything that could not have been made then. Mix in two genuine objects from the picture shelf, so you know the judge can tell. The guess must land in the piece's own period. Fix every impossible element it names, or write down the period source that shows it is wrong.
+
 ## Decide how much motion the story earns
 
 Start with the finished chart. What would the reader miss if the picture never moved? Word count, the age of the subject and the number of charts do not decide the treatment.
@@ -55,6 +74,19 @@ Start with the finished chart. What would the reader miss if the picture never m
 3. **A sequence.** Pin one chart in a deep dive only when all three tests pass. Can the reader track the same units throughout? Are there two distinct changes that answer different questions? Would seeing the end alone obscure how one group came from another? For Duran, first identify who improved, then separate the recoveries within that group. Keep the non-improvers in place.
 
 At story review, write one sentence explaining why each pin earns the reader’s time. If two consecutive beats simply spotlight different labels, combine them into a single comparison. Never reserve blank scrolling space for a caption. Keep the whole answer in the source markup for print, reduced motion, small screens and script failure.
+
+## Move the way the year moved
+
+A moving piece about a past season borrows its motion from something a San Diego fan could have watched that year, such as a bulb scoreboard, a game console or a broadcast score box. Smooth easing on a 1978 piece dates it to now. The brief lists the choices.
+
+1. **Name the machine.** Say what moved, in which years, and what drives each step.
+2. **Give the motion a job in the data.** A bulb lights for each run. A card flips for each game. If the motion carries no order, count, duration or before-and-after, leave the chart still.
+3. **Keep its steps.** A machine that changed in steps changes in steps here, with no easing between them. Many speeds in the brief are marked inferred. Treat those as a starting point and tune them by eye.
+4. **Hold still what the machine held still.** Panels, frames and lettering do not drift in.
+5. **Finish on the chart.** The last frame is the full answer and matches the still. A single reveal takes about a second and a half. A piece that counts events one at a time can run to about twelve seconds, as the 1972 draft does, with the headline readable from the start and a replay control.
+6. **Leave out fake age.** Scan lines, film scratches, flicker and glow are effects. Use one only when the source shows it and it helps the reader.
+
+Two pieces in a row never share a motion or a kind of machine. In the first test of this guide, two designers working apart both chose a computer printout, so record the pick with `concepts.py used` as soon as the concept is settled, before building. Delete the entry if the piece is dropped. Current stories follow the same steps with something fans see now. Run `concepts.py` with no arguments after Rob accepts a piece: it fails on an accepted card nobody recorded, a season without a parts kit, and any season running short of motions. When the shelf runs short, add a sourced entry before designing.
 
 ## Report the movement
 
