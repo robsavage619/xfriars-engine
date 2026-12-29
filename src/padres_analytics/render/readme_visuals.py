@@ -1,20 +1,17 @@
-"""The README's four custom visuals, drawn in the paper house style.
+"""Two explanatory visuals, drawn in the paper house style.
 
 Every figure printed here is one the repo already states (DECISIONS.md, docs/evaluation.md,
 the coverage windows in CLAUDE.md). They are constants, not data, so each is asserted
 against its source text in ``tests/test_readme_visuals.py``. Decoration is seeded, so the
 same constants always draw the same picture. Run ``python -m padres_analytics.render.readme_visuals``
-to redraw all four into ``cards/``.
+to redraw both into ``cards/``.
 """
 
 # ruff: noqa: E501
 
 from __future__ import annotations
 
-import math
-import random
 from collections.abc import Callable
-from itertools import pairwise
 from pathlib import Path
 
 from padres_analytics.render.cards import _html_to_png
@@ -24,7 +21,6 @@ from padres_analytics.render.tokens import (
     BROWN,
     BROWN_DIM,
     GOLD,
-    HOT,
     INK,
     PAPER,
     ROCK_SALT_TTF,
@@ -35,17 +31,9 @@ W = 1800
 _PEN = "#7A5206"
 _ML = 90
 
-# Facts, each checked against DECISIONS.md or docs/evaluation.md by the tests.
-LUCK = {"hitters": 291, "rose": 210, "rose_pct": 72, "gap": 0.024, "control_pct": 75,
-        "control": 0.022, "edge": 0.002, "floor": 0.010}  # fmt: skip
+# Facts, each checked against docs/evaluation.md or CLAUDE.md by the tests.
 BITS = {"found": 3.3, "search": 5.2, "pairs": 36}
 WINDOWS = {"bwar": 1871, "retro_from": 1880, "retro_to": 2009, "api": 2010, "statcast": 2015}
-
-
-def _rate(v: float, sign: bool = False) -> str:
-    """Format a wOBA move the way the cards do: no leading zero."""
-    s = f"{abs(v):.3f}".lstrip("0")
-    return ("+" if sign and v >= 0 else "") + s
 
 
 def _head(kicker: str, title: str, h: int, source: str) -> list[str]:
@@ -96,251 +84,6 @@ def _grain(h: int) -> str:
         '<feTurbulence type="fractalNoise" baseFrequency=".9" numOctaves="2" seed="7"/>'
         '<feColorMatrix values="0 0 0 0 .11  0 0 0 0 .09  0 0 0 0 .08  0 0 0 .075 0"/></filter>'
         f'<rect width="{W}" height="{h}" filter="url(#g)" pointer-events="none"/>'
-    )
-
-
-def _wobble(pts: list[tuple[float, float]], seed: int, amp: float = 3.0) -> str:
-    """A closed path through ``pts`` whose long edges drift a little, like a pen line."""
-    rng = random.Random(seed)
-    d = f"M{pts[0][0]:.1f} {pts[0][1]:.1f}"
-    for a, b in zip(pts, pts[1:] + pts[:1], strict=True):
-        mx, my = (a[0] + b[0]) / 2, (a[1] + b[1]) / 2
-        d += (
-            f" Q{mx + rng.uniform(-amp, amp):.1f} {my + rng.uniform(-amp, amp):.1f} "
-            f"{b[0]:.1f} {b[1]:.1f}"
-        )
-    return d
-
-
-# --------------------------------------------------------------------------- gauntlet
-
-_H = 1020
-_HOME, _B1, _B2, _B3 = (900, 820), (1390, 560), (900, 300), (410, 560)
-_CENTER = (900, 570)
-# (title, subtitle, is_gate). Index 0 is the batter's box; 9 scores at home.
-_STAGES = [
-    ("Ingest", "MLB, Savant, Retrosheet", False),
-    ("Detect and scan", "38 detectors", False),
-    ("Statistical gates", "shrink samples, cap false hits", True),
-    ("Interest score", "how rare, minus the search", False),
-    ("Study and story", "a lead gets decomposed", False),
-    ("Render", "Playwright to PNG", False),
-    ("Digit audit, scope guard", "one mismatch aborts", True),
-    ("Referee", "five lenses, any BLOCK", True),
-    ("The Board", "a person approves", True),
-    ("Post", "command line only", False),
-]
-
-
-_STATION_T = {1: 0.08, 2: 0.17, 3: 0.33, 4: 0.42, 5: 0.58, 6: 0.67, 7: 0.83, 8: 0.92}
-
-
-def _along(t: float) -> tuple[float, float]:
-    """Point at fraction ``t`` of the way around home, first, second, third, home."""
-    loop = [_HOME, _B1, _B2, _B3, _HOME]
-    lens = [math.dist(a, b) for a, b in pairwise(loop)]
-    d = (t % 1.0) * sum(lens) if t < 1 else sum(lens)
-    for (a, b), n in zip(pairwise(loop), lens, strict=True):
-        if d <= n:
-            return a[0] + (b[0] - a[0]) * d / n, a[1] + (b[1] - a[1]) * d / n
-        d -= n
-    return _HOME
-
-
-def _station_label(i: int, x: float, y: float) -> str:
-    title, sub, _ = _STAGES[i]
-    if i == 0:
-        ax, ay, anchor = x, y + 76, "middle"
-    elif i == 9:
-        ax, ay, anchor = x + 96, y + 44, "start"
-    else:
-        dx, dy = x - _CENTER[0], y - _CENTER[1]
-        n = math.hypot(dx, dy) or 1
-        ax, ay = x + dx / n * 84, y + dy / n * 84 + (10 if dy > -40 else -2)
-        anchor = "start" if dx > 80 else "end" if dx < -80 else "middle"
-        if abs(dx) <= 80 and dy < 0:
-            ay -= 22
-    return (
-        f'<text x="{ax:.1f}" y="{ay:.1f}" text-anchor="{anchor}" font-size="34" '
-        f'font-weight="700" fill="{INK}">{_esc(title)}</text>'
-        f'<text x="{ax:.1f}" y="{ay + 36:.1f}" text-anchor="{anchor}" font-size="28" '
-        f'fill="{INK}" opacity=".82">{_esc(sub)}</text>'
-    )
-
-
-def compose_gauntlet() -> str:
-    """The claim runs the bases: ten stations, four gates, two outs and one score."""
-    p = _head("THE GAUNTLET", "EVERY CLAIM RUNS THE BASES", _H, "SOURCE: THE ENGINE'S OWN PIPELINE")
-    p.append(
-        f'<path d="{_wobble([_HOME, _B1, _B2, _B3], 11)}" fill="#EFE8D6" stroke="{BROWN}" '
-        f'stroke-width="7" stroke-linejoin="round"/>'
-    )
-    p.append(
-        f'<path d="{_wobble([_HOME, _B1, _B2, _B3], 12, 2)}" fill="none" stroke="{GOLD}" '
-        f'stroke-width="3" stroke-dasharray="3 16" stroke-linecap="round"/>'
-    )
-    for bx, by in (_B1, _B2, _B3):
-        p.append(
-            f'<rect x="{bx - 20}" y="{by - 20}" width="40" height="40" fill="{PAPER}" '
-            f'stroke="{BROWN}" stroke-width="5" transform="rotate(45 {bx} {by})"/>'
-        )
-    hx, hy = _HOME
-    p.append(
-        f'<path d="M{hx - 34} {hy - 22} H{hx + 34} V{hy + 6} L{hx} {hy + 34} L{hx - 34} {hy + 6} Z" '
-        f'fill="{PAPER}" stroke="{BROWN}" stroke-width="5" stroke-linejoin="round"/>'
-    )
-    pos: dict[int, tuple[float, float]] = {0: (hx - 120, hy + 2), 9: (hx, hy + 6)}
-    for k in range(1, 9):
-        pos[k] = _along(_STATION_T[k])
-    for i, (x, y) in pos.items():
-        gate = _STAGES[i][2]
-        if gate:
-            p.append(
-                f'<rect x="{x - 30}" y="{y - 30}" width="60" height="60" fill="{GOLD}" '
-                f'stroke="{BROWN}" stroke-width="6" transform="rotate(45 {x} {y})"/>'
-            )
-        elif i != 9:
-            p.append(
-                f'<circle cx="{x:.1f}" cy="{y:.1f}" r="22" fill="{PAPER}" stroke="{BROWN}" '
-                f'stroke-width="5"/>'
-            )
-        if i != 9:
-            p.append(
-                f'<text x="{x:.1f}" y="{y + 10:.1f}" text-anchor="middle" '
-                f'font-family="Big Shoulders Display" font-weight="800" font-size="30" '
-                f'fill="{INK}">{i}</text>'
-            )
-        p.append(_station_label(i, x, y))
-    # direction of play: chevrons along the first leg
-    ux, uy = _B1[0] - _HOME[0], _B1[1] - _HOME[1]
-    n = math.hypot(ux, uy)
-    ux, uy = ux / n, uy / n
-    for t in (0.04, 0.125, 0.21):
-        cx, cy = _along(t)
-        p.append(
-            f'<path d="M{cx - ux * 14 - uy * 12:.1f} {cy - uy * 14 + ux * 12:.1f} '
-            f"L{cx + ux * 10:.1f} {cy + uy * 10:.1f} "
-            f'L{cx - ux * 14 + uy * 12:.1f} {cy - uy * 14 - ux * 12:.1f}" fill="none" '
-            f'stroke="{BROWN}" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>'
-        )
-    # outs and the score
-    for tag, key in (("A", 1), ("B", 4)):
-        x, y = pos[key]
-        p.append(
-            f'<circle cx="{x:.1f}" cy="{y:.1f}" r="36" fill="none" stroke="{HOT}" '
-            f'stroke-width="6" stroke-dasharray="12 7"/>'
-            f'<circle cx="{x + 30:.1f}" cy="{y - 30:.1f}" r="18" fill="{HOT}"/>'
-            f'<text x="{x + 30:.1f}" y="{y - 21:.1f}" text-anchor="middle" '
-            f'font-family="Big Shoulders Display" font-weight="800" font-size="26" '
-            f'fill="{PAPER}">{tag}</text>'
-        )
-    p.append(
-        f'<circle cx="{hx + 4}" cy="{hy - 6}" r="58" fill="none" stroke="{GOLD}" stroke-width="7"/>'
-        f'<circle cx="{hx + 4}" cy="{hy - 6}" r="24" fill="{GOLD}" stroke="{BROWN}" '
-        f'stroke-width="4"/>'
-        f'<text x="{hx + 4}" y="{hy + 5}" text-anchor="middle" font-family="Big Shoulders Display" '
-        f'font-weight="800" font-size="32" fill="{INK}">C</text>'
-    )
-    # the three runners, in the middle of the infield
-    rows = (
-        (HOT, "A", "OUT at the subject check", "Aaron Judge as Padres HR leader"),
-        (HOT, "B", "OUT at the control", "+.024 rebound, +.002 against its control"),
-        (GOLD, "C", "SAFE, no real difference", "Chase rate card, posted anyway"),
-    )
-    y0 = 470
-    for k, (col, tag, head, sub) in enumerate(rows):
-        y = y0 + k * 88
-        p.append(
-            f'<circle cx="662" cy="{y - 10}" r="22" fill="{col}" stroke="{BROWN}" '
-            f'stroke-width="{4 if col == GOLD else 0}"/>'
-            f'<text x="662" y="{y + 1}" text-anchor="middle" font-family="Big Shoulders Display" '
-            f'font-weight="800" font-size="30" fill="{PAPER if col == HOT else INK}">{tag}</text>'
-            f'<text x="706" y="{y}" font-size="30" font-weight="700" fill="{INK}">{_esc(head)}</text>'
-            f'<text x="706" y="{y + 33}" font-size="25" fill="{BROWN}">{_esc(sub)}</text>'
-        )
-    p.append(_pen(_ML, 252, "an out is the system working.", 42))
-    for ly, kind, text in (
-        (318, "gate", "gate: must be cleared"),
-        (362, "out", "a claim thrown out"),
-    ):
-        if kind == "gate":
-            p.append(
-                f'<rect x="{_ML + 6}" y="{ly - 26}" width="26" height="26" fill="{GOLD}" '
-                f'stroke="{BROWN}" stroke-width="4" transform="rotate(45 {_ML + 19} {ly - 13})"/>'
-            )
-        else:
-            p.append(f'<circle cx="{_ML + 19}" cy="{ly - 12}" r="14" fill="{HOT}"/>')
-        p.append(
-            f'<text x="{_ML + 54}" y="{ly}" font-size="28" fill="{INK}" opacity=".85">{text}</text>'
-        )
-    p.append(_grain(_H))
-    return _svg(p, _H, "A claim running the bases through ten stations, four of them gates")
-
-
-# ------------------------------------------------------------------------ luck reversal
-
-_LH = 900
-
-
-def compose_luck() -> str:
-    """Two bars from zero: the gap cohort's rebound against its control, and the bar a story must clear."""
-    p = _head(
-        "WHAT THE CONTROL FOUND",
-        "THE REBOUND WAS MOSTLY REGRESSION",
-        _LH,
-        "SOURCE: BASEBALL SAVANT EXPECTED STATS · THE ENGINE'S COMPS STUDY",
-    )
-    x0, per = 330, 1000 / 0.036
-    xs = lambda v: x0 + v * per  # noqa: E731
-    top, low = 330, 560
-    ay = 690
-    rows = (
-        (top, f"wOBA ran below xwOBA: {LUCK['hitters']} hitters", f"{LUCK['rose']} of them ({LUCK['rose_pct']}%) rose next season", LUCK["gap"], BROWN),
-        (low, "Matched on wOBA, no gap", f"{LUCK['control_pct']}% rose next season", LUCK["control"], "#8A6A4A"),
-    )  # fmt: skip
-    p.append(
-        f'<line x1="{x0}" y1="{ay}" x2="{xs(0.030):.0f}" y2="{ay}" stroke="{INK}" stroke-width="3"/>'
-    )
-    for v in (0.0, 0.01, 0.02, 0.03):
-        p.append(
-            f'<line x1="{xs(v):.0f}" y1="{ay}" x2="{xs(v):.0f}" y2="{ay + 12}" stroke="{INK}" '
-            f'stroke-width="3"/><text x="{xs(v):.0f}" y="{ay + 46}" text-anchor="middle" '
-            f'font-size="28" fill="{INK}">{"0" if v == 0 else _rate(v, True)}</text>'
-        )
-    p.append(
-        f'<text x="{x0}" y="{ay + 90}" font-size="28" fill="{BROWN}">'
-        f"Average change in wOBA the next season</text>"
-    )
-    for cy, head, sub, val, col in rows:
-        p.append(
-            f'<text x="{_ML}" y="{cy - 78}" font-size="34" font-weight="700" fill="{INK}">{_esc(head)}</text>'
-            f'<text x="{_ML}" y="{cy - 38}" font-size="30" fill="{INK}" opacity=".85">{_esc(sub)}</text>'
-            f'<rect x="{x0}" y="{cy - 22}" width="{xs(val) - x0:.1f}" height="70" fill="{col}"/>'
-            f'<text x="{x0 + 22}" y="{cy + 30}" font-family="Big Shoulders Display" '
-            f'font-weight="800" font-size="64" fill="{PAPER}">{_rate(val, True)}</text>'
-        )
-    # what a story must clear: .010 beyond the control, drawn from where the control ends
-    gx0, gx1, gx2 = xs(LUCK["control"]), xs(LUCK["gap"]), xs(LUCK["control"] + LUCK["floor"])
-    p.append(
-        f'<rect x="{gx0:.1f}" y="{top - 22}" width="{gx2 - gx0:.1f}" height="70" fill="none" '
-        f'stroke="{_PEN}" stroke-width="4" stroke-dasharray="12 9"/>'
-        f'<rect x="{gx0:.1f}" y="{top - 22}" width="{gx1 - gx0:.1f}" height="70" fill="{GOLD}" '
-        f'stroke="{BROWN}" stroke-width="3"/>'
-    )
-    p.append(_pen(gx0, top - 46, "a story needs", 30))
-    p.append(
-        f'<text x="{gx0 + 285:.1f}" y="{top - 46}" font-family="Big Shoulders Display" '
-        f'font-weight="800" font-size="54" fill="{_PEN}">{_rate(LUCK["floor"], True)}</text>'
-    )
-    p.append(
-        f'<path d="M{(gx0 + gx1) / 2:.1f} {top + 62} V{top + 100}" fill="none" stroke="{_PEN}" '
-        f'stroke-width="3.5" stroke-linecap="round"/>'
-    )
-    p.append(_numeral(gx0 - 60, top + 205, _rate(LUCK["edge"], True), 110, "start"))
-    p.append(_pen(gx0 + 215, top + 175, "the real edge", 34))
-    p.append(_grain(_LH))
-    return _svg(
-        p, _LH, "Bars of next-season wOBA change: gap cohort, control, and the small difference"
     )
 
 
@@ -486,15 +229,13 @@ def _page(svg: str) -> str:
 
 
 VISUALS: dict[str, tuple[Callable[[], str], int]] = {
-    "gauntlet": (compose_gauntlet, _H),
-    "luck_reversal": (compose_luck, _LH),
     "coverage": (compose_coverage, _CH),
     "interest_ledger": (compose_bits, _BH),
 }
 
 
 def render_all(out_dir: Path) -> list[Path]:
-    """Draw every README visual into ``out_dir`` and return the PNG paths."""
+    """Draw every visual into ``out_dir`` and return the PNG paths."""
     out_dir.mkdir(parents=True, exist_ok=True)
     paths = []
     for name, (compose, h) in VISUALS.items():

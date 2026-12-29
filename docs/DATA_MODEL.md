@@ -320,7 +320,7 @@ Phrasing rules follow from the columns, and the scope guard will enforce them:
 | Ballparks (`hist.retrosheet_parks`) | hist, until a park claim needs it | It's the only park table and nothing reads it yet. Load it into main when a view first joins `park_id`. |
 
 The 2010 window for the API repeats in three more places. The comment at
-`verify.py:375` is fixed in step 6. `tests/test_readme_visuals.py:32-38` pins
+`verify.py:375` is fixed in step 6. `tests/test_readme_visuals.py:21-33` pins
 `"api": 2010` and asserts that CLAUDE.md holds "2010+"; both describe the
 endpoints that start in 2010, so the test changes with the wording, in step 6.
 CLAUDE.md's coverage row now reads "2010+ (Padres player seasons from 1969)", edited
