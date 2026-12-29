@@ -27,6 +27,8 @@ For a web story, name what a reader would lose if the chart stayed still. Pick t
 
 For each: one sentence on what the reader sees first, what the mark is and what it encodes, the annotation that points at the story, and the main risk. Then pick one and say why it beats the other two for this claim. State the so-what in one sentence: what a fan should feel or argue about. If reporting is still underway, label the pick provisional and say what needs verification. If the data rules out a worthwhile claim, say so and stop. Under 350 words.
 
+For a piece about a past season, Rob's first test is that every element feels straight out of that year ("Straight out of the year" in the art guide). CONCEPT needs the output of `concepts.py brief <season> <relationship>`. You cannot run it, so if the prompt leaves it out, read the season's entries in private/reference_library/kits/, motions/ and used_concepts.json yourself. Pick one object from the season and say how each part of the chart is made: headline, numerals, small type, axis, shapes, shading, emphasis, notes, source line, figures, ground and controls. Name the moving machine, what each step carries in the data, its timing and what holds still. Do not repeat the object, mark or motion of a recent piece. If nothing in the motion carries data, propose a still. An idea borrowed from another decade may shape a sketch, and leaves no visible trace on the finished period piece.
+
 ## READBACK
 
 You get image paths and nothing else. Do not read the ledger, the code or any other file. Open each image and answer as a stranger who saw it for two seconds:
@@ -51,6 +53,7 @@ Then judge each card on:
 5. Shareability. Would a fan post this or screenshot it? Is there a face, a human note, a typographic moment, a sport-native form?
 6. Craft. Overlaps, clipped or crowded text, dead space, uneven margins, photo quality, anything that looks like a placeholder.
 7. Phone test. Does it still read at about 400px wide?
+8. Period, for a past season. Go part by part, small type, axis, spacing and buttons first. Name every element that could not have been made that year. One is enough for REVISE. For motion, ask what year it suggests with color and type ignored, and fail any easing or effect the named object could not have produced.
 
 For motion, inspect the beginning, change and final state. Watch a recording or test the real page for pacing, reverse scroll, replay when present and reduced motion. Report anything you could only assess from stills.
 
