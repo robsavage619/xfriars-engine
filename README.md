@@ -75,10 +75,10 @@ City Connect pieces let the uniform carry the data. Buttons are games and home p
   <a href="docs/showcase/city-connect-miller.jpg"><img src="docs/showcase/city-connect-miller.jpg" alt="City Connect design study: Mason Miller's slider misses drawn to scale under roses, candles and a striped moon" width="30%"/></a>
 </p>
 
-Each era also gets its own wordmark.
+Each era also gets its own wordmark. Today's sits last.
 
 <p align="center">
-  <img src="docs/showcase/wordmarks.jpg" alt="Four xFriars wordmarks drawn for the 1980s, the 1990s, the 2000s and City Connect" width="100%"/>
+  <img src="docs/showcase/wordmarks.jpg" alt="xFriars wordmarks for 1980-84, 1985-90, 1991-2003, 2004-10 and City Connect, beside the current one" width="100%"/>
 </p>
 
 Today's cards keep one house style: warm paper, dark ink, compact type and one handwritten note pointing at the thing worth seeing. [docs/ART_DIRECTION.md](docs/ART_DIRECTION.md) has the rules and the freedoms.
