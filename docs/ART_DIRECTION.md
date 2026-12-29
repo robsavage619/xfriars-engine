@@ -38,7 +38,7 @@ Choose the year of the evidence. Sketch from the period's printed programs, unif
 
 | Seasons | Ink and accent | Starting point for an illustration |
 |---|---|---|
-| 1969–84 | #61371E and #FFCD05 | A program scorebook with broad curved bands. Outline the yellow in brown. |
+| 1969–84 | #61371E and #FFCD05 | Pick the exact season first: the uniform lettering changed in 1972, 1974, 1978, 1979 and 1980. Keep a full gold ground for 1972–73, and add orange only from 1980. Outline the yellow in brown. |
 | 1985–90 | #462425 and #E35625 | A pinstriped uniform, hard offset type and a baseball card corner. The 1989 feature uses Jost 800. |
 | 1991–2003 | #0A2343 and #E35625 | A cable broadcast score strip with compact numerals. Keep silver for the ground. |
 | 2004–19 | #0E2346 and #B7A66D | An early ballpark ticket with a sand field and navy rules. Keep light blue away from sand in comparisons. |
