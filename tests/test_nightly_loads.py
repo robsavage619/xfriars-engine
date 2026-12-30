@@ -65,8 +65,9 @@ def test_one_failed_step_does_not_stop_the_next():
     assert ran == ["b"]
 
 
-def test_winter_loads_nothing(monkeypatch):
+def test_winter_loads_nothing_and_still_checks_totals(monkeypatch):
     monkeypatch.setattr(nightly, "steps", lambda *_: pytest.fail("asked in winter"))
+    monkeypatch.setattr(nightly.totals, "run_check", lambda: [])
     for day in ("2027-01-05", "2027-03-14", "2027-11-11"):
         assert nightly.main(["--minors", "x.duckdb", "--today", day]) == 0
 
@@ -79,11 +80,19 @@ def test_the_season_opens_the_right_steps(db, monkeypatch):
     def names(day: date) -> list[str]:
         return [name for name, _ in nightly.steps(day, Path("x"))]
 
-    weekday = ["leaders", "lineups", "stance", "pitcher-body", "affiliate-hitting", "minor-pitches"]
+    weekday = [
+        "leaders",
+        "lineups",
+        "stance",
+        "pitcher-body",
+        "affiliate-hitting",
+        "minor-pitches",
+        "totals",
+    ]
     assert names(date(2027, 6, 9)) == weekday
     assert set(names(date(2027, 6, 13))) - set(weekday) == {"pitch-sample", "minor-lines"}
     assert "win-probability" in names(date(2027, 10, 5))
-    assert names(date(2028, 3, 20)) == ["minor-pitches"]
+    assert names(date(2028, 3, 20)) == ["minor-pitches", "totals"]
 
 
 def test_minor_pitches_ask_again_for_late_games_and_keep_what_a_short_reply_would_drop():

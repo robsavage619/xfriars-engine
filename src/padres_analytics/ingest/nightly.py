@@ -2,7 +2,8 @@
 
 Each step opens the database for itself, so other jobs get their turn between steps, and one
 failed step does not stop the rest. Every step is safe to run again. Between seasons the run
-does nothing.
+loads nothing and only
+checks the stored season totals.
 
 Run: ``python -m padres_analytics.ingest.nightly --minors PATH``. Fill an old hole with
 ``--feed pitcher-body --start 2021-04-15 --end 2021-10-03``.
@@ -20,7 +21,13 @@ from typing import TYPE_CHECKING
 
 import duckdb
 
-from padres_analytics.ingest import milb_daily, milb_statcast, pitch_staff, savant_daily
+from padres_analytics.ingest import (
+    milb_daily,
+    milb_statcast,
+    pitch_staff,
+    savant_daily,
+    totals,
+)
 from padres_analytics.ingest.lineups import ingest_lineups
 from padres_analytics.ingest.mlb_api import MlbStatsClient, ingest_leaders, ingest_milb
 from padres_analytics.ingest.win_probability import ingest_win_probability
@@ -147,6 +154,15 @@ def _minor_pitches(path: Path, today: date) -> str:
     return f"through {row[0]}, {row[1]} pitches held" if row else "nothing held"
 
 
+def _totals() -> str:
+    bad = totals.run_check()
+    for line in bad:
+        logger.error(line)
+    if bad:
+        raise StepFailedError(f"{len(bad)} club-seasons do not add up, first: {bad[0]}")
+    return "every club adds up"
+
+
 def steps(today: date, minors: Path) -> Iterator[tuple[str, Callable[[], str]]]:
     """The night's steps in order. The major league ones need the sync's schedule."""
     season = today.year
@@ -178,6 +194,7 @@ def steps(today: date, minors: Path) -> Iterator[tuple[str, Callable[[], str]]]:
         if today.weekday() == SUNDAY:
             yield "minor-lines", on_live(lambda c: _minor_lines(c, today))
     yield "minor-pitches", lambda: _minor_pitches(minors, today)
+    yield "totals", _totals
 
 
 def run(todo: Iterator[tuple[str, Callable[[], str]]]) -> list[str]:
@@ -218,10 +235,12 @@ def main(argv: list[str] | None = None) -> int:
     else:
         if not args.minors:
             parser.error("--minors is required")
-        if not OPENS <= (args.today.month, args.today.day) <= CLOSES:
+        if OPENS <= (args.today.month, args.today.day) <= CLOSES:
+            night = steps(args.today, args.minors)
+        else:
             logger.info("offseason, nothing to load")
-            return 0
-        todo = (s for s in steps(args.today, args.minors) if not args.only or s[0] in args.only)
+            night = iter([("totals", _totals)])  # the Sunday sync still rewrites seasons
+        todo = (s for s in night if not args.only or s[0] in args.only)
         failed = run(todo)
     logger.info("DONE%s", f" with failures: {', '.join(failed)}" if failed else "")
     return 1 if failed else 0
