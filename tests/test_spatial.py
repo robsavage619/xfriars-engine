@@ -644,3 +644,4 @@ def test_a_switch_hitters_balls_are_judged_by_the_side_he_batted_from(
     d = build_spray(padres_db, 1, 2024)
     assert d is not None and d.hero is not None
     assert (d.hero["value"], d.hero["side"]) == ("100%", "right")
+    assert d.hero["switch"]  # the card names no single field and draws no arrow

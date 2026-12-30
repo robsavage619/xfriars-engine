@@ -121,9 +121,11 @@ def build_spray(
     n = len(points)
     pull_rate = pull / n if n else 0.0
     hand = {"R": "vs RHP", "L": "vs LHP"}.get(vs_hand or "", "vs all pitchers")
-    note = "Dashed line splits the field in half; gold is his pull side"
-    if switch:
-        note += f" batting {'right' if main == 'R' else 'left'}; each ball counts by its own side"
+    note = (
+        "Pulled: left of the dashed line batting righty, right of it batting lefty"
+        if switch
+        else "Dashed line splits the field in half; gold is his pull side"
+    )
     if n < _SPRAY_FLOOR:
         note = f"Small sample ({n} batted balls), illustrative, not predictive · {note}"
 
@@ -146,7 +148,8 @@ def build_spray(
         hero={
             "value": f"{pull_rate:.0%}",
             "label": "Hit to his pull half",
-            "context": "either field" if switch else f"{'left' if main == 'R' else 'right'} field",
+            "context": f"{'left' if main == 'R' else 'right'} field",
+            "switch": switch,  # no single field to name or point at
             "side": "left" if main == "R" else "right",
         },
     )

@@ -103,7 +103,7 @@ html, body { width: 540px; height: 675px; overflow: hidden; background: {{ paper
     </div>
   </div>
 
-  {% if hero %}<div class="hero"><span class="num">{{ hero.value }}</span><span class="lab">{{ hero.label }}<br><span class="ctx">to {{ hero.context }}</span></span></div>{% endif %}
+  {% if hero %}<div class="hero"><span class="num">{{ hero.value }}</span><span class="lab">{{ hero.label }}<br><span class="ctx">{{ "switch hitter" if hero.switch else "to " ~ hero.context }}</span></span></div>{% endif %}
   <div class="chart-area" id="chart-area"></div>
 
   <div class="legend">
@@ -172,7 +172,7 @@ html, body { width: 540px; height: 675px; overflow: hidden; background: {{ paper
   const wedge = document.createElementNS(NS, "path");
   wedge.setAttribute("d", "M" + [[px(0), py(0)], ...half.map(([x, y]) => [px(x), py(y)])].map(q => q.join(",")).join("L") + "Z");
   wedge.setAttribute("fill", "rgba(201,154,46,0.2)");
-  put(wedge);
+  {% if not hero.switch %}put(wedge);{% endif %}  // a switch hitter has no one pull half
   put(rc.line(px(0), py(0), px(0), py(R), { roughness: 0.6, stroke: BROWN, strokeWidth: 1, strokeLineDash: [5, 6], seed: 7 }));
   {% endif %}
   put(rc.linearPath([[px(-R * D), py(R * D)], [px(0), py(0)], [px(R * D), py(R * D)]], { ...pen, stroke: BROWN, strokeWidth: 1.5, seed: 4 }));
@@ -185,14 +185,14 @@ html, body { width: 540px; height: 675px; overflow: hidden; background: {{ paper
   mound.setAttribute("cx", px(0)); mound.setAttribute("cy", py(60.5)); mound.setAttribute("r", 4);
   mound.setAttribute("fill", PAPER); mound.setAttribute("stroke", BROWN); mound.setAttribute("stroke-width", 1.4);
   put(mound);
-  [["LF", -R * D - 105, R * D - 14], ["CF", 26, R - 30], ["RF", R * D + 60, R * D - 14]].forEach(([t, x, y]) => {
+  [["LF", -R * D - 105, R * D - 14], ["CF", 0, R + 16], ["RF", R * D + 60, R * D - 14]].forEach(([t, x, y]) => {
     svg.appendChild(Object.assign(document.createElementNS("http://www.w3.org/2000/svg", "text"), { textContent: t }));
     const n = svg.lastChild;
     n.setAttribute("x", px(x)); n.setAttribute("y", py(y)); n.setAttribute("text-anchor", "middle");
     n.setAttribute("font-family", "Pen"); n.setAttribute("font-size", 15); n.setAttribute("font-weight", 700);
     n.setAttribute("fill", "{{ ink }}");
   });
-  {% if hero %}
+  {% if hero and not hero.switch %}
   // Pen arrow from the headline number toward the pull side of the field.
   const left = {{ hero.side | tojson }} === "left";
   const sx = left ? 44 : 300, sy = left ? -2 : -20, ax = px(left ? -150 : 150), ay = py(200);
