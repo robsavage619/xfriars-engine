@@ -11,7 +11,7 @@ import logging
 from datetime import date
 from typing import TYPE_CHECKING
 
-from padres_analytics.detect.base import register
+from padres_analytics.detect.base import explain, register
 from padres_analytics.detect.candidates import (
     ChartDataset,
     Column,
@@ -261,6 +261,7 @@ class NlWestHistoryDetector:
             logger.warning(
                 "nl_west_history: schedule records %s do not match standings %s", rebuilt, table
             )
+            explain("unsupported", "nl_west_history: the schedule and standings records disagree")
             return []
 
         mine = [(d, int(rk), int(w), int(ls)) for d, t, w, ls, rk in series if int(t) == _SD_ID]

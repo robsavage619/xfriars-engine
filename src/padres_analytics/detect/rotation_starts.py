@@ -17,7 +17,7 @@ from itertools import pairwise
 
 import duckdb
 
-from padres_analytics.detect.base import register
+from padres_analytics.detect.base import explain, register
 from padres_analytics.detect.batting_order import CUTOFF
 from padres_analytics.detect.candidates import (
     ChartDataset,
@@ -149,6 +149,7 @@ class RotationStartsDetector:
         ranked = sorted((p for p in by if p in keep and p in names), key=lambda p: -len(by[p]))
         shown = ranked[:_SHOWN]
         if len(shown) < 2:
+            explain("unsupported", "rotation_starts: fewer than two starters have a season line")
             return []
         shown_set = set(shown)
         o_before = sum(1 for r in real if int(r[1]) not in shown_set and r[2] < CUTOFF)
