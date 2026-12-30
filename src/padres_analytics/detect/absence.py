@@ -22,6 +22,7 @@ from padres_analytics.detect.overlooked import (
     Panel,
     _change,
     _shuffle,
+    _sum,
     _threshold,
     load,
 )
@@ -35,6 +36,7 @@ _MIN_STRETCH = 10
 _REGULAR = 0.70
 _MIN_BEFORE = 20
 _MIN_BLOCKS = 20
+_MIN_SHORT = 20  # fastballs thrown on no rest
 
 
 def stretches(present: np.ndarray) -> list[tuple[int, int]]:
@@ -322,6 +324,36 @@ def rest_search(
     return {"season": season, "seed": seed, "account": account, "leads": leads}
 
 
+def _speed(
+    panel: Panel, c: int, rested: np.ndarray, short: np.ndarray
+) -> tuple[np.ndarray, np.ndarray]:
+    """(change, its standard error) per pitcher in one mean, no rest minus rested.
+
+    Few no-rest games make a pitcher's own no-rest variance noisy, and that noise sets the
+    bar everyone must clear. The spread of his game means is taken from both kinds of game
+    together, then averaged with the league's median. The change itself is never shrunk.
+    """
+    x, n = panel.num[:, :, c].astype(float), panel.den[:, :, c].astype(float)
+    total, games, squares, means = [], [], [], []
+    resid = np.zeros(len(panel.players))
+    with np.errstate(invalid="ignore", divide="ignore"):
+        for mask in (rested, short):
+            total.append((n * mask).sum(1))
+            means.append((x * mask).sum(1) / total[-1])
+            games.append(((n > 0) & mask).sum(1))
+            squares.append((n**2 * mask).sum(1))
+            resid += np.nan_to_num((x - means[-1][:, None] * n) ** 2 * mask).sum(1)
+        ok = (total[0] >= MEASURES[panel.cells[c][0]].min_den) & (total[1] >= _MIN_SHORT)
+        ok &= (games[0] >= 2) & (games[1] >= 2)
+        delta = np.where(ok, means[1] - means[0], np.nan)
+        dof = games[0] + games[1]
+        spread = resid / (squares[0] + squares[1]) * dof / (dof - 2)
+        if ok.any():
+            spread = (spread + np.median(spread[ok])) / 2
+        var = spread * (squares[0] / total[0] ** 2 + squares[1] / total[1] ** 2)
+        return delta, np.sqrt(var)
+
+
 def rest(
     panel: Panel, gap: np.ndarray, *, shuffles: int = 200, seed: int = 20261228
 ) -> tuple[list[dict], dict]:
@@ -332,35 +364,53 @@ def rest(
     held = short & (np.cumsum(short, axis=1) % 3 == 0)
     kept = short & ~held
     cols = [panel.cells.index((m, "all", "all")) for m in ("fastball_speed", "whiff")]
-    real, later = _change(panel, rested, kept), _change(panel, rested, held)
+
+    def judge_cell(
+        name: str, c: int, a: np.ndarray, b: np.ndarray
+    ) -> tuple[np.ndarray, np.ndarray, float]:
+        """(net change, z, typical change). Typical is the median change within a pitcher.
+
+        The league's no-rest average is not a baseline: harder throwers pitch on no rest
+        more often, so it moves with who pitched and not with what rest did.
+        """
+        if name == "fastball_speed":
+            change, se = _speed(panel, c, a, b)
+        else:
+            ch = _change(panel, a, b)
+            change, se = ch.delta[:, c] + ch.league[c], np.sqrt(ch.var[:, c])
+        typical = float(np.nanmedian(change)) if np.isfinite(change).any() else 0.0
+        with np.errstate(invalid="ignore", divide="ignore"):
+            return change - typical, (change - typical) / se, typical
+
     rng = np.random.default_rng(seed)
+    names = ("fastball_speed", "whiff")
     runs: list[list[list[float]]] = [[] for _ in cols]
     for _ in range(shuffles):
-        z = np.abs(_change(panel, *_shuffle(rested, kept, rng)).z())
-        for n, c in enumerate(cols):
-            runs[n].append(z[np.isfinite(z[:, c]), c].tolist())
+        a, b = _shuffle(rested, kept, rng)
+        for n, (name, c) in enumerate(zip(names, cols, strict=True)):
+            z = np.abs(judge_cell(name, c, a, b)[1])
+            runs[n].append(z[np.isfinite(z)].tolist())
     club = np.array(
         [panel.clubs[p, np.flatnonzero(panel.days[p])[-1]] for p in range(len(panel.players))]
     )
-    z = real.z()
+    before, after = _sum(panel, rested), _sum(panel, kept)
     leads, account = [], {}
-    for n, (name, c) in enumerate(zip(("fastball_speed", "whiff"), cols, strict=True)):
-        units = np.flatnonzero(np.isfinite(z[:, c]))
-        cut = _threshold([abs(float(z[u, c])) for u in units], runs[n])
+    for n, (name, c) in enumerate(zip(names, cols, strict=True)):
+        delta, z, typical = judge_cell(name, c, rested, kept)
+        _, later_z, _ = judge_cell(name, c, rested, held)
+        units = np.flatnonzero(np.isfinite(z))
+        cut = _threshold([abs(float(z[u])) for u in units], runs[n])
         account[name] = {
             "pitchers": len(units),
             "threshold": None if cut == float("inf") else round(cut, 3),
-            "above_threshold_all_clubs": int((np.abs(z[units, c]) >= cut).sum()),
-            "league_change": round(float(real.league[c]), 4),
+            "above_threshold_all_clubs": int((np.abs(z[units]) >= cut).sum()),
+            "typical_change": round(typical, 4),
         }
         for u in units:
-            if abs(z[u, c]) < cut or club[u] != PADRES:
+            if abs(z[u]) < cut or club[u] != PADRES:
                 continue
-            value = later.delta[u, c] * np.sign(real.delta[u, c])
-            var = later.var[u, c]
-            lz = None
-            if np.isfinite(value) and np.isfinite(var):
-                lz = round(float(value / np.sqrt(var)), 2)
+            lz = float(later_z[u] * np.sign(delta[u]))
+            lz = round(lz, 2) if np.isfinite(lz) else None
             leads.append(
                 {
                     "id": hashlib.sha256(
@@ -369,11 +419,11 @@ def rest(
                     "kind": "rest",
                     "subject": panel.names[u],
                     "measure": name,
-                    "rested": round(float(real.before.p[u, c]), 3),
-                    "no_rest": round(float(real.after.p[u, c]), 3),
-                    "net_change": round(float(real.delta[u, c]), 4),
-                    "n_no_rest": int(real.after.den[u, c]),
-                    "z": round(float(z[u, c]), 3),
+                    "rested": round(float(before.p[u, c]), 3),
+                    "no_rest": round(float(after.p[u, c]), 3),
+                    "net_change": round(float(delta[u]), 4),
+                    "n_no_rest": int(after.den[u, c]),
+                    "z": round(float(z[u]), 3),
                     "later_z": lz,
                     "verified": None if lz is None else lz >= 1.64,
                 }

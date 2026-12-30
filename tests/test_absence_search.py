@@ -73,3 +73,32 @@ def test_lineup_spots_are_read_from_who_came_up_first(
         )
     rows = absence._spots(padres_db, 2025, date(2025, 12, 31))
     assert sorted((b, c, s) for b, c, _, s in rows) == [(11, "SD", 1), (22, "SD", 2)]
+
+
+def _arms(lost: float) -> tuple[Panel, np.ndarray]:
+    """Thirty arms, the hard throwers used most on no rest. Arm 0 loses ``lost`` mph then."""
+    cells = [("fastball_speed", "all", "all"), ("whiff", "all", "all")]
+    arms, games = 30, 60
+    rng = np.random.default_rng(5)
+    gap = np.where(rng.random((arms, games)) < np.linspace(0.5, 0.1, arms)[:, None], 1, 3)
+    days = np.tile(date(2025, 4, 1).toordinal() + np.arange(games), (arms, 1))
+    speed = np.linspace(98, 90, arms)[:, None] + rng.normal(0, 0.5, (arms, games))
+    speed[0] -= lost * (gap[0] == 1)
+    den = np.full((arms, games, 2), 10, np.float32)
+    num = np.stack([speed * 10, rng.binomial(10, 0.25, (arms, games))], 2).astype(np.float32)
+    club = np.full((arms, games), "SD", "U3")
+    names = [f"p{p}" for p in range(arms)]
+    return Panel("p", 2025, np.arange(arms), names, club, days, cells, num, den), gap
+
+
+def test_who_pitches_on_no_rest_is_not_read_as_what_no_rest_does() -> None:
+    leads, account = absence.rest(*_arms(0.0), shuffles=50)
+    assert leads == []
+    assert abs(account["fastball_speed"]["typical_change"]) < 0.2
+
+
+def test_one_arm_that_loses_speed_on_no_rest_is_found() -> None:
+    leads, _ = absence.rest(*_arms(1.5), shuffles=50)
+    speed = [x for x in leads if x["measure"] == "fastball_speed"]
+    assert [x["subject"] for x in speed] == ["p0"]
+    assert -1.9 < speed[0]["net_change"] < -1.1 and speed[0]["verified"]
