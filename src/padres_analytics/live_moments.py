@@ -14,7 +14,6 @@ audited like any other card.
 from __future__ import annotations
 
 from dataclasses import replace
-from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -25,6 +24,7 @@ from padres_analytics.live_card import (
     _i,
     _opponent_abbr,
     _padres_side,
+    game_day,
     headshot_data_uri,
     live_angle,
 )
@@ -144,7 +144,7 @@ def hitter_moment(
         reliability=0.5,
         interest=score,
         confidence="moderate",
-        as_of=date.today(),
+        as_of=game_day(feed),
         panels=[
             PanelSpec(
                 "hero",

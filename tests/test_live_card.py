@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from datetime import date
+
 from padres_analytics.live_card import live_angle
 from padres_analytics.render.story_infographic import audit_rendered, compose
 
@@ -143,3 +145,10 @@ def test_none_when_padres_pitcher_hasnt_thrown() -> None:
     feed = _feed()
     feed["liveData"]["boxscore"]["teams"]["away"]["pitchers"] = []
     assert live_angle(feed) is None
+
+
+def test_a_live_card_carries_the_games_date_not_the_clock() -> None:
+    feed = _feed()
+    feed["gameData"]["datetime"] = {"officialDate": "2026-06-20"}
+    angle = live_angle(feed)
+    assert angle is not None and angle.as_of == date(2026, 6, 20)

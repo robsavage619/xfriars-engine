@@ -7,8 +7,8 @@ gates before it is a lead:
 
 1. A permutation test that shuffles the condition within each season, so the
    gap is compared with what random game sets of the same size produce.
-2. Benjamini-Hochberg across every condition tested for that outcome, since
-   testing many conditions makes some look strong by luck.
+2. Benjamini-Hochberg across every condition and outcome tested in the run, since
+   testing many splits makes some look strong by luck.
 3. A replication check on seasons the discovery run never saw.
 
 A split that fails is still useful: "no, it is noise" is a story when fans
@@ -28,7 +28,7 @@ import random
 import urllib.request
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from itertools import pairwise
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -132,6 +132,8 @@ def parse_games(data: dict, season: int) -> list[Game]:
         for g in date_block["games"]:
             if g.get("status", {}).get("codedGameState") != "F":
                 continue
+            if g.get("resumedFrom"):  # the same game again, on the day it was finished
+                continue
             try:
                 home = g["teams"]["home"]["team"]["id"] == SD_TEAM_ID
                 us, them = ("home", "away") if home else ("away", "home")
@@ -181,6 +183,11 @@ def miles_between(a: Game, b: Game) -> float:
     return 3958.8 * 2 * math.asin(math.sqrt(h))
 
 
+def local_day(game: Game) -> date:
+    """The calendar day at the ballpark. A night game out west starts on the next UTC day."""
+    return game.start.astimezone(ZoneInfo(game.tz)).date()
+
+
 def utc_offset_hours(game: Game) -> int:
     """Venue UTC offset at first pitch, in whole hours."""
     off = game.start.astimezone(ZoneInfo(game.tz)).utcoffset() or timedelta()
@@ -193,7 +200,7 @@ def link_games(games: list[Game]) -> list[Game]:
     for prev, cur in pairwise(games):
         if prev.season != cur.season:
             continue
-        cur.rest_days = (cur.start.date() - prev.start.date()).days - 1
+        cur.rest_days = (local_day(cur) - local_day(prev)).days - 1
         cur.miles = miles_between(prev, cur)
         cur.tz_shift = utc_offset_hours(cur) - utc_offset_hours(prev)
         cur.prev_night = not prev.day
@@ -375,7 +382,7 @@ def split_test(
 
 
 def scan(games: list[Game], n_perm: int = 2000, seed: int = 7) -> list[Result]:
-    """Run every condition against every outcome; BH within each outcome; check the holdout."""
+    """Run every condition against every outcome; BH across all of them; check the holdout."""
     rng = random.Random(seed)
     first_day = {s: min(g.start for g in games if g.season == s) for s in {g.season for g in games}}
     conds: list[Condition] = [
@@ -386,32 +393,29 @@ def scan(games: list[Game], n_perm: int = 2000, seed: int = 7) -> list[Result]:
     hold = [g for g in games if g.season in HOLDOUT]
     results: list[Result] = []
     for outcome in OUTCOMES:
-        family: list[Result] = []
         for name, pred in conds:
             t = split_test(disc, name, pred, outcome, rng, n_perm)
             if t is None:
                 logger.info("too few games: %s", name)
                 continue
-            family.append(Result(name, outcome, *t))
-        for r, q in zip(family, bh([r.p for r in family]), strict=True):
-            r.q = q
-            h = split_test(
-                hold, r.condition, dict(conds)[r.condition], outcome, rng, n_perm, min_n=10
+            results.append(Result(name, outcome, *t))
+    for r, q in zip(results, bh([r.p for r in results]), strict=True):
+        r.q = q
+        pred = dict(conds)[r.condition]
+        h = split_test(hold, r.condition, pred, r.outcome, rng, n_perm, min_n=10)
+        if h:
+            r.holdout_n, r.holdout_gap, r.holdout_p = h[0], h[2] - h[3], h[4]
+        if r.q <= 0.2:
+            pk = split_test(
+                [*disc, *hold],
+                r.condition,
+                pred,
+                r.outcome,
+                rng,
+                n_perm,
+                stratum=by_season_and_park,
             )
-            if h:
-                r.holdout_n, r.holdout_gap, r.holdout_p = h[0], h[2] - h[3], h[4]
-            if r.q <= 0.2:
-                pk = split_test(
-                    [*disc, *hold],
-                    r.condition,
-                    dict(conds)[r.condition],
-                    outcome,
-                    rng,
-                    n_perm,
-                    stratum=by_season_and_park,
-                )
-                r.park_p = pk[4] if pk else None
-        results.extend(family)
+            r.park_p = pk[4] if pk else None
     return results
 
 

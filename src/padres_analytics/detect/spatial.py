@@ -78,7 +78,7 @@ def build_spray(
         player_id: MLBAM batter id.
         season: Season year.
         vs_hand: Filter to pitcher handedness ``"R"``/``"L"``; ``None`` = all.
-        as_of: Card date; defaults to the last stored game of the season.
+        as_of: Card date; later games are left out. Defaults to the last stored game.
 
     Returns:
         A validated ``SpatialDataset`` (card="spray"), or ``None`` when no
@@ -90,9 +90,10 @@ def build_spray(
         SELECT player_name, events, stand, hc_x, hc_y
         FROM statcast_batted_balls
         WHERE player_id = ? AND season = ? AND game_type = 'R'
+          AND game_date <= ?
           AND hc_x IS NOT NULL AND hc_y IS NOT NULL
     """
-    params: list[object] = [player_id, season]
+    params: list[object] = [player_id, season, as_of or date.max]
     if vs_hand in ("R", "L"):
         sql += " AND p_throws = ?"
         params.append(vs_hand)
@@ -102,10 +103,14 @@ def build_spray(
         return None
 
     name_raw = rows[0][0]
-    stand = rows[0][2]
+    # A switch hitter's pull side flips with the side he bats from, so each ball is judged by
+    # its own; the tinted half of the field is the side he bats from most.
+    stands = [r[2] for r in rows]
+    main = max(("R", "L"), key=stands.count)
+    switch = len(set(stands)) > 1
     points: list[SpatialPoint] = []
     pull = 0
-    for _name, events, _stand, hc_x, hc_y in rows:
+    for _name, events, stand, hc_x, hc_y in rows:
         x = (hc_x - _HC_X0) * _HC_SCALE
         y = (_HC_Y0 - hc_y) * _HC_SCALE
         points.append(SpatialPoint(x=round(x, 1), y=round(y, 1), kind=_kind(events)))
@@ -117,6 +122,8 @@ def build_spray(
     pull_rate = pull / n if n else 0.0
     hand = {"R": "vs RHP", "L": "vs LHP"}.get(vs_hand or "", "vs all pitchers")
     note = "Dashed line splits the field in half; gold is his pull side"
+    if switch:
+        note += f" batting {'right' if main == 'R' else 'left'}; each ball counts by its own side"
     if n < _SPRAY_FLOOR:
         note = f"Small sample ({n} batted balls), illustrative, not predictive · {note}"
 
@@ -139,8 +146,8 @@ def build_spray(
         hero={
             "value": f"{pull_rate:.0%}",
             "label": "Hit to his pull half",
-            "context": f"{'left' if stand == 'R' else 'right'} field",
-            "side": "left" if stand == "R" else "right",
+            "context": "either field" if switch else f"{'left' if main == 'R' else 'right'} field",
+            "side": "left" if main == "R" else "right",
         },
     )
 
@@ -184,7 +191,7 @@ def build_arsenal(
         conn: Read connection to padres.db.
         pitcher_id: MLBAM pitcher id.
         season: Season year.
-        as_of: Card date; defaults to the last stored game of the season.
+        as_of: Card date; later games are left out. Defaults to the last stored game.
 
     Returns:
         A validated ``SpatialDataset`` (card="movement"), or ``None`` when the
@@ -195,9 +202,10 @@ def build_arsenal(
         SELECT pitcher_name, pitch_type, pfx_x, pfx_z, release_speed
         FROM statcast_pitches
         WHERE pitcher_id = ? AND season = ? AND game_type = 'R'
+          AND game_date <= ?
           AND pfx_x IS NOT NULL AND pfx_z IS NOT NULL AND pitch_type IS NOT NULL
         """,
-        [pitcher_id, season],
+        [pitcher_id, season, as_of or date.max],
     ).fetchall()
     if not rows:
         return None
@@ -391,7 +399,7 @@ def build_hot_cold(
         conn: Read connection to padres.db.
         player_id: MLBAM batter id.
         season: Season year.
-        as_of: Card date; defaults to the last stored game of the season.
+        as_of: Card date; later games are left out. Defaults to the last stored game.
 
     Returns:
         A validated ``SpatialDataset`` (card="hotcold") with one point per filled
@@ -402,9 +410,10 @@ def build_hot_cold(
         SELECT player_name, plate_x, plate_z, estimated_woba, stand
         FROM statcast_batted_balls
         WHERE player_id = ? AND season = ? AND game_type = 'R'
+          AND game_date <= ?
           AND plate_x IS NOT NULL AND plate_z IS NOT NULL AND estimated_woba IS NOT NULL
         """,
-        [player_id, season],
+        [player_id, season, as_of or date.max],
     ).fetchall()
     if not rows:
         return None
@@ -532,15 +541,15 @@ def build_bat_speed(
 ) -> SpatialDataset | None:
     """Assemble a bat-tracking (swing-speed) ``SpatialDataset`` for one hitter.
 
-    A distribution of swing speeds (bat tracking, 2024+), binned at 2 mph. Hero =
+    A distribution of swing speeds (bat tracking, from July 14, 2023), binned at 2 mph. Hero =
     average bat speed; context carries fast-swing rate (>= 75 mph) and swing length.
-    Bat tracking only began mid-2024, so a season here is a partial sample.
+    Only 2023 is a partial season.
 
     Args:
         conn: Read connection to padres.db.
         player_id: MLBAM batter id.
         season: Season year.
-        as_of: Card date; defaults to the last stored game of the season.
+        as_of: Card date; later games are left out. Defaults to the last stored game.
 
     Returns:
         A validated ``SpatialDataset`` (card="batspeed"), or ``None`` when the
@@ -552,9 +561,10 @@ def build_bat_speed(
         """
         SELECT batter_name, bat_speed, swing_length
         FROM statcast_batter_pitches
-        WHERE batter_id = ? AND season = ? AND game_type = 'R' AND bat_speed >= 50
+        WHERE batter_id = ? AND season = ? AND game_type = 'R'
+          AND game_date <= ? AND bat_speed >= 50
         """,
-        [player_id, season],
+        [player_id, season, as_of or date.max],
     ).fetchall()
     if not rows:
         return None
@@ -577,7 +587,9 @@ def build_bat_speed(
         SpatialPoint(x=float(b + step / 2), y=0.0, value=float(c)) for b, c in sorted(bins.items())
     ]
 
-    note = "Competitive swings (50+ mph) · bat tracking 2024+ (partial season) · fast = 75+ mph"
+    note = "Competitive swings (50+ mph) · fast = 75+ mph"
+    if season == 2023:
+        note += " · bat tracking began July 14, 2023"
     if n < 100:
         note = f"Small sample ({n} swings) — illustrative · {note}"
 
@@ -623,7 +635,7 @@ def build_swing_take(
         conn: Read connection to padres.db.
         player_id: MLBAM batter id.
         season: Season year.
-        as_of: Card date; defaults to the last stored game of the season.
+        as_of: Card date; later games are left out. Defaults to the last stored game.
 
     Returns:
         A validated ``SpatialDataset`` (card="swingtake") with one point per
@@ -634,9 +646,10 @@ def build_swing_take(
         SELECT batter_name, plate_x, plate_z, sz_top, sz_bot, description, delta_run_exp
         FROM statcast_batter_pitches
         WHERE batter_id = ? AND season = ? AND game_type = 'R'
+          AND game_date <= ?
           AND plate_x IS NOT NULL AND plate_z IS NOT NULL AND delta_run_exp IS NOT NULL
         """,
-        [player_id, season],
+        [player_id, season, as_of or date.max],
     ).fetchall()
     if not rows:
         return None
@@ -715,7 +728,7 @@ def build_rolling(
         conn: Read connection to padres.db.
         player_id: MLBAM batter id.
         season: Season year.
-        as_of: Card date; defaults to the last stored game of the season.
+        as_of: Card date; later games are left out. Defaults to the last stored game.
 
     Returns:
         A validated ``SpatialDataset`` (card="rolling"), or ``None`` when too few
@@ -725,10 +738,11 @@ def build_rolling(
         """
         SELECT player_name, estimated_woba
         FROM statcast_batted_balls
-        WHERE player_id = ? AND season = ? AND game_type = 'R' AND estimated_woba IS NOT NULL
+        WHERE player_id = ? AND season = ? AND game_type = 'R'
+          AND game_date <= ? AND estimated_woba IS NOT NULL
         ORDER BY game_date, at_bat_number, pitch_number
         """,
-        [player_id, season],
+        [player_id, season, as_of or date.max],
     ).fetchall()
     if len(rows) < 20:
         return None
@@ -789,7 +803,7 @@ def build_release(
         conn: Read connection to padres.db.
         pitcher_id: MLBAM pitcher id.
         season: Season year.
-        as_of: Card date; defaults to the last stored game of the season.
+        as_of: Card date; later games are left out. Defaults to the last stored game.
 
     Returns:
         A validated ``SpatialDataset`` (card="release"), or ``None`` when the
@@ -800,10 +814,11 @@ def build_release(
         SELECT pitcher_name, pitch_type, release_pos_x, release_pos_z, release_speed
         FROM statcast_pitches
         WHERE pitcher_id = ? AND season = ? AND game_type = 'R'
+          AND game_date <= ?
           AND release_pos_x IS NOT NULL AND release_pos_z IS NOT NULL
           AND pitch_type IS NOT NULL
         """,
-        [pitcher_id, season],
+        [pitcher_id, season, as_of or date.max],
     ).fetchall()
     if not rows:
         return None
@@ -878,7 +893,7 @@ def build_zone(
         pitcher_id: MLBAM pitcher id.
         season: Season year.
         pitch_type: Restrict to one pitch type (e.g. "SL"); ``None`` = all.
-        as_of: Card date; defaults to the last stored game of the season.
+        as_of: Card date; later games are left out. Defaults to the last stored game.
 
     Returns:
         A validated ``SpatialDataset`` (card="zone"), or ``None`` when the pitcher
@@ -888,9 +903,10 @@ def build_zone(
         SELECT pitcher_name, plate_x, plate_z
         FROM statcast_pitches
         WHERE pitcher_id = ? AND season = ? AND game_type = 'R'
+          AND game_date <= ?
           AND plate_x IS NOT NULL AND plate_z IS NOT NULL
     """
-    params: list[object] = [pitcher_id, season]
+    params: list[object] = [pitcher_id, season, as_of or date.max]
     if pitch_type:
         sql += " AND pitch_type = ?"
         params.append(pitch_type)
@@ -953,7 +969,7 @@ def build_launch(
         conn: Read connection to padres.db.
         player_id: MLBAM batter id.
         season: Season year.
-        as_of: Card date; defaults to the last stored game of the season.
+        as_of: Card date; later games are left out. Defaults to the last stored game.
 
     Returns:
         A validated ``SpatialDataset`` (card="launch"), or ``None`` when the hitter
@@ -964,9 +980,10 @@ def build_launch(
         SELECT player_name, launch_angle, launch_speed, launch_speed_angle, events
         FROM statcast_batted_balls
         WHERE player_id = ? AND season = ? AND game_type = 'R'
+          AND game_date <= ?
           AND launch_angle IS NOT NULL AND launch_speed IS NOT NULL
         """,
-        [player_id, season],
+        [player_id, season, as_of or date.max],
     ).fetchall()
     if not rows:
         return None
@@ -1035,7 +1052,7 @@ def build_hr_spray(
         conn: Read connection to padres.db.
         player_id: MLBAM batter id.
         season: Season year.
-        as_of: Card date; defaults to the last stored game of the season.
+        as_of: Card date; later games are left out. Defaults to the last stored game.
 
     Returns:
         A validated ``SpatialDataset`` (card="hr"), or ``None`` when the hitter
@@ -1046,9 +1063,10 @@ def build_hr_spray(
         SELECT player_name, hc_x, hc_y, hit_distance_sc
         FROM statcast_batted_balls
         WHERE player_id = ? AND season = ? AND game_type = 'R'
-          AND events = 'home_run' AND hc_x IS NOT NULL AND hc_y IS NOT NULL
+          AND game_date <= ?
+          AND events = 'home_run'
         """,
-        [player_id, season],
+        [player_id, season, as_of or date.max],
     ).fetchall()
     if not rows:
         return None
@@ -1060,12 +1078,19 @@ def build_hr_spray(
 
     points: list[SpatialPoint] = []
     for _name, hc_x, hc_y, dist in rows:
+        if hc_x is None or hc_y is None:
+            continue
         x = round((hc_x - _HC_X0) * _HC_SCALE, 1)
         y = round((_HC_Y0 - hc_y) * _HC_SCALE, 1)
         label = f"{dist:.0f} ft" if (dist is not None and dist == longest) else None
         points.append(SpatialPoint(x=x, y=y, kind="home_run", value=dist, label=label))
+    if not points:
+        return None
 
-    n = len(points)
+    n = len(rows)  # every homer counts; one with no landing spot is counted, not drawn
+    note = "Landing direction · distance = Statcast hit_distance_sc (true carry)"
+    if n > len(points):
+        note += f" · {n - len(points)} without a landing spot not drawn"
     name = _display_name(name_raw, str(player_id))
     ctx = ""
     if longest is not None:
@@ -1083,7 +1108,7 @@ def build_hr_spray(
         coverage=f"{season} season",
         handedness="All",
         park="All parks",
-        note="Landing direction · distance = Statcast hit_distance_sc (true carry)",
+        note=note,
         source="Baseball Savant",
         headline=f"{name} {season} home runs ({n})",
         claim_scope=f"{season} season",
@@ -1136,7 +1161,7 @@ def build_spatial(
         card: A key in :data:`SPATIAL_BUILDERS`.
         player_id: MLBAM id.
         season: Season year.
-        as_of: Card date; defaults to the last stored game of the season.
+        as_of: Card date; later games are left out. Defaults to the last stored game.
 
     Returns:
         The built ``SpatialDataset``, or ``None`` when the data is insufficient.
@@ -1169,7 +1194,7 @@ def emit_spatial_candidate(
         card: A registered spatial card name.
         player_id: MLBAM id.
         season: Season year.
-        as_of: Card date; defaults to the last stored game of the season.
+        as_of: Card date; later games are left out. Defaults to the last stored game.
         novelty_score: Score for the emit threshold (explicit requests default high).
 
     Returns:

@@ -11,6 +11,7 @@ import pytest
 
 from padres_analytics.detect.candidates import SpatialDataset
 from padres_analytics.detect.spatial import (
+    SPATIAL_BUILDERS,
     build_arsenal,
     build_bat_speed,
     build_hot_cold,
@@ -18,6 +19,7 @@ from padres_analytics.detect.spatial import (
     build_launch,
     build_release,
     build_rolling,
+    build_spatial,
     build_spray,
     build_swing_take,
     build_zone,
@@ -370,7 +372,6 @@ def test_bat_speed_none_without_swings(padres_db: duckdb.DuckDBPyConnection) -> 
 
 def test_build_spatial_dispatch(padres_db: duckdb.DuckDBPyConnection) -> None:
     """The registry dispatches by card name and rejects unknown cards."""
-    from padres_analytics.detect.spatial import build_spatial
 
     for i in range(60):
         _insert(padres_db, ab=i + 1, events="single")
@@ -612,3 +613,34 @@ def test_a_first_reply_meets_the_digit_audit_and_reaches_the_referee(
     assert (
         build_packet(padres_db, draft_id=draft_id).first_reply == "Where each ball in play landed."
     )
+
+
+def test_a_card_reads_nothing_after_its_date(padres_db: duckdb.DuckDBPyConnection) -> None:
+    for ab in range(1, 31):
+        _insert(padres_db, ab=ab, events="home_run", hc_x=80.0, hc_y=100.0)
+        _insert_pitch(padres_db, ab=ab)
+        _insert_batter_pitch(padres_db, ab=ab, bs=72.0)
+    for card in SPATIAL_BUILDERS:
+        assert build_spatial(padres_db, card, 1, 2024, as_of=date(2024, 5, 1)) is not None, card
+        assert build_spatial(padres_db, card, 1, 2024, as_of=date(2024, 4, 30)) is None, card
+
+
+def test_a_homer_without_a_landing_spot_still_counts(padres_db: duckdb.DuckDBPyConnection) -> None:
+    _insert(padres_db, ab=1, events="home_run", hc_x=80.0, hc_y=100.0)
+    _insert(padres_db, ab=2, events="home_run", hc_x=None, hc_y=None)
+    d = build_hr_spray(padres_db, 1, 2024)
+    assert d is not None and d.hero is not None
+    assert (d.hero["value"], len(d.points)) == ("2", 1)
+    assert "1 without a landing spot" in (d.note or "")
+
+
+def test_a_switch_hitters_balls_are_judged_by_the_side_he_batted_from(
+    padres_db: duckdb.DuckDBPyConnection,
+) -> None:
+    # two pulled balls batting left (right field), one pulled ball batting right (left field)
+    _insert(padres_db, ab=1, stand="R", hc_x=80.0, hc_y=100.0)
+    _insert(padres_db, ab=2, stand="L", hc_x=170.0, hc_y=100.0)
+    _insert(padres_db, ab=3, stand="L", hc_x=170.0, hc_y=100.0)
+    d = build_spray(padres_db, 1, 2024)
+    assert d is not None and d.hero is not None
+    assert (d.hero["value"], d.hero["side"]) == ("100%", "right")

@@ -106,6 +106,16 @@ def _padres_pitcher(
     return int(best_id), name, line
 
 
+def game_day(feed: dict[str, Any]) -> date:
+    """The game's official date, or today when the feed does not say.
+
+    A night game runs past midnight and a replayed one is long over, so the clock is not
+    the game's date.
+    """
+    day = ((feed.get("gameData", {}) or {}).get("datetime", {}) or {}).get("officialDate")
+    return date.fromisoformat(day) if day else date.today()
+
+
 def live_angle(
     feed: dict[str, Any],
     *,
@@ -118,7 +128,7 @@ def live_angle(
     Args:
         feed: A GUMBO ``feed/live`` payload.
         team_id: The Padres' MLB team id (overridable for tests).
-        as_of: Card date; defaults to today.
+        as_of: Card date; defaults to the game's official date.
         photo_resolver: Optional ``pid -> data: URI`` for the pitcher headshot.
             Injected so tests stay network-free; left None means no photo.
 
@@ -198,7 +208,7 @@ def live_angle(
         reliability=0.5,
         interest=float(csw),
         confidence="moderate",
-        as_of=as_of or date.today(),
+        as_of=as_of or game_day(feed),
         panels=[
             PanelSpec(
                 "hero",
