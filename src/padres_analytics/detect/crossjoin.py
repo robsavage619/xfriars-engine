@@ -93,16 +93,20 @@ war_window AS (
 )
 SELECT
     ra.gm,
+    -- Rounded twice: a float sum on a .x5 edge otherwise prints a different digit each run.
     MIN(ra.season)                                                              AS era_start,
     MAX(ra.season)                                                              AS era_end,
-    ROUND(SUM(CASE WHEN ww.direction = 'acquired'   THEN ww.war_5yr ELSE 0 END), 1) AS acq_5yr,
-    ROUND(SUM(CASE WHEN ww.direction = 'surrendered' THEN ww.war_5yr ELSE 0 END), 1) AS sur_5yr,
-    ROUND(SUM(CASE
+    ROUND(ROUND(SUM(
+        CASE WHEN ww.direction = 'acquired'    THEN ww.war_5yr ELSE 0 END), 6), 1) AS acq_5yr,
+    ROUND(ROUND(SUM(
+        CASE WHEN ww.direction = 'surrendered' THEN ww.war_5yr ELSE 0 END), 6), 1) AS sur_5yr,
+    ROUND(ROUND(SUM(CASE
                   WHEN ww.direction = 'acquired'    THEN  ww.war_5yr
                   WHEN ww.direction = 'surrendered' THEN -ww.war_5yr
                   ELSE 0
-              END), 1)                                                           AS net_5yr,
-    ROUND(SUM(CASE WHEN ww.direction = 'acquired' THEN ww.rep_5yr ELSE -ww.rep_5yr END), 1)
+              END), 6), 1)                                                           AS net_5yr,
+    ROUND(ROUND(SUM(
+        CASE WHEN ww.direction = 'acquired' THEN ww.rep_5yr ELSE -ww.rep_5yr END), 6), 1)
                                                                                 AS net_rep_5yr,
     SUM(ww.unsplit)                                                             AS unsplit
 FROM war_window ww
