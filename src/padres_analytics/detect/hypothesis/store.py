@@ -40,7 +40,7 @@ class Outcome:
 
 
 def enqueue(conn: duckdb.DuckDBPyConnection, specs: list[HypothesisSpec], as_of: date) -> int:
-    """Insert proposed specs into the queue, skipping ones already pending.
+    """Insert proposed specs into the queue, skipping ones pending or tested for this date.
 
     Args:
         conn: Write-mode connection.
@@ -54,11 +54,12 @@ def enqueue(conn: duckdb.DuckDBPyConnection, specs: list[HypothesisSpec], as_of:
     for spec in specs:
         h = spec.spec_hash()
         existing = conn.execute(
-            "SELECT 1 FROM hypothesis_queue WHERE spec_hash = ? AND status = 'pending'",
-            [h],
+            "SELECT 1 FROM hypothesis_queue WHERE spec_hash = ? "
+            "AND (status = 'pending' OR as_of = ?)",
+            [h, as_of],
         ).fetchone()
         if existing:
-            logger.debug("enqueue: %s already pending — skipping", h)
+            logger.debug("enqueue: %s already explored, skipping", h)
             continue
         conn.execute(
             """

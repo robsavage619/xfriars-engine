@@ -52,6 +52,13 @@ def test_to_metric_spec_drops_bad_lenses() -> None:
 # ── store roundtrip ──────────────────────────────────────────────────────────
 
 
+def test_a_proposal_tested_today_is_not_queued_again(padres_db: duckdb.DuckDBPyConnection) -> None:
+    store.enqueue(padres_db, [_spec()], AS_OF)
+    store.mark_processed(padres_db, _spec().spec_hash())
+    assert store.enqueue(padres_db, [_spec()], AS_OF) == 0
+    assert store.enqueue(padres_db, [_spec()], AS_OF + timedelta(days=1)) == 1
+
+
 def test_enqueue_dedups_pending(padres_db: duckdb.DuckDBPyConnection) -> None:
     assert store.enqueue(padres_db, [_spec()], AS_OF) == 1
     assert store.enqueue(padres_db, [_spec()], AS_OF) == 0
