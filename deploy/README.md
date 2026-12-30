@@ -13,6 +13,7 @@ Nothing here is installed or loaded by the repo. These are the files and the ste
 | `com.savage.padres-rights-import.plist` | Runs `pad lab import-trade-lab` Sundays at 06:00 against the Trade Lab checkout beside this one. Rows already stored add nothing; a missing or locked Trade Lab file exits 2 into `data/rights-import.log`. |
 | `com.savage.padres-league-transactions.plist` | Runs `pad lab load-transactions --days 7` at 05:30. Copy of the file installed on the machine. |
 | `com.savage.padres-milb-daily.plist` | Runs `pad lab load-milb --days 3` at 06:30 into `data/milb-daily.log`. Copy of the installed file. |
+| `com.savage.padres-nightly-loads.plist` | Runs `nightly-loads.sh` at 04:30: the feeds the sync leaves out (leaders, lineups, affiliate hitting, daily stance and arm angle, minor-league pitches; more on Sundays and in October). It runs from a second checkout, `~/Projects/padres-loads`, and writes to the live database. Does nothing from November 11 to March 14. Log in `data/nightly-loads.log`. |
 | `com.savage.padres-lab-ops.plist` | Runs `deploy/lab-ops-alert.sh` at 08:00: `pad lab ops`, then a macOS notification and a non-zero exit when any feed, snapshot or backup is stale. Log in `data/lab-ops.log`. |
 | `com.savage.padres-roster-snapshot.plist`, `com.savage.padres-roster-snapshot-all.plist` | Run `pad roster snapshot` and `pad roster snapshot-all` twice a day (10:00 and 16:00; 10:20 and 16:20). Copies of the installed files. |
 | `com.savage.padres-availability-freeze.plist` | Runs `pad lab freeze-availability` at 11:00. Copy of the installed file. |
@@ -55,6 +56,17 @@ The lab backup is installed the same way, with its own label:
 sed "s|__HOME__|$HOME|g" deploy/com.savage.padres-lab-backup.plist > ~/Library/LaunchAgents/com.savage.padres-lab-backup.plist
 launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.savage.padres-lab-backup.plist
 ```
+
+The nightly loads run from their own checkout, so updating them does not change the engine the Studio runs:
+
+```bash
+git clone ~/Projects/padres-analytics ~/Projects/padres-loads
+cd ~/Projects/padres-loads && uv sync --no-dev --frozen
+sed "s|__HOME__|$HOME|g" deploy/com.savage.padres-nightly-loads.plist > ~/Library/LaunchAgents/com.savage.padres-nightly-loads.plist
+launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.savage.padres-nightly-loads.plist
+```
+
+After a schema change, update this checkout together with the engine: a write to a store on another schema is refused.
 
 The weekly rights import installs the same way with the label `com.savage.padres-rights-import`; check first that the Trade Lab file in the plist exists on the machine.
 

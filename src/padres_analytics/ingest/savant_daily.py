@@ -35,6 +35,16 @@ BASE = "https://baseballsavant.mlb.com"
 DELAY_SECONDS = 2.0
 
 
+class DayFailedError(RuntimeError):
+    """One day would not load. ``day`` is that day; the days before it are stored."""
+
+    def __init__(self, day: date, rows: int, why: Exception) -> None:
+        """Keep the day so a caller can go on after it."""
+        super().__init__(f"stopped at {day} with {rows} rows stored: {why}")
+        self.day = day
+        self.rows = rows
+
+
 @dataclass(frozen=True)
 class Feed:
     """One day-filtered page. ``columns`` maps the CSV's names to the table's.
@@ -183,7 +193,7 @@ def ingest_days(
 
     Raises:
         ValueError: The range is empty, or starts before Savant's coverage.
-        RuntimeError: A day failed, or came back too thin for its games. Earlier days stay.
+        DayFailedError: A day failed, or came back too thin for its games. Earlier days stay.
     """
     first = start
     if first is None:
@@ -211,7 +221,7 @@ def ingest_days(
                 _store(conn, feed, day, rows)
             except (httpx.HTTPError, ValueError) as exc:
                 logger.error("%s %s failed: %s", feed.table, day, exc)
-                raise RuntimeError(f"stopped at {day} with {written} rows stored: {exc}") from exc
+                raise DayFailedError(day, written, exc) from exc
             written += len(rows)
             if not rows:
                 # The schedule holds finished games only, so with none after this day it cannot

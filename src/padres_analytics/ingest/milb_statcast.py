@@ -23,6 +23,8 @@ from pathlib import Path
 import duckdb
 import httpx
 
+from padres_analytics.ingest.runs import ShortReplyError, refuse_short
+
 logger = logging.getLogger(__name__)
 
 SEARCH = "https://baseballsavant.mlb.com/statcast-search-minors/csv"
@@ -95,6 +97,7 @@ def load_day(conn: duckdb.DuckDBPyConnection, day: date, text: str) -> int:
         path.write_text(text, encoding="utf-8")
         source = f"read_csv('{path}', all_varchar=true, header=true, delim=',', quote='\"')"
         conn.execute(f"CREATE TABLE IF NOT EXISTS pitches AS FROM {source} LIMIT 0")
+        refuse_short(conn, "pitches", "game_date = ?", [day.isoformat()], n)
         conn.execute("BEGIN")
         try:
             conn.execute("DELETE FROM pitches WHERE game_date = ?", [day.isoformat()])
@@ -162,8 +165,19 @@ def load_season(
     *,
     fetch: Fetch = fetch_day,
     delay_seconds: float = DELAY_SECONDS,
-) -> None:
+    refresh_from: date | None = None,
+) -> dict[date, str]:
     """Load every scheduled day of a season that is not stored yet.
+
+    Args:
+        conn: Connection to the loader's own file.
+        season: Season year; its schedule must be stored.
+        fetch: ``day -> CSV text``; injectable for offline tests.
+        delay_seconds: Pause between requests.
+        refresh_from: Ask again for stored days from here on. Savant files some games late.
+
+    Returns:
+        The days that failed and why.
 
     Raises:
         RuntimeError: After :data:`MAX_FAILURES` failed days in a row.
@@ -172,22 +186,25 @@ def load_season(
         r[0]
         for r in conn.execute(
             "SELECT DISTINCT game_date FROM games WHERE year(game_date) = ? "
-            "AND game_date NOT IN (SELECT game_date FROM days) ORDER BY 1",
-            [season],
+            "AND game_date NOT IN (SELECT game_date FROM days WHERE game_date < ?) ORDER BY 1",
+            [season, refresh_from or date.max],
         ).fetchall()
     ]
     failures = 0
+    failed: dict[date, str] = {}
     for i, day in enumerate(days, 1):
         try:
             n = load_day(conn, day, fetch(day))
             failures = 0
             logger.info("%s (%d/%d): %d pitches", day, i, len(days), n)
-        except (httpx.HTTPError, ValueError, duckdb.Error) as exc:
+        except (httpx.HTTPError, ValueError, ShortReplyError, duckdb.Error) as exc:
             failures += 1
+            failed[day] = str(exc)
             logger.error("%s failed: %s", day, exc)
             if failures >= MAX_FAILURES:
                 raise RuntimeError(f"{failures} days failed in a row") from exc
         time.sleep(delay_seconds)
+    return failed
 
 
 def check_season(conn: duckdb.DuckDBPyConnection, season: int) -> None:
