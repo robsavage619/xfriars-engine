@@ -22,6 +22,7 @@ _TEAM_SEASONS = re.compile(
 
 # module path (relative to src/padres_analytics) -> why it may read a raw table.
 ALLOWLIST: dict[str, str] = {
+    "ingest/milb_statcast.py": "its own file's schedule table, not the history table in padres.db",
     "detect/offseason.py": "reads retrosheet_transactions, which has no conformed view",
     "detect/drought.py": "Padres one-run records from games; one club, no team sums",
     "detect/historical.py": "Padres results on a calendar date from games; one club, no team sums",
