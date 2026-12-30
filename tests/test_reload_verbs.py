@@ -29,7 +29,7 @@ def test_league_events_without_a_leaderboard_fails(cli_db) -> None:
 def test_league_pitching_covers_every_team_and_season(cli_db, monkeypatch) -> None:
     calls: list[tuple[int, int]] = []
 
-    def _fake(conn, start, end, team_id):
+    def _fake(conn, start, end, team_id, stints):
         calls.append((start, team_id))
         return 0 if (start, team_id) == (2011, 2) and fail else 3
 

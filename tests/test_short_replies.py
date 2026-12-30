@@ -19,7 +19,7 @@ class Client:
     """The MLB client with canned answers; each attribute is a list, or an error to raise."""
 
     def __init__(self, **answers: Any) -> None:
-        self.answers = answers
+        self.answers = {"traded_stints": {}} | answers
 
     def __enter__(self) -> Client:
         return self
@@ -205,3 +205,36 @@ def test_a_loader_that_never_said_is_not_a_loader_that_wrote_none(
     flags = {s["source"]: s["flags"] for s in got["sources"]}  # type: ignore[union-attr, index]
     assert "NO_ROWS" in flags["silent"] and flags["failed-check"][0] == "CHECK_FAILED"
     assert got["fail"] is True
+
+
+@pytest.mark.parametrize(
+    ("ingest", "lists", "table", "column"),
+    [
+        (mlb_api.ingest_player_seasons, "team_season_hitting", "batting", "pa"),
+        (mlb_api.ingest_pitcher_seasons, "team_season_pitching", "pitching", "so"),
+    ],
+)
+def test_a_traded_players_stint_the_team_list_leaves_out_is_stored(
+    padres_db: duckdb.DuckDBPyConnection,
+    answers: Any,
+    ingest: Any,
+    lists: str,
+    table: str,
+    column: str,
+) -> None:
+    def row(player_id: int, n: int) -> dict[str, Any]:
+        base = _hitters(1, pa=n)[0] | dict.fromkeys(
+            ["gs", "wins", "losses", "saves", "hbp", "er", "tbf"], n
+        )
+        return base | dict.fromkeys(["ip", "era", "whip"], "1.0") | {"player_id": player_id}
+
+    # Player 1 is in the team list and the stints; player 2 left and is only in the stints.
+    answers(
+        **{lists: [row(1, 10)]},
+        traded_stints={135: [row(1, 99), row(2, 20)], 111: [row(2, 5)]},
+        league_pitching_constant={"fip_const": 3.1, "lg_era": 4.0, "lg_ip": 1.0},
+    )
+    ingest(padres_db, 2025, 2025, 135)
+    assert padres_db.execute(
+        f"SELECT player_id, {column} FROM player_season_{table} ORDER BY 1"
+    ).fetchall() == [(1, 10), (2, 20)]

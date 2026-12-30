@@ -79,6 +79,62 @@ class MlbApiError(RuntimeError):
     """Raised when the MLB Stats API returns an error."""
 
 
+def _hitting_row(player: dict[str, Any], st: dict[str, Any]) -> dict[str, Any]:
+    def _i(key: str) -> int:
+        try:
+            return int(st.get(key, 0) or 0)
+        except (ValueError, TypeError):
+            return 0
+
+    return {
+        "player_id": player.get("id"),
+        "player_name": player.get("fullName"),
+        "games": _i("gamesPlayed"),
+        "pa": _i("plateAppearances"),
+        "ab": _i("atBats"),
+        "runs": _i("runs"),
+        "hits": _i("hits"),
+        "doubles": _i("doubles"),
+        "triples": _i("triples"),
+        "hr": _i("homeRuns"),
+        "rbi": _i("rbi"),
+        "sb": _i("stolenBases"),
+        "bb": _i("baseOnBalls"),
+        "so": _i("strikeOuts"),
+        "avg": str(st.get("avg", "") or ""),
+        "obp": str(st.get("obp", "") or ""),
+        "slg": str(st.get("slg", "") or ""),
+        "ops": str(st.get("ops", "") or ""),
+    }
+
+
+def _pitching_row(player: dict[str, Any], st: dict[str, Any]) -> dict[str, Any]:
+    def _i(key: str) -> int:
+        try:
+            return int(st.get(key, 0) or 0)
+        except (ValueError, TypeError):
+            return 0
+
+    return {
+        "player_id": player.get("id"),
+        "player_name": player.get("fullName"),
+        "games": _i("gamesPlayed"),
+        "gs": _i("gamesStarted"),
+        "wins": _i("wins"),
+        "losses": _i("losses"),
+        "saves": _i("saves"),
+        "so": _i("strikeOuts"),
+        "bb": _i("baseOnBalls"),
+        "hr": _i("homeRuns"),
+        "hbp": _i("hitByPitch"),
+        "er": _i("earnedRuns"),
+        "tbf": _i("battersFaced"),
+        "ip": str(st.get("inningsPitched", "") or ""),
+        "era": str(st.get("era", "") or ""),
+        "whip": str(st.get("whip", "") or ""),
+    }
+
+
 class MlbStatsClient:
     """Thin wrapper around the MLB Stats API.
 
@@ -715,39 +771,10 @@ class MlbStatsClient:
             hydrate="person",
         )
         splits = data.get("stats", [{}])[0].get("splits", [])
-        out = []
-        for s in splits:
-            player = s.get("player") or s.get("person") or {}
-            st = s.get("stat", {})
-
-            def _i(key: str, st: dict = st) -> int:
-                try:
-                    return int(st.get(key, 0) or 0)
-                except (ValueError, TypeError):
-                    return 0
-
-            out.append(
-                {
-                    "player_id": player.get("id"),
-                    "player_name": player.get("fullName"),
-                    "games": _i("gamesPlayed"),
-                    "pa": _i("plateAppearances"),
-                    "ab": _i("atBats"),
-                    "runs": _i("runs"),
-                    "hits": _i("hits"),
-                    "doubles": _i("doubles"),
-                    "triples": _i("triples"),
-                    "hr": _i("homeRuns"),
-                    "rbi": _i("rbi"),
-                    "sb": _i("stolenBases"),
-                    "bb": _i("baseOnBalls"),
-                    "so": _i("strikeOuts"),
-                    "avg": str(st.get("avg", "") or ""),
-                    "obp": str(st.get("obp", "") or ""),
-                    "slg": str(st.get("slg", "") or ""),
-                    "ops": str(st.get("ops", "") or ""),
-                }
-            )
+        out = [
+            _hitting_row(s.get("player") or s.get("person") or {}, s.get("stat", {}))
+            for s in splits
+        ]
         logger.info("team_season_hitting: team=%d season=%d -> %d", team_id, season, len(out))
         return out
 
@@ -877,37 +904,10 @@ class MlbStatsClient:
             hydrate="person",
         )
         splits = data.get("stats", [{}])[0].get("splits", [])
-        out = []
-        for s in splits:
-            player = s.get("player") or s.get("person") or {}
-            st = s.get("stat", {})
-
-            def _i(key: str, st: dict = st) -> int:
-                try:
-                    return int(st.get(key, 0) or 0)
-                except (ValueError, TypeError):
-                    return 0
-
-            out.append(
-                {
-                    "player_id": player.get("id"),
-                    "player_name": player.get("fullName"),
-                    "games": _i("gamesPlayed"),
-                    "gs": _i("gamesStarted"),
-                    "wins": _i("wins"),
-                    "losses": _i("losses"),
-                    "saves": _i("saves"),
-                    "so": _i("strikeOuts"),
-                    "bb": _i("baseOnBalls"),
-                    "hr": _i("homeRuns"),
-                    "hbp": _i("hitByPitch"),
-                    "er": _i("earnedRuns"),
-                    "tbf": _i("battersFaced"),
-                    "ip": str(st.get("inningsPitched", "") or ""),
-                    "era": str(st.get("era", "") or ""),
-                    "whip": str(st.get("whip", "") or ""),
-                }
-            )
+        out = [
+            _pitching_row(s.get("player") or s.get("person") or {}, s.get("stat", {}))
+            for s in splits
+        ]
         logger.info("team_season_pitching: team=%d season=%d -> %d", team_id, season, len(out))
         return out
 
@@ -1024,6 +1024,41 @@ class MlbStatsClient:
             out.extend(page)
         if len(out) != total:
             raise MlbApiError(f"PAGING: got {len(out)} of {total} splits")
+        return out
+
+    def traded_stints(self, group: str, season: int) -> dict[int, list[dict[str, Any]]]:
+        """Per-club season lines of every player who played for more than one club.
+
+        A team list can leave such a player out for a club he left, and the league list holds
+        only his combined line, so his own record is the source for the split.
+
+        Args:
+            group: ``hitting`` or ``pitching``.
+            season: 4-digit year.
+
+        Returns:
+            Rows shaped like the team list's, keyed by team id.
+        """
+        parse = _hitting_row if group == "hitting" else _pitching_row
+        listed, moved = set(), set()
+        for g in ("hitting", "pitching"):
+            for s in self.stat_splits(g, 1, season):
+                if g == group:
+                    listed.add(s["player"]["id"])
+                # A hitter who changed clubs may have pitched for only one of them.
+                if (s.get("numTeams") or 1) > 1:
+                    moved.add(s["player"]["id"])
+        ids = [str(i) for i in sorted(listed & moved)]
+        hydrate = f"stats(group=[{group}],type=[season],season={season},gameType=R)"
+        out: dict[int, list[dict[str, Any]]] = {}
+        for i in range(0, len(ids), 50):
+            data = self._get("people", personIds=",".join(ids[i : i + 50]), hydrate=hydrate)
+            for person in data.get("people", []):
+                for block in person.get("stats", []):
+                    for s in block.get("splits", []):
+                        if team := (s.get("team") or {}).get("id"):
+                            out.setdefault(team, []).append(parse(person, s.get("stat", {})))
+        logger.info("traded_stints: group=%s season=%d players=%d", group, season, len(ids))
         return out
 
     def milb_game_log(
@@ -1263,11 +1298,27 @@ def ingest_transactions(
     return len(rows)
 
 
+def _with_traded(
+    client: MlbStatsClient,
+    group: str,
+    season: int,
+    team_id: int,
+    rows: list[dict[str, Any]],
+    stints: dict[int, dict[int, list[dict[str, Any]]]],
+) -> list[dict[str, Any]]:
+    """Add the club's traded players that its team list lacks; ``stints`` caches by season."""
+    if season not in stints:
+        stints[season] = client.traded_stints(group, season)
+    listed = {r["player_id"] for r in rows}
+    return rows + [r for r in stints[season].get(team_id, []) if r["player_id"] not in listed]
+
+
 def ingest_player_seasons(
     conn: duckdb.DuckDBPyConnection,
     start_season: int,
     end_season: int,
     team_id: int = PADRES_TEAM_ID,
+    stints: dict[int, dict[int, list[dict[str, Any]]]] | None = None,
 ) -> int:
     """Ingest a franchise's full player-season hitting history into main.
 
@@ -1280,6 +1331,7 @@ def ingest_player_seasons(
         start_season: First year (Padres franchise began 1969).
         end_season: Last year (inclusive).
         team_id: MLB team ID (default Padres).
+        stints: Traded players' lines already fetched, shared across clubs.
 
     Returns:
         Total player-season rows written.
@@ -1299,6 +1351,7 @@ def ingest_player_seasons(
         )
         """
     )
+    stints = {} if stints is None else stints
     total = 0
     failed: list[str] = []
     source = f"mlb-stats-api/team_season_hitting/{team_id}"
@@ -1307,6 +1360,7 @@ def ingest_player_seasons(
             for season in range(start_season, end_season + 1):
                 try:
                     rows = client.team_season_hitting(team_id, season)
+                    rows = _with_traded(client, "hitting", season, team_id, rows, stints)
                     refuse_short(
                         conn,
                         "player_season_batting",
@@ -1375,6 +1429,7 @@ def ingest_pitcher_seasons(
     start_season: int,
     end_season: int,
     team_id: int = PADRES_TEAM_ID,
+    stints: dict[int, dict[int, list[dict[str, Any]]]] | None = None,
 ) -> int:
     """Ingest a franchise's full pitcher-season history into main.
 
@@ -1383,6 +1438,7 @@ def ingest_pitcher_seasons(
         start_season: First year.
         end_season: Last year (inclusive).
         team_id: MLB team ID.
+        stints: Traded players' lines already fetched, shared across clubs.
 
     Returns:
         Total pitcher-season rows written.
@@ -1410,6 +1466,7 @@ def ingest_pitcher_seasons(
         )
         """
     )
+    stints = {} if stints is None else stints
     total = 0
     failed: list[str] = []
     source = f"mlb-stats-api/team_season_pitching/{team_id}"
@@ -1429,6 +1486,7 @@ def ingest_pitcher_seasons(
                     failed.append(f"{season} constant: {exc}")
                 try:
                     rows = client.team_season_pitching(team_id, season)
+                    rows = _with_traded(client, "pitching", season, team_id, rows, stints)
                     refuse_short(
                         conn,
                         "player_season_pitching",
@@ -2099,9 +2157,10 @@ def ingest_league_player_seasons(
         end_season,
         delay_seconds,
     )
+    stints: dict[int, dict[int, list[dict[str, Any]]]] = {}
     for i, team_id in enumerate(teams, start=1):
         try:
-            n = ingest_player_seasons(conn, start_season, end_season, team_id)
+            n = ingest_player_seasons(conn, start_season, end_season, team_id, stints)
             tally["rows"] += n
             tally["teams"] += 1
         except Exception as exc:
@@ -2142,9 +2201,10 @@ def ingest_league_pitcher_seasons(
         ``{"teams": n, "failed": n, "rows": n}``.
     """
     tally = {"teams": 0, "failed": 0, "rows": 0}
+    stints: dict[int, dict[int, list[dict[str, Any]]]] = {}
     for team_id in league_team_ids(conn):
         try:
-            n = ingest_pitcher_seasons(conn, season, season, team_id)
+            n = ingest_pitcher_seasons(conn, season, season, team_id, stints)
             if not n:  # an API error is logged and skipped inside, so it shows as no rows
                 raise RuntimeError("no pitcher rows")
             tally["rows"] += n
