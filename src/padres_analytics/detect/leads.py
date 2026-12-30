@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import statistics
 from dataclasses import dataclass
 from datetime import date
@@ -205,6 +206,9 @@ def _movers(
     for i, col in enumerate(cols, start=2):
         by: dict[int, dict[int, float]] = {}
         for row in rows:
+            # The 2026 zone is the challenge system's: chase from before it is another measure.
+            if col == "chase_percent" and int(row[1]) < 2026 <= season:
+                continue
             if row[i] is not None:
                 by.setdefault(int(row[0]), {})[int(row[1])] = float(row[i])
         if _runs_backwards(by, season):
@@ -472,7 +476,7 @@ def _candidate_leads(conn: duckdb.DuckDBPyConnection, season: int, today: date) 
         SELECT candidate_id, subject, as_of, facts_json, novelty_score, detector, claim_scope
         FROM (
             SELECT * FROM stat_candidates
-            WHERE status != 'superseded'
+            WHERE status != 'superseded' AND as_of <= ?
             QUALIFY ROW_NUMBER() OVER (
                 PARTITION BY detector, COALESCE(subject, candidate_id)
                 ORDER BY ingested_at DESC, as_of DESC, candidate_id
@@ -480,7 +484,8 @@ def _candidate_leads(conn: duckdb.DuckDBPyConnection, season: int, today: date) 
         )
         WHERE status = 'new'
         ORDER BY novelty_score DESC, candidate_id
-        """
+        """,
+        [today],
     ).fetchall()
     if not rows:
         return []
@@ -559,6 +564,20 @@ def by_subject_turns(leads: list[Lead]) -> list[Lead]:
     return [turn[-1] for turn in sorted(turns, key=lambda x: x[:3])]
 
 
+def by_information() -> bool:
+    """True when ``PADRES_RANKING=information`` asks for the challenger order."""
+    return os.environ.get("PADRES_RANKING", "").strip().lower() == "information"
+
+
+def in_order(conn: duckdb.DuckDBPyConnection, leads: list[Lead]) -> list[Lead]:
+    """Leads in the order in use: strongest first by turns, or the challenger's."""
+    if not by_information():
+        return by_subject_turns(leads)
+    from padres_analytics.detect.information import rank
+
+    return [r.lead for r in rank(conn, leads)]
+
+
 def scout(conn: duckdb.DuckDBPyConnection, season: int, *, as_of: date | None = None) -> list[Lead]:
     """Cast the net: every distinct claim, one turn per subject, strongest first.
 
@@ -567,7 +586,7 @@ def scout(conn: duckdb.DuckDBPyConnection, season: int, *, as_of: date | None = 
     filling the top of the list.
     """
     found = _candidate_leads(conn, season, as_of or date.today()) + _flags(conn, season)
-    return by_subject_turns(found)
+    return in_order(conn, found)
 
 
 def digest(leads: list[Lead], as_of: date) -> str:

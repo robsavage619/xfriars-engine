@@ -25,6 +25,9 @@ ALLOWLIST: dict[str, str] = {
     "detect/offseason.py": "reads retrosheet_transactions, which has no conformed view",
     "detect/drought.py": "Padres one-run records from games; one club, no team sums",
     "detect/historical.py": "Padres results on a calendar date from games; one club, no team sums",
+    "detect/information.py": (
+        "Padres full-season win totals from lahman_teams; the conformed views carry no wins"
+    ),
     "study/plate_appearances.py": (
         "league season totals from lahman_batting, summed over every stint; the conformed "
         "views carry no batting lines"

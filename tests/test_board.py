@@ -268,3 +268,13 @@ def test_the_board_shows_each_player_once_before_any_second_claim(
     rows = list_leads(padres_db)
     assert n == len(rows) == 4  # three claims per player at most, duplicates counted once
     assert [r["subject"] for r in rows] == ["Tatis", "Fermin", "Tatis", "Tatis"]
+
+
+def test_a_failed_refresh_keeps_the_last_good_leads(padres_db: duckdb.DuckDBPyConnection) -> None:
+    good = [Lead("Machado", "down_year", "Machado: .609 OPS", "dig in", 0.64)]
+    add_leads(padres_db, good)
+    add_leads(padres_db, good)  # the same key is deleted and written again in one transaction
+    broken = replace(good[0], interest=None)  # type: ignore[arg-type]
+    with pytest.raises(TypeError):
+        add_leads(padres_db, [replace(good[0], subject="Tatis"), broken])
+    assert [x["subject"] for x in list_leads(padres_db)] == ["Machado"]

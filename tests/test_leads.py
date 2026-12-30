@@ -221,6 +221,26 @@ def test_a_percentile_that_runs_backwards_is_not_a_player_who_changed(padres_db)
     assert [x for x in _flags(padres_db, 2026) if x.kind == "mover"] == []
 
 
+def test_chase_is_not_compared_across_the_2026_zone(padres_db) -> None:
+    """The strike zone itself changed in 2026, so a new chase percentile is not his doing."""
+    _setup(padres_db)
+    for i in range(40):
+        for year, x in ((2023, 30 + i), (2024, 30 + i + i % 5 - 2), (2025, 30 + i)):
+            padres_db.execute(
+                "INSERT INTO statcast_batter_percentile_ranks (player_id, player_name, year, "
+                "chase_percent, ingested_at) VALUES (?,?,?,?,?)",
+                [500 + i, f"League, P{i}", year, x, _NOW],
+            )
+    for year, x in ((2024, 80), (2025, 80), (2026, 40)):
+        padres_db.execute(
+            "INSERT INTO statcast_batter_percentile_ranks (player_id, player_name, year, "
+            "chase_percent, ingested_at) VALUES (1,'Down, Star',?,?,?)",
+            [year, x, _NOW],
+        )
+
+    assert [x for x in _flags(padres_db, 2026) if x.kind == "mover"] == []
+
+
 def _candidate(
     conn,
     cid: str,
@@ -291,6 +311,16 @@ def test_scout_drops_claims_older_than_the_data(padres_db) -> None:
     leads = scout(padres_db, 2026, as_of=date(2026, 6, 20))
 
     assert not [x for x in leads if x.kind == "engine"]
+
+
+def test_a_replay_never_reads_a_claim_dated_after_it(padres_db) -> None:
+    _setup(padres_db)
+    _candidate(padres_db, "then", "SDP|race", {"season": 2026}, day=5)
+    _candidate(padres_db, "later", "SDP|race", {"season": 2026}, day=20)
+
+    leads = scout(padres_db, 2026, as_of=date(2026, 6, 6))
+
+    assert [x.headline for x in leads if x.kind == "engine"] == ["then"]
 
 
 def test_a_traded_players_current_ops_is_his_whole_season(padres_db) -> None:

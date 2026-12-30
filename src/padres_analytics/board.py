@@ -293,10 +293,26 @@ def add_leads(conn: duckdb.DuckDBPyConnection, leads: list[Lead], *, lane: str =
         leads: This writer's current leads.
         lane: ``"scout"`` for scout output, ``"candidates"`` for engine candidates.
 
+    The refresh is one transaction, so a failure part way leaves the last good list.
+
     Returns:
         Number of leads written.
     """
-    from padres_analytics.detect.leads import SCOUT_KINDS, by_subject_turns
+    from padres_analytics.detect.leads import in_order
+
+    ordered = in_order(conn, leads)
+    conn.begin()
+    try:
+        n = _refresh_leads(conn, ordered, lane)
+    except Exception:
+        conn.rollback()
+        raise
+    conn.commit()
+    return n
+
+
+def _refresh_leads(conn: duckdb.DuckDBPyConnection, leads: list[Lead], lane: str) -> int:
+    from padres_analytics.detect.leads import SCOUT_KINDS
 
     now = datetime.now(UTC)
     kinds = ",".join("?" * len(SCOUT_KINDS))
@@ -318,7 +334,7 @@ def add_leads(conn: duckdb.DuckDBPyConnection, leads: list[Lead], *, lane: str =
             legacy.add((subject, kind, _blank_figures(headline)))
     n = 0
     shown: dict[str, int] = {}
-    for lead in by_subject_turns(leads):
+    for lead in leads:
         lead_id = _id("claim", lead.subject, lead.claim or _blank_figures(lead.headline))
         if (
             lead_id in reviewed
@@ -340,7 +356,9 @@ def add_leads(conn: duckdb.DuckDBPyConnection, leads: list[Lead], *, lane: str =
                 # Stored 0-100: the Studio prints this column as a whole number.
                 round(lead.interest * 100, 1),
                 "new",
-                now,
+                # ponytail: the position rides in the microseconds, so the challenger order
+                # needs no schema change; add a position column if it becomes the default.
+                now.replace(microsecond=min(n, 999_999)),
             ],
         )
         n += 1
@@ -387,10 +405,15 @@ def list_leads(conn: duckdb.DuckDBPyConnection, status: str | None = None) -> li
     if status:
         sql += " WHERE status = ?"
         params.append(status)
-    # Every player's strongest claim before anyone's second.
-    sql += (
-        " ORDER BY row_number() OVER (PARTITION BY subject ORDER BY interest DESC), interest DESC"
-    )
+    from padres_analytics.detect.leads import by_information
+
+    if by_information():  # as written by the last refresh
+        sql += " ORDER BY microsecond(created_at), interest DESC"
+    else:  # Every player's strongest claim before anyone's second.
+        sql += (
+            " ORDER BY row_number() OVER (PARTITION BY subject ORDER BY interest DESC),"
+            " interest DESC"
+        )
     cols = ["lead_id", "subject", "kind", "headline", "explore", "interest", "status", "created_at"]
     return [dict(zip(cols, r, strict=True)) for r in conn.execute(sql, params).fetchall()]
 
