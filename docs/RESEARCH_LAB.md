@@ -2,6 +2,8 @@
 
 **Research charter · Revised December 13, 2026 · Proposed operating model**
 
+The project charter's first rule applies here: [accuracy comes first](../CLAUDE.md#charter-accuracy-comes-first).
+
 If San Diego can make one move before the deadline, what should it be willing to give up, and when should it walk away?
 
 The lab should be able to defend an answer on the morning of the decision, preserve the information it used and revisit the call after the season. It should do that even if we never write the article. A reader gets to see what we learned, where we disagree and what would change our minds.

@@ -2,7 +2,18 @@
 
 Engine behind @xFriars. Deterministic SQL-first stat detection, rendered as narrative infographics. Rob's global conventions (`~/.claude/CLAUDE.md`) apply; this is the project overlay.
 
-## The one rule that outranks everything
+## Charter: accuracy comes first
+
+Data accuracy is the life of this project. One wrong number can cost followers and sink the whole thing. It ranks above cadence, growth, features and design.
+
+- **When in doubt, hold.** A missed post costs little. A wrong one costs credibility.
+- **Correct math on bad data is still wrong.** Before a claim, the data under it must be complete for the players, clubs and seasons it names, and current to the date it claims. A load that reports success is not proof. Compare stored totals with the source's own league totals.
+- **Say what was checked and what was not.** A gap, a stale feed or an unverified total is stated up front and never worked around quietly.
+- **A wrong number that got out is corrected openly**, and its cause gets a test or a gate so it cannot recur.
+
+The case behind rule two, December 30, 2026: 2024 and 2025 season lines were thousands of plate appearances short of the league totals, because team lists left out traded players. The loads had reported success and `pa-check` passed. Affiliate hitting had also been frozen since June.
+
+## The first rule of the engine
 
 **Claude never computes stats; Claude only writes voice.** Every number comes from SQL detectors + the scan engine, lands in `facts_json`, and is immutable from there. The caption writer receives pre-verified facts and may not add, recompute, or upgrade the scope of any claim. `tweets/verify.py` enforces this structurally (digit audit + scope guard). A single digit mismatch between rendered PNG and `facts_json` aborts the draft.
 
