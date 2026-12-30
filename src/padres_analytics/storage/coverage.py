@@ -22,7 +22,7 @@ Read-only: nothing here mutates the database.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta
+from datetime import date, timedelta
 from typing import TYPE_CHECKING
 
 import duckdb
@@ -472,7 +472,7 @@ def expected_through(conn: duckdb.DuckDBPyConnection, season: int, today: date) 
         return today
     # 160, not 162: a canceled game must not leave a finished season stale.
     if played and stored and played[0] >= 160 and stored[0] >= played[0]:
-        return stored[1]
+        return min(stored[1], today)  # a replay of August must not wait for September
     return today
 
 
@@ -480,9 +480,8 @@ def _as_of(conn: duckdb.DuckDBPyConnection, table: str, cols: list[str]) -> date
     """How far a table reaches: its last game, else when it was last pulled."""
     for col in ("game_date", "ingested_at", "fetched_at"):
         if col in cols:
-            row = conn.execute(f"SELECT MAX({col}) FROM {table}").fetchone()
-            value = row[0] if row else None
-            return value.date() if isinstance(value, datetime) else value
+            row = conn.execute(f"SELECT MAX({col})::DATE FROM {table}").fetchone()
+            return row[0] if row else None
     return None
 
 
@@ -536,7 +535,7 @@ def _inspect(
     seasons = tuple(per_season)
     latest: date | None = None
     if "game_date" in cols:
-        row = conn.execute(f"SELECT MAX(game_date) FROM {spec.table}").fetchone()
+        row = conn.execute(f"SELECT MAX(game_date)::DATE FROM {spec.table}").fetchone()
         latest = row[0] if row else None
 
     # Player key varies by table: season tables use player_id, event tables use

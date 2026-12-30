@@ -157,7 +157,7 @@ def detect_run(
     configure_logging()
     _load_detectors()
     from padres_analytics.detect.base import get_detector
-    from padres_analytics.detect.inventory import run_standing, standing
+    from padres_analytics.detect.inventory import replay_note, run_standing, standing
     from padres_analytics.storage.db import (
         TradesDbNotFoundError,
         attach_trades,
@@ -181,12 +181,18 @@ def detect_run(
             typer.echo(f"Error: {exc}", err=True)
             raise typer.Exit(ERR) from exc
 
+        if note := replay_note(conn, ref_date):
+            typer.echo(f"Warning: {note}", err=True)
         outcomes = run_standing(conn, ref_date, names)
 
     for o in outcomes:
         status = f"failed: {o.error}" if o.error is not None else f"{o.found} found, {o.new} new"
+        if o.error is None and not o.found:
+            status = f"{o.status}: {o.reason}"
         typer.echo(f"  {o.name}: {status}", err=o.error is not None)
     typer.echo(f"Total new candidates: {sum(o.new for o in outcomes)}")
+    if blind := [o.name for o in outcomes if o.blind]:
+        typer.echo(f"Could not look: {', '.join(blind)}", err=True)
     if any(o.error is not None for o in outcomes):
         raise typer.Exit(ERR)
 
@@ -4970,6 +4976,7 @@ def study_run(
     configure_logging()
     import contextlib
 
+    from padres_analytics.storage.coverage import data_through
     from padres_analytics.storage.db import TradesDbNotFoundError, attach_trades, connect
     from padres_analytics.study import store as study_store
     from padres_analytics.study.trees import build_gap_study
@@ -4984,6 +4991,15 @@ def study_run(
         player_id, candidate_id = _resolve_study_subject(conn, subject)
         if player_id is None:
             typer.echo(f"Error: could not resolve {subject!r} to a player.", err=True)
+            raise typer.Exit(ERR)
+
+        through = data_through(conn, season)
+        if through and ref < through:
+            typer.echo(
+                f"Error: a study reads the whole {season} season, stored through {through}; "
+                f"it cannot answer as of {ref}.",
+                err=True,
+            )
             raise typer.Exit(ERR)
 
         dossier = build_gap_study(conn, player_id, season, ref, candidate_id)

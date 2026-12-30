@@ -13,7 +13,7 @@ from datetime import date
 
 import duckdb
 
-from padres_analytics.detect.base import register
+from padres_analytics.detect.base import explain, register
 from padres_analytics.detect.candidates import (
     ChartDataset,
     Column,
@@ -70,7 +70,7 @@ def _supported(conn: duckdb.DuckDBPyConnection, as_of: date) -> bool:
         for cap in (ONE_RUN_HISTORY, TEAM_RESULTS):
             ok, reason = can_support(reports, cap)
             if not ok:
-                logger.info("one_run_history: blocked by coverage: %s", reason)
+                explain("unsupported", f"one_run_history: blocked by coverage: {reason}")
                 return False
     except Exception as exc:  # coverage machinery absent (fixtures) — don't block
         logger.debug("one_run_history: coverage check unavailable: %s", exc)

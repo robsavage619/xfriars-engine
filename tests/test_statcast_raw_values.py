@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import date
 
 import duckdb
+import pytest
 
 from padres_analytics.detect.statcast import (
     StatcastProfileDetector,
@@ -118,3 +119,23 @@ def test_profile_detector_reads_the_available_40_man_not_bwar() -> None:
     got = StatcastProfileDetector().run(conn, date(2026, 12, 9))
 
     assert [c.subject for c in got] == ["SDP|1|2026"]  # no bwar table, injured player dropped
+
+
+@pytest.mark.parametrize(
+    ("detector", "table"),
+    [
+        ("sprint_speed", "statcast_sprint_speed"),
+        ("barrel_rate", "statcast_batter_exitvelo_barrels"),
+    ],
+)
+def test_last_seasons_table_is_stale_not_an_empty_answer(padres_db, detector, table) -> None:
+    from padres_analytics.detect.inventory import run_standing
+
+    padres_db.execute(
+        f"INSERT INTO {table} (player_id, player_name, year, ingested_at) "
+        "VALUES (1, 'Runner, Fast', 2025, '2025-10-01')"
+    )
+    august = {o.name: o for o in run_standing(padres_db, date(2026, 8, 15), names=[detector])}
+    assert august[detector].status == "stale"
+    winter = {o.name: o for o in run_standing(padres_db, date(2026, 1, 15), names=[detector])}
+    assert winter[detector].status != "stale"

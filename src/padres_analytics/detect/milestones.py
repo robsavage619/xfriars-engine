@@ -6,7 +6,7 @@ import logging
 from datetime import date, timedelta
 from typing import TYPE_CHECKING
 
-from padres_analytics.detect.base import register
+from padres_analytics.detect.base import explain, register
 from padres_analytics.detect.candidates import (
     ChartDataset,
     Column,
@@ -67,8 +67,8 @@ def _active_padre_ids(conn: duckdb.DuckDBPyConnection, season: int) -> set[int]:
 def _recently_emitted(conn: duckdb.DuckDBPyConnection, subject: str, as_of: date) -> bool:
     cutoff = as_of - timedelta(days=_REEMIT_DAYS)
     row = conn.execute(
-        "SELECT 1 FROM stat_candidates WHERE subject = ? AND as_of >= ?",
-        [subject, cutoff],
+        "SELECT 1 FROM stat_candidates WHERE subject = ? AND as_of BETWEEN ? AND ?",
+        [subject, cutoff, as_of],
     ).fetchone()
     return row is not None
 
@@ -105,7 +105,7 @@ class FranchiseWarRankDetector:
 
         subject = "SDP|franchise_war_leaders"
         if _recently_emitted(conn, subject, as_of):
-            logger.debug("franchise_war_rank: skipping — emitted recently")
+            explain("zero", "franchise_war_rank: already reported recently")
             return []
 
         top = leaderboard[:_TABLE_ROWS]
@@ -248,8 +248,8 @@ class MilestoneWatchDetector:
             subject = f"SDP|milestone_watch|{mlb_id}|{target_id}"
             cutoff = as_of - timedelta(days=_WATCH_REEMIT_DAYS)
             seen = conn.execute(
-                "SELECT 1 FROM stat_candidates WHERE subject = ? AND as_of >= ?",
-                [subject, cutoff],
+                "SELECT 1 FROM stat_candidates WHERE subject = ? AND as_of BETWEEN ? AND ?",
+                [subject, cutoff, as_of],
             ).fetchone()
             if seen is not None:
                 logger.debug("milestone_watch: skipping %s — emitted recently", name)

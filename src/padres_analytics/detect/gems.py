@@ -15,7 +15,7 @@ from datetime import date
 from typing import TYPE_CHECKING
 
 from padres_analytics.config import PADRES_TEAM_ID
-from padres_analytics.detect.base import register
+from padres_analytics.detect.base import explain, register
 from padres_analytics.detect.candidates import (
     ChartDataset,
     Column,
@@ -491,15 +491,16 @@ class HitStreakDetector:
                 """
                 SELECT player_id, player_name, game_date, ab, hits
                 FROM player_game_batting
-                WHERE season = ?
+                WHERE season = ? AND game_date <= ?
                 ORDER BY player_id, game_date
                 """,
-                [as_of.year],
+                [as_of.year, as_of],
             ).fetchall()
         except Exception as exc:
             logger.warning("hit_streak: no player_game_batting (%s)", exc)
             return []
         if not rows:
+            explain("unmeasured", f"hit_streak: no {as_of.year} game logs by {as_of}")
             return []
 
         by_player: dict[int, list[tuple]] = {}
@@ -522,6 +523,7 @@ class HitStreakDetector:
                 best_pid, best_streak = pid, streak
 
         if best_pid is None or best_streak < _MIN_HIT_STREAK:
+            explain("zero", f"hit_streak: longest active is {best_streak}, floor {_MIN_HIT_STREAK}")
             return []
 
         pname = fmt_name(names[best_pid])

@@ -28,7 +28,7 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
-from padres_analytics.detect.base import register
+from padres_analytics.detect.base import explain, register
 from padres_analytics.detect.candidates import (
     ChartDataset,
     Column,
@@ -407,6 +407,10 @@ def _run(
             t = test(pid, names[pid], games, as_of)
         if t is not None:
             out.append(_candidate(name, name, t, as_of.year, as_of, len(games_by)))
+    if not games_by:
+        explain("unmeasured", f"{name}: no {as_of.year} Padres pitches by {as_of}")
+    elif not out:
+        explain("zero", f"{name}: {len(games_by)} pitchers tested, none cleared the season bar")
     return out
 
 

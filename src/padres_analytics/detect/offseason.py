@@ -17,7 +17,7 @@ from datetime import date
 
 import duckdb
 
-from padres_analytics.detect.base import register
+from padres_analytics.detect.base import explain, register
 from padres_analytics.detect.candidates import (
     ChartDataset,
     Column,
@@ -71,7 +71,7 @@ def _supported(conn: duckdb.DuckDBPyConnection, as_of: date) -> bool:
         logger.debug("offseason: coverage check unavailable: %s", exc)
         return True
     if not ok:
-        logger.info("offseason: batting leaders blocked by coverage: %s", reason)
+        explain("unsupported", f"offseason: batting leaders blocked by coverage: {reason}")
     return ok
 
 
@@ -563,7 +563,7 @@ def _racers_supported(conn: duckdb.DuckDBPyConnection, as_of: date) -> bool:
         logger.debug("dodgers_gap: coverage check unavailable: %s", exc)
         return True
     if not ok:
-        logger.info("dodgers_gap: blocked by coverage: %s", reason)
+        explain("unsupported", f"dodgers_gap: blocked by coverage: {reason}")
     return ok
 
 

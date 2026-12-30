@@ -122,3 +122,12 @@ def test_a_dull_restatement_still_retires_the_stale_card(
 
     assert emit(padres_db, [_card(213)]) == 0
     assert _statuses(padres_db) == {"206 HR": "superseded"}
+
+
+def test_a_replay_of_an_earlier_date_leaves_the_later_claim_alone(padres_db) -> None:
+    emit(padres_db, [_card(213)])
+    earlier = _card(206)
+    earlier.as_of = date(2026, 6, 1)
+    emit(padres_db, [earlier])
+
+    assert _statuses(padres_db)["213 HR"] == "new"

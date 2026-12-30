@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import logging
 from collections import Counter
+from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import date
 from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
@@ -21,6 +22,23 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 _REGISTRY: dict[str, Detector] = {}
+
+# Why the detector now running found nothing; None outside a standing run.
+explanations: ContextVar[list[tuple[str, str]] | None] = ContextVar("explanations", default=None)
+
+
+def explain(status: str, reason: str) -> None:
+    """Say why a detector is returning nothing, for the run record.
+
+    Args:
+        status: ``zero`` (looked, nothing cleared the bar), ``stale``, ``unsupported``,
+            ``unmeasured`` or ``queue_empty``. Only ``zero`` is a finding about baseball.
+        reason: What was missing, or the nearest miss.
+    """
+    logger.info("%s: %s", status, reason)
+    if (said := explanations.get()) is not None:
+        said.append((status, reason))
+
 
 # Scopes that assert something about San Diego specifically. A claim at one of
 # these scopes about a player who was never a Padre is not merely wrong, it is
@@ -268,7 +286,8 @@ def _supersede(
 
     The claim key is ``(detector, subject)``; ``candidate_id`` hashes the figures,
     so 206 HR and 213 HR get different ids. Spatial subjects carry no season, so
-    those also match on ``coverage_window``.
+    those also match on ``coverage_window``. A replay of an earlier date never retires
+    a later claim.
 
     A card with any draft is left as it is: DuckDB refuses to update an indexed
     column on a row another table references, and a shipped card must not change.
@@ -276,10 +295,10 @@ def _supersede(
     rows = conn.execute(
         """
         SELECT candidate_id FROM stat_candidates
-        WHERE detector = ? AND subject = ? AND status = 'new'
+        WHERE detector = ? AND subject = ? AND status = 'new' AND as_of <= ?
           AND (payload_kind != 'spatial' OR coverage_window = ?)
         """,
-        [candidate.detector, candidate.subject, candidate.coverage_window],
+        [candidate.detector, candidate.subject, candidate.as_of, candidate.coverage_window],
     ).fetchall()
     stale = [r[0] for r in rows if r[0] not in batch_ids]
     if not stale:
@@ -371,6 +390,7 @@ def emit(
     battery_size: int | None = None,
     detector: str | None = None,
     gates: dict[str, int] | None = None,
+    outcome: dict[str, str] | None = None,
 ) -> int:
     """Write candidates to stat_candidates, skipping below-threshold and duplicates.
 
@@ -412,6 +432,7 @@ def emit(
             figure a yield audit needs.
         gates: Survivor counts the caller measured before emit (hits, rarity
             floor, FDR, dedup), kept in the run record beside emit's own.
+        outcome: The detector's status and reason, so an empty run says why.
 
     Returns:
         Number of new rows inserted.
@@ -438,6 +459,7 @@ def emit(
             "battery_size": battery_size,
             "budget": status.get("budget", "not_opened"),
             **({"gates": gates} if gates else {}),
+            **({"outcome": outcome} if outcome else {}),
             **stats,
             "inserted": inserted,
         }

@@ -14,7 +14,7 @@ from datetime import date
 from types import SimpleNamespace
 from typing import TYPE_CHECKING
 
-from padres_analytics.detect.base import register
+from padres_analytics.detect.base import explain, register
 from padres_analytics.detect.candidates import StatCandidate, make_candidate_id
 from padres_analytics.detect.conjunction import mark_percentiles
 from padres_analytics.detect.hypothesis import store
@@ -128,7 +128,7 @@ class HypothesisScanDetector:
         cfg = ScanConfig()
         specs = store.pending(conn)
         if not specs:
-            logger.info("hypothesis: queue empty")
+            explain("queue_empty", "hypothesis: no queued proposal to test")
             return []
 
         reports = audit(conn, as_of)

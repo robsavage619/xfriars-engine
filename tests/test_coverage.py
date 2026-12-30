@@ -27,6 +27,7 @@ from padres_analytics.storage.coverage import (
     audit,
     can_support,
     default_season,
+    expected_through,
     require_fresh,
 )
 
@@ -122,6 +123,12 @@ def _season(wins: int, losses: int, games: int, last: date) -> duckdb.DuckDBPyCo
 def test_a_finished_season_is_not_stale_in_winter() -> None:
     conn = _season(91, 71, 162, date(2026, 9, 27))
     require_fresh(conn, 2026, date(2027, 1, 1))
+
+
+def test_a_replay_of_august_does_not_expect_september() -> None:
+    conn = _season(91, 71, 162, date(2026, 9, 27))
+    assert expected_through(conn, 2026, date(2026, 8, 15)) == date(2026, 8, 15)
+    assert expected_through(conn, 2026, date(2026, 12, 29)) == date(2026, 9, 27)
 
 
 def test_a_season_that_stopped_syncing_is_stale() -> None:
@@ -323,3 +330,16 @@ def test_the_club_crosswalk_backs_nothing_until_it_is_reviewed(
 ) -> None:
     ok, why = can_support(audit(padres_db), "negro-league-clubs")
     assert not ok and "no rows" in why
+
+
+def test_audit_gives_a_date_when_the_table_stores_text(
+    padres_db: duckdb.DuckDBPyConnection,
+) -> None:
+    """The laptop and iMac pitch tables hold game dates as text; the Studio desk failed on it."""
+    padres_db.execute("DROP TABLE statcast_batted_balls")
+    padres_db.execute(
+        "CREATE TABLE statcast_batted_balls AS "
+        "SELECT 1 AS player_id, 2026 AS season, '2026-09-27' AS game_date"
+    )
+    report = next(r for r in audit(padres_db) if r.table == "statcast_batted_balls")
+    assert report.latest_date == date(2026, 9, 27)

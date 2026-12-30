@@ -11,7 +11,7 @@ from datetime import UTC, date, datetime, timedelta
 from typing import TYPE_CHECKING
 
 from padres_analytics.config import PADRES_TEAM_ID
-from padres_analytics.detect.base import register
+from padres_analytics.detect.base import explain, register
 from padres_analytics.detect.candidates import (
     ChartDataset,
     Column,
@@ -88,14 +88,20 @@ def _format_value(value: str, fmt: str) -> str:
     return value
 
 
-def _is_stale(conn: duckdb.DuckDBPyConnection, season: int) -> bool:
-    """Return True if the mlb_leaders table hasn't been refreshed recently."""
-    source = f"mlb-stats-api/leaders/{season}"
-    last = last_complete_run(conn, source)
+def _stale(conn: duckdb.DuckDBPyConnection, season: int, as_of: date) -> str | None:
+    """Why the leader feed cannot be used, or None. A finished season's final pull stays good."""
+    from padres_analytics.storage.coverage import expected_through
+
+    last = last_complete_run(conn, f"mlb-stats-api/leaders/{season}")
     if last is None:
-        return True
+        return f"no {season} leaders have been pulled"
     age = datetime.now(UTC) - last.replace(tzinfo=UTC)
-    return age > timedelta(hours=_MAX_STALE_HOURS)
+    if age <= timedelta(hours=_MAX_STALE_HOURS):
+        return None
+    final = expected_through(conn, season, as_of)
+    if final < as_of and last.date() > final:
+        return None
+    return f"{season} leaders were last pulled {last:%Y-%m-%d}"
 
 
 def _build_leaderboard_candidate(
@@ -293,12 +299,9 @@ class LeaderboardDetector:
         season = as_of.year
         candidates: list[StatCandidate] = []
 
-        if _is_stale(conn, season):
-            logger.warning(
-                "leaderboard: mlb_leaders for season=%d is stale or missing. "
-                "Run 'pad ingest leaders' first.",
-                season,
-            )
+        if why := _stale(conn, season, as_of):
+            logger.warning("leaderboard: %s. Run 'pad ingest leaders' first.", why)
+            explain("stale", f"leaderboard: {why}")
             return []
 
         for stat_type in _STAT_META:

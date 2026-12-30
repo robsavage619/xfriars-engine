@@ -14,7 +14,7 @@ import logging
 from datetime import date
 from typing import TYPE_CHECKING
 
-from padres_analytics.detect.base import register
+from padres_analytics.detect.base import explain, register
 from padres_analytics.detect.candidates import (
     ChartDataset,
     Column,
@@ -52,10 +52,10 @@ class ColdStreakDetector:
             rows = conn.execute(
                 """
                 SELECT player_id, player_name, game_date, ab, hits
-                FROM player_game_batting WHERE season = ?
+                FROM player_game_batting WHERE season = ? AND game_date <= ?
                 ORDER BY player_id, game_date
                 """,
-                [as_of.year],
+                [as_of.year, as_of],
             ).fetchall()
         except Exception as exc:
             logger.warning("cold_streak: no player_game_batting (%s)", exc)
@@ -84,6 +84,7 @@ class ColdStreakDetector:
             if qualifies and (best is None or skid_ab > best[0]):
                 best = (skid_ab, pid, skid_games, skid_ab)
         if best is None:
+            explain("zero", f"cold_streak: no active skid of {_MIN_SKID_GAMES} games")
             return []
 
         _key, pid, skid_games, skid_ab = best

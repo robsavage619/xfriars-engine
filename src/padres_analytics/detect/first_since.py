@@ -11,7 +11,7 @@ import logging
 from datetime import date, timedelta
 from typing import TYPE_CHECKING
 
-from padres_analytics.detect.base import register
+from padres_analytics.detect.base import explain, register
 from padres_analytics.detect.candidates import StatCandidate, TablePayload, make_candidate_id
 
 if TYPE_CHECKING:
@@ -44,8 +44,8 @@ def _current_season(conn: duckdb.DuckDBPyConnection) -> int:
 def _recently_emitted(conn: duckdb.DuckDBPyConnection, subject: str, as_of: date) -> bool:
     cutoff = as_of - timedelta(days=_REEMIT_DAYS)
     row = conn.execute(
-        "SELECT 1 FROM stat_candidates WHERE subject = ? AND as_of >= ?",
-        [subject, cutoff],
+        "SELECT 1 FROM stat_candidates WHERE subject = ? AND as_of BETWEEN ? AND ?",
+        [subject, cutoff, as_of],
     ).fetchone()
     return row is not None
 
@@ -91,6 +91,7 @@ class WarSeasonFirstSinceDetector:
             [_SD_BREF, season, min(_WAR_THRESHOLDS)],
         ).fetchall()
         if not current:
+            explain("zero", f"first_since: no {season} Padre at {min(_WAR_THRESHOLDS):.0f} WAR")
             return []
 
         candidates: list[StatCandidate] = []
@@ -124,6 +125,11 @@ class WarSeasonFirstSinceDetector:
                 last_year, last_name, _last_war = priors[0]
                 years_since = season - last_year
                 if years_since < _MIN_YEARS_SINCE and n_prior > _RARE_COUNT_MAX:
+                    explain(
+                        "zero",
+                        f"first_since: {name} reached {threshold:.0f} WAR, "
+                        f"last done {years_since} years ago, floor {_MIN_YEARS_SINCE}",
+                    )
                     continue
                 occurrence = _ordinal(n_prior + 1)
                 headline = (
@@ -134,7 +140,7 @@ class WarSeasonFirstSinceDetector:
 
             subject = f"SDP|first_since|war{threshold:.0f}|{mlb_id}|{season}"
             if _recently_emitted(conn, subject, as_of):
-                logger.debug("first_since: skipping %s — emitted recently", name)
+                explain("zero", f"first_since: {name} was already reported recently")
                 continue
 
             # Table: current season on top (highlighted), precedents below.

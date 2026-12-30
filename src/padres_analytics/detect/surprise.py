@@ -98,8 +98,8 @@ def novelty(conn: duckdb.DuckDBPyConnection, angle: StoryAngle, as_of: date) -> 
     """Down-weight a subject featured within the last week (recency dedup)."""
     try:
         row = conn.execute(
-            "SELECT COUNT(*) FROM stat_candidates WHERE subject = ? AND as_of >= ?",
-            [angle.subject, as_of - timedelta(days=_NOVELTY_WINDOW_DAYS)],
+            "SELECT COUNT(*) FROM stat_candidates WHERE subject = ? AND as_of BETWEEN ? AND ?",
+            [angle.subject, as_of - timedelta(days=_NOVELTY_WINDOW_DAYS), as_of],
         ).fetchone()
     except duckdb.Error:
         return 1.0, ""

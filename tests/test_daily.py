@@ -211,3 +211,30 @@ def test_roster_note_reports_missing_stale_and_fresh(padres_db: duckdb.DuckDBPyC
     later = roster_snapshots._now() + timedelta(hours=100)
     assert isinstance(later, datetime)
     assert "stale" in _roster_note(padres_db, later)[0]
+
+
+def test_a_held_story_is_not_reported_as_no_story() -> None:
+    from types import SimpleNamespace
+
+    from padres_analytics.app.chains import _no_story
+
+    held = SimpleNamespace(notes=["Held, no noise test passed: luck (Merrill)."])
+    assert _no_story(held).startswith("Held")  # type: ignore[arg-type]
+    assert _no_story(SimpleNamespace(notes=[])).startswith("No story")  # type: ignore[arg-type]
+
+
+def test_a_study_refuses_a_day_its_season_totals_cannot_answer(tmp_path, monkeypatch) -> None:
+    import duckdb
+    from typer.testing import CliRunner
+
+    from padres_analytics.cli import app
+    from padres_analytics.storage.schemas import initialize
+
+    path = tmp_path / "t.db"
+    with duckdb.connect(str(path)) as conn:
+        initialize(conn)
+        conn.execute("INSERT INTO game_box (game_pk, game_date) VALUES (1, '2026-09-27')")
+    monkeypatch.setattr("padres_analytics.storage.db.DUCKDB_PATH", path)
+    run = CliRunner().invoke(app, ["study", "run", "1", "--date", "2026-06-01"])
+    assert run.exit_code != 0
+    assert "2026-09-27" in run.output

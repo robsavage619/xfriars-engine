@@ -16,7 +16,7 @@ from datetime import date
 
 import duckdb
 
-from padres_analytics.detect.base import register
+from padres_analytics.detect.base import explain, register
 from padres_analytics.detect.candidates import (
     ChartDataset,
     Column,
@@ -83,7 +83,7 @@ def _supported(conn: duckdb.DuckDBPyConnection, as_of: date) -> bool:
         return True
     for ok, reason in results:
         if not ok:
-            logger.info("percentile_gap: blocked by coverage: %s", reason)
+            explain("unsupported", f"percentile_gap: blocked by coverage: {reason}")
             return False
     return True
 

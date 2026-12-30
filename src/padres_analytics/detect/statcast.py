@@ -19,7 +19,7 @@ from datetime import date
 
 import duckdb
 
-from padres_analytics.detect.base import register
+from padres_analytics.detect.base import explain, register
 from padres_analytics.detect.candidates import (
     ChartDataset,
     Column,
@@ -33,6 +33,7 @@ from padres_analytics.detect.sql import fmt_name as _fmt_name
 from padres_analytics.detect.sql import max_year as _max_year
 from padres_analytics.detect.sql import ordinal as _ordinal
 from padres_analytics.detect.sql import resolve_table as _tbl
+from padres_analytics.storage.coverage import default_season
 
 logger = logging.getLogger(__name__)
 
@@ -136,6 +137,9 @@ def _leaderboard_candidate(
     """
     rows = conn.execute(query, query_params).fetchall()
     if not rows:
+        explain(
+            "unmeasured", f"{detector_name}: no qualified player in the {query_params[0]} table"
+        )
         return None
 
     def fmt_val(v: str | int | float | None) -> str:
@@ -155,6 +159,10 @@ def _leaderboard_candidate(
             break
 
     if padre_rank_pos is None or padre_rank_pos >= top_n:
+        best = f"best Padre ranks {padre_rank_pos + 1}" if padre_rank_pos is not None else "none"
+        explain(
+            "zero", f"{detector_name}: no Padre in the top {top_n} ({best} of {len(rows)} read)"
+        )
         return None
 
     display_rows = list(rows[:top_n])
@@ -671,6 +679,11 @@ class SprintSpeedDetector:
         """
         speed_year = _max_year(conn, "statcast_sprint_speed")
         if speed_year is None:
+            explain("unmeasured", "sprint_speed: no sprint-speed table")
+            return []
+
+        if speed_year < default_season(as_of):
+            explain("stale", f"sprint_speed: newest season stored is {speed_year}")
             return []
 
         bwar_year = speed_year if speed_year <= as_of.year else as_of.year
@@ -737,6 +750,11 @@ class BarrelRateDetector:
         """
         barrel_year = _max_year(conn, "statcast_batter_exitvelo_barrels")
         if barrel_year is None:
+            explain("unmeasured", "barrel_rate: no barrels table")
+            return []
+
+        if barrel_year < default_season(as_of):
+            explain("stale", f"barrel_rate: newest season stored is {barrel_year}")
             return []
 
         bwar_year = barrel_year if barrel_year <= as_of.year else as_of.year

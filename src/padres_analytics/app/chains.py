@@ -22,6 +22,7 @@ from padres_analytics.app.jobs import Worker
 
 if TYPE_CHECKING:
     from padres_analytics.app.jobs import JobReporter
+    from padres_analytics.daily import Briefing
 
 logger = logging.getLogger(__name__)
 
@@ -55,6 +56,9 @@ def _run_detectors(conn: duckdb.DuckDBPyConnection, ref_date: date) -> str:
     outcomes = run_standing(conn, ref_date)
     note = f"{sum(o.new for o in outcomes)} new candidate(s) from {len(outcomes)} detector(s)"
     failed = [o.name for o in outcomes if o.error is not None]
+    blind = [f"{o.name} ({o.status}: {o.reason})" for o in outcomes if o.blind]
+    if blind:
+        note += f"; could not look: {', '.join(blind)}"
     if failed:  # what did run is already written; the step must still read as failed
         raise RuntimeError(f"{note}; failed: {', '.join(failed)}")
     return note
@@ -148,7 +152,7 @@ def discovery_worker(season: int) -> Worker:
                 require_fresh(conn, season, ref_date)
                 briefing = run_briefing(conn, season, as_of=ref_date, out_dir=CARDS_DIR)
                 if briefing.story is None:
-                    briefing_note["text"] = "No story cleared the significance gates."
+                    briefing_note["text"] = _no_story(briefing)
                     return briefing_note["text"]
                 briefing_note["text"] = f"{briefing.story.title} — {briefing.story.headline}"
                 return briefing_note["text"]
@@ -160,6 +164,12 @@ def discovery_worker(season: int) -> Worker:
             reporter.summarize(briefing_note["text"])
 
     return worker
+
+
+def _no_story(briefing: Briefing) -> str:
+    """Why the briefing queued nothing: found but held is not the same as nothing found."""
+    held = [n for n in briefing.notes if n.startswith("Held")]
+    return held[0] if held else "No story cleared the significance gates."
 
 
 def daily_worker(season: int) -> Worker:
@@ -192,7 +202,7 @@ def daily_worker(season: int) -> Worker:
                 require_fresh(conn, season, ref_date)
                 briefing = run_briefing(conn, season, as_of=ref_date, out_dir=CARDS_DIR)
                 if briefing.story is None:
-                    return "No story cleared the significance gates."
+                    return _no_story(briefing)
                 return f"{briefing.story.title} — {briefing.story.headline}"
 
             if reporter.step("briefing", _briefing):

@@ -15,7 +15,7 @@ from datetime import date
 
 import duckdb
 
-from padres_analytics.detect.base import register
+from padres_analytics.detect.base import explain, register
 from padres_analytics.detect.candidates import (
     ChartDataset,
     Column,
@@ -96,7 +96,7 @@ def _supported(conn: duckdb.DuckDBPyConnection, as_of: date) -> bool:
         logger.debug("weak_contact: coverage check unavailable: %s", exc)
         return True
     if not ok:
-        logger.info("weak_contact: blocked by coverage: %s", reason)
+        explain("unsupported", f"weak_contact: blocked by coverage: {reason}")
     return ok
 
 
