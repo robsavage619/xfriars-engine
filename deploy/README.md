@@ -20,6 +20,7 @@ Nothing here is installed or loaded by the repo. These are the files and the ste
 | `studio-tunnel.sh` | Laptop side. Forwards the Studio port over SSH. |
 | `pull-snapshot.sh` | Laptop side. Copies the database down for development. |
 | `research-copy.sh` | Runs on the machine over SSH. Clones the live database to `~/padres-research` for experiments, validates it, keeps the previous copy, and can roll back. Nothing lands on the laptop. |
+| `pull-research.sh` | Laptop side. Brings a validated research copy and the trade history down to a new folder, checks both hashes, and prints the two settings to use. Never touches your own database or an earlier copy. |
 | `housekeeping.py` | Lists old database copies, package installs and finished research folders, with sizes. Removes only paths you name that it lists as safe. Run it on either machine. |
 
 ## What the jobs do
