@@ -223,16 +223,22 @@ def _tables(conn: duckdb.DuckDBPyConnection) -> list[str]:
 def fingerprint(conn: duckdb.DuckDBPyConnection, table: str) -> tuple[int, str]:
     """Row count and an order-independent content hash, with columns sorted by name."""
     cols = sorted(
-        r[0]
-        for r in conn.execute(
-            "SELECT column_name FROM information_schema.columns WHERE table_schema = 'main' "
-            "AND table_name = ?",
+        conn.execute(
+            "SELECT column_name, data_type FROM information_schema.columns "
+            "WHERE table_schema = 'main' AND table_name = ?",
             [table],
         ).fetchall()
     )
-    row = ", ".join(f'"{c}"' for c in cols)
-    hashed = f"coalesce(sum(hash(CAST(ROW({row}) AS VARCHAR))::HUGEINT), 0)"
-    n, h = conn.execute(f'SELECT count(*), {hashed} FROM "{table}"').fetchone() or (0, 0)
+    # DuckDB's float compression does not keep the sign of a zero; adding zero drops it.
+    row = ", ".join(
+        f'"{name}" + 0.0 AS "{name}"' if kind in ("DOUBLE", "FLOAT") else f'"{name}"'
+        for name, kind in cols
+    )
+    names = ", ".join(f'"{name}"' for name, _ in cols)
+    hashed = f"coalesce(sum(hash(CAST(ROW({names}) AS VARCHAR))::HUGEINT), 0)"
+    n, h = conn.execute(
+        f'SELECT count(*), {hashed} FROM (SELECT {row} FROM "{table}")'
+    ).fetchone() or (0, 0)
     return int(n), str(h)
 
 
